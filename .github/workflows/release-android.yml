@@ -175,8 +175,14 @@ jobs:
             case $apk in Yorin-Friends-*) want=app.yorin.friends ;; *) want=app.yorin ;; esac
             id=$("$aapt2" dump packagename "$apk")
             [[ "$id" == "$want" ]] || { echo "::error::$apk has applicationId $id, expected $want"; exit 1; }
-            cert=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            [[ "$cert" == "$expected" ]] || { echo "::error::$apk is signed with $cert, expected $expected"; exit 1; }
+            # Newer build-tools print "Signer (minSdkVersion=…) certificate …" instead of "Signer #1 certificate …".
+            certs=$("$apksigner" verify --print-certs "$apk")
+            cert=$(sed -nE 's/^Signer.* certificate SHA-256 digest: *//p' <<<"$certs" | head -1 | tr -d ': ' | tr 'A-F' 'a-f')
+            if [[ "$cert" != "$expected" ]]; then
+              echo "$certs"
+              echo "::error::$apk is signed with '${cert}', expected $expected"
+              exit 1
+            fi
             echo "$apk: $id, signed with the release key"
           done
           sha256sum Yorin-Friends-arm64.apk Yorin-Friends-armeabi-v7a.apk Yorin-arm64.apk Yorin-armeabi-v7a.apk \
