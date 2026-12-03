@@ -175,8 +175,19 @@ export interface LibraryUpdateProgress {
   total: number;
   current: string | null;
   newChapters: number;
+  /** Library titles the update rules left out (Settings › Library › Global update). */
+  skipped: number;
   errors: LibraryUpdateError[];
   finishedAt: number | null;
+}
+
+/**
+ * A title's update schedule (the phone's fetch interval): days between checks (negative = set by the user, 0 = not
+ * worked out yet) and when its next release is expected (ms).
+ */
+export interface UpdateSchedule {
+  fetchInterval: number;
+  nextUpdate: number | null;
 }
 
 export interface ReaderPage {

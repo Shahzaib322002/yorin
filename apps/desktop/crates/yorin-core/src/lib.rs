@@ -2,6 +2,7 @@
 //! M0 holds only the vocabulary the shell needs; chapter recognition and title matching land in M1.
 
 pub mod chapters;
+pub mod library_update;
 pub mod titles;
 
 use serde::{Deserialize, Serialize};

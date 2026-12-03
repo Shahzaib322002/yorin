@@ -60,6 +60,10 @@ pub const MIGRATIONS: &[Migration] = &[
     ),
     migration!("v905-desktop-quick-play", "desktop/905_v905-desktop-quick-play.sql"),
     migration!("v906-desktop-cloud", "desktop/906_v906-desktop-cloud.sql"),
+    migration!(
+        "v907-desktop-library-update",
+        "desktop/907_v907-desktop-library-update.sql"
+    ),
 ];
 
 /// Desktop-only migrations live in the `v900+` namespace so iOS migrations never collide.

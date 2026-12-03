@@ -691,9 +691,12 @@ let progress: LibraryUpdateProgress = {
   total: 0,
   current: null,
   newChapters: 0,
+  skipped: 0,
   errors: [],
   finishedAt: T0 - 5 * HOUR,
 };
+/** Update schedules set in the preview ("Update frequency"), by manga id. */
+const schedules = new Map<number, number>();
 const snapshotProgress = (): LibraryUpdateProgress => ({
   ...progress,
   errors: progress.errors.map((e) => ({ ...e })),
@@ -1118,21 +1121,24 @@ export const mockApi: MangaApi = {
     rows.sort((a, b) => b.dateFetch - a.dateFetch);
     return rows.slice(offset, offset + limit);
   },
-  async startLibraryUpdate(categoryId) {
+  async startLibraryUpdate(categoryId, everything) {
     await wait(30);
     if (progress.running) return;
-    const targets = [...recs.values()].filter(
+    const inScope = [...recs.values()].filter(
       (r) =>
         r.d.inLibrary &&
         (categoryId === null ||
           (categoryId === 0 ? r.d.categoryIds.length === 0 : r.d.categoryIds.includes(categoryId))),
     );
+    // The phone's default rules, roughly: completed series are skipped unless everything is updated.
+    const targets = everything ? inScope : inScope.filter((r) => r.plan.ongoing);
     progress = {
       running: true,
       done: 0,
       total: targets.length,
       current: targets[0]?.d.title ?? null,
       newChapters: 0,
+      skipped: inScope.length - targets.length,
       errors: [],
       finishedAt: null,
     };
@@ -1166,6 +1172,18 @@ export const mockApi: MangaApi = {
     progress.finishedAt = Date.now();
     emitProgress();
     emitChanged();
+  },
+  async updateSchedule(mangaId) {
+    await wait(20);
+    const set = schedules.get(mangaId);
+    const days = set ? -set : 7;
+    return { fetchInterval: days, nextUpdate: Date.now() + Math.abs(days) * 86_400_000 };
+  },
+  async setFetchInterval(mangaId, days) {
+    await wait(20);
+    if (days > 0) schedules.set(mangaId, days);
+    else schedules.delete(mangaId);
+    return this.updateSchedule(mangaId);
   },
   async libraryUpdateStatus() {
     await wait(10);

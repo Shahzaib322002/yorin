@@ -70,6 +70,16 @@ const previewPrefs: CorePrefs = {
     keepUntilQuit: false,
   },
   account: { enabled: false },
+  libraryUpdate: {
+    skipUnread: true,
+    skipCompleted: true,
+    skipNotStarted: true,
+    predictRelease: true,
+    skipTrackerFinished: false,
+    categories: [],
+    excluded: [],
+    refreshMetadata: false,
+  },
 };
 
 /**

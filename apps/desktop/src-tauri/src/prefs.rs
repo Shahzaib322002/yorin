@@ -199,6 +199,58 @@ impl Default for TorrentPrefs {
     }
 }
 
+/// Settings › Library › Global update: which titles an update checks, the Android app's settings and defaults
+/// (`LibraryPreferences.autoUpdateMangaRestrictions`, `updateCategories`, `updateCategoriesExclude`,
+/// `autoUpdateMetadata`). Manual, category and background updates all follow them; "Update everything" doesn't.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibraryUpdatePrefs {
+    /// "Skip entries with unread chapter(s)".
+    pub skip_unread: bool,
+    /// "Skip entries with "Completed" status".
+    pub skip_completed: bool,
+    /// "Skip unstarted entries".
+    pub skip_not_started: bool,
+    /// "Predict next release time" (smart update): a title is checked around its expected release.
+    pub predict_release: bool,
+    /// Skip titles completed or dropped on a tracker.
+    pub skip_tracker_finished: bool,
+    /// Categories to update (ids as strings, "0" the default category); empty is all.
+    pub categories: Vec<String>,
+    /// Categories never updated; they win over `categories`.
+    pub excluded: Vec<String>,
+    /// "Automatically refresh metadata": new covers and details too.
+    pub refresh_metadata: bool,
+}
+
+impl Default for LibraryUpdatePrefs {
+    fn default() -> Self {
+        let r = yorin_core::library_update::Restrictions::default();
+        Self {
+            skip_unread: r.has_unread,
+            skip_completed: r.completed,
+            skip_not_started: r.not_started,
+            predict_release: r.outside_release_period,
+            skip_tracker_finished: r.tracker_finished,
+            categories: vec![],
+            excluded: vec![],
+            refresh_metadata: false,
+        }
+    }
+}
+
+impl LibraryUpdatePrefs {
+    pub fn restrictions(&self) -> yorin_core::library_update::Restrictions {
+        yorin_core::library_update::Restrictions {
+            has_unread: self.skip_unread,
+            completed: self.skip_completed,
+            not_started: self.skip_not_started,
+            outside_release_period: self.predict_release,
+            tracker_finished: self.skip_tracker_finished,
+        }
+    }
+}
+
 /// Settings › Yorin account (beta): off until the user turns it on.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -218,6 +270,7 @@ pub struct CorePrefs {
     pub tray: bool,
     pub torrent: TorrentPrefs,
     pub account: AccountPrefs,
+    pub library_update: LibraryUpdatePrefs,
 }
 
 impl Default for CorePrefs {
@@ -231,6 +284,7 @@ impl Default for CorePrefs {
             tray: true,
             torrent: TorrentPrefs::default(),
             account: AccountPrefs::default(),
+            library_update: LibraryUpdatePrefs::default(),
         }
     }
 }
@@ -266,6 +320,9 @@ impl CorePrefs {
             *v = (*v).min(10);
             k.parse::<u32>().is_ok()
         });
+        let u = &mut self.library_update;
+        u.categories.retain(|c| c.parse::<u32>().is_ok());
+        u.excluded.retain(|c| c.parse::<u32>().is_ok());
         self
     }
 }
@@ -398,6 +455,16 @@ mod tests {
             ),
             (3, "720p", 12, 1)
         );
+    }
+
+    #[test]
+    fn library_update_follows_the_phone_defaults() {
+        let u = CorePrefs::default().library_update;
+        assert!(u.skip_unread && u.skip_completed && u.skip_not_started && u.predict_release);
+        assert!(!u.skip_tracker_finished && !u.refresh_metadata && u.categories.is_empty() && u.excluded.is_empty());
+        // Older prefs files without the section get the defaults.
+        let old: CorePrefs = serde_json::from_str(r#"{"tray": false}"#).unwrap();
+        assert_eq!(old.library_update, LibraryUpdatePrefs::default());
     }
 
     #[test]

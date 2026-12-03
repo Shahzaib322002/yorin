@@ -7958,7 +7958,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-account"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -7975,7 +7975,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-backup"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "flate2",
  "serde",
@@ -7987,8 +7987,9 @@ dependencies = [
 
 [[package]]
 name = "yorin-core"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
+ "chrono",
  "fancy-regex",
  "serde",
  "unicode-normalization",
@@ -7996,7 +7997,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-db"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "rusqlite",
  "serde",
@@ -8007,7 +8008,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-desktop"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "bytes",
  "chrono",
@@ -8055,7 +8056,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-downloads"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "bytes",
  "futures-util",
@@ -8072,7 +8073,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-html"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "fancy-regex",
  "html5ever",
@@ -8083,7 +8084,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-js"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8101,7 +8102,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-media-core"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "serde",
  "serde_json",
@@ -8111,7 +8112,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-media-src"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -8132,7 +8133,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-net"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -8150,7 +8151,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-player"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "libloading 0.9.1",
  "objc2",
@@ -8170,7 +8171,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-stremio"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "futures-util",
  "md-5",
@@ -8184,7 +8185,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-sync"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "flate2",
  "serde",
@@ -8195,7 +8196,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-torrent"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "librqbit",
@@ -8207,7 +8208,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-track"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",

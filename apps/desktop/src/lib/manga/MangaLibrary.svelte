@@ -11,7 +11,7 @@
   import SearchField from '$lib/ds/components/SearchField.svelte';
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
   import Tabs from '$lib/ds/components/Tabs.svelte';
-  import { contextMenu, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
+  import { contextMenu, menuState, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
   import { gridNav } from '$lib/ds/components/gridnav';
   import Page from '$lib/components/Page.svelte';
   import { keys } from '$lib/keys/scopes.svelte';
@@ -296,6 +296,27 @@
       shortcut="Mod+R"
       class={updateJob.running ? 'spinning' : ''}
       onclick={() => void updateJob.start(searching ? null : category)}
+      oncontextmenu={(e: MouseEvent) => {
+        e.preventDefault();
+        menuState.show(
+          [
+            {
+              label: `Update ${searching ? 'library' : currentName}`,
+              icon: 'refresh',
+              disabled: updateJob.running,
+              run: () => void updateJob.start(searching ? null : category),
+            },
+            {
+              label: 'Update everything',
+              icon: 'refresh',
+              disabled: updateJob.running,
+              run: () => void updateJob.start(null, true),
+            },
+          ],
+          e.clientX,
+          e.clientY,
+        );
+      }}
     />
   {/snippet}
 

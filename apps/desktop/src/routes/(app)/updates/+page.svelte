@@ -107,6 +107,16 @@
 
 <Page title="Updates" eyebrow="Manga" subtitle="New chapters from your library">
   {#snippet actions()}
+    <!-- Like the phone, an update checks only the titles that are due (Settings › Library › Global update);
+         "Update everything" is for when every title should be checked now. -->
+    <Button
+      variant="secondary"
+      disabled={running}
+      title="Check every title in the library, whatever the update settings say"
+      onclick={() => void updateJob.start(null, true)}
+    >
+      Update everything
+    </Button>
     <Button
       variant="primary"
       icon="refresh"
@@ -140,7 +150,9 @@
               {p.newChapters ? `Found ${plural(p.newChapters, 'new chapter')}` : 'Everything is up to date'}
             </strong>
             <span class="t-2">
-              Checked {plural(p.total, 'title')} · {ago(p.finishedAt) === 'now'
+              Checked {plural(p.total, 'title')}{p.skipped ? ` · ${p.skipped} skipped` : ''} · {ago(
+                p.finishedAt,
+              ) === 'now'
                 ? 'just now'
                 : `${ago(p.finishedAt)} ago`}
             </span>

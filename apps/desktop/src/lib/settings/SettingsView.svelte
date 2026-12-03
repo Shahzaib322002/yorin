@@ -2,6 +2,7 @@
   import TrackingSettings from '$lib/tracking/TrackingSettings.svelte';
   import AccountSettings from '$lib/account/AccountSettings.svelte';
   import DownloadSettings from '$lib/downloads/DownloadSettings.svelte';
+  import LibraryUpdateSettings from '$lib/manga/LibraryUpdateSettings.svelte';
   import NotificationSettings from '$lib/downloads/NotificationSettings.svelte';
   import SyncSettings from '$lib/downloads/SyncSettings.svelte';
   import TorrentSettings from '$lib/media/TorrentSettings.svelte';
@@ -65,14 +66,6 @@
   ];
 
   const later: Partial<Record<SettingsPageId, { milestone: string; rows: [string, string][] }>> = {
-    library: {
-      milestone: 'M1',
-      rows: [
-        ['Update automatically', 'Every 6 hours'],
-        ['Categories', '4'],
-        ['Duplicate detection', 'On'],
-      ],
-    },
     reader: {
       milestone: 'M1',
       rows: [
@@ -491,6 +484,7 @@
               />{/snippet}
           </ListRow>
         </Group>
+        <LibraryUpdateSettings />
       {/if}
       {@const l = later[section]}
       {#if l}

@@ -1,5 +1,6 @@
-//! Background checks while the app or the tray is alive (plan §1.7, §2.10): the library update for new chapters and
-//! an episode check for anime and TV in the library, every `check_hours` (default 6), and airing reminders ("Remind
+//! Background checks while the app or the tray is alive (plan §1.7, §2.10): the library update for new chapters (only
+//! the titles that are due, by the same rules as a manual update: Settings › Library › Global update) and an episode
+//! check for anime and TV in the library, every `check_hours` (default 6), and airing reminders ("Remind
 //! me" on the schedule) checked every minute. Once a reminded episode has aired, the reminder moves on to the next
 //! episode by itself (AniList's `nextAiringEpisode`), or goes away when nothing more is scheduled. No OS background
 //! service.
@@ -43,7 +44,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
                 let _ = prefs.update(|p| p.notifications.last_check = now_ms() as f64);
                 if n.new_chapters {
                     let state: State<'_, Arc<MangaState>> = app.state();
-                    let _ = crate::manga::commands::library_update_start(app.clone(), state, None).await;
+                    let _ = crate::manga::commands::library_update_start(app.clone(), state, None, None).await;
                 }
                 if n.new_episodes {
                     check_episodes(&app).await;

@@ -2,7 +2,7 @@
   import TrackingChips from '$lib/tracking/TrackingChips.svelte';
   import { goto } from '$app/navigation';
   import { api, challengeOf, errorText } from '$lib/api';
-  import type { Chapter, MangaDetails } from '$lib/api/types';
+  import type { Chapter, MangaDetails, UpdateSchedule } from '$lib/api/types';
   import Button from '$lib/ds/components/Button.svelte';
   import Chip from '$lib/ds/components/Chip.svelte';
   import EmptyState from '$lib/ds/components/EmptyState.svelte';
@@ -11,7 +11,7 @@
   import SearchField from '$lib/ds/components/SearchField.svelte';
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
   import Tabs from '$lib/ds/components/Tabs.svelte';
-  import { contextMenu, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
+  import { contextMenu, menuState, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
   import RecommendSheet from '$lib/account/RecommendSheet.svelte';
   import { account } from '$lib/account/store.svelte';
   import { gridNav } from '$lib/ds/components/gridnav';
@@ -63,12 +63,20 @@
   let selected = $state<number[]>([]);
   let anchor = $state<number | null>(null);
 
+  /** When the library update next checks this title (the phone's fetch interval); `null` until loaded. */
+  let schedule = $state<UpdateSchedule | null>(null);
+
   async function load(quiet = false) {
     try {
       const [m, chs] = await Promise.all([api.manga(id), api.chapters(id)]);
       manga = m;
       chapters = chs;
       loadError = null;
+      if (m.inLibrary)
+        void api.updateSchedule(id).then(
+          (s) => (schedule = s),
+          () => {},
+        );
       if (!quiet && (!m.initialized || chs.length === 0)) void refresh(true);
     } catch (e) {
       if (!quiet) loadError = errorText(e);
@@ -365,9 +373,44 @@
     openMenu(e, items);
   }
 
+  const DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 21, 28];
+
+  /** "Update frequency" (the phone's "Custom update frequency"): automatic, from past releases, or every N days. */
+  function frequencyMenu(x: number, y: number) {
+    const s = schedule;
+    const fi = s?.fetchInterval ?? 0;
+    const items: MenuItem[] = [];
+    if (s?.nextUpdate) {
+      const every = Math.abs(fi);
+      items.push(
+        {
+          label: `Next check around ${shortDate(s.nextUpdate)}${every ? `, about every ${plural(every, 'day')}` : ''}`,
+          icon: 'calendar',
+          disabled: true,
+          run: () => {},
+        },
+        { separator: true },
+      );
+    }
+    items.push(checkItem('Automatic', fi >= 0, () => void setFrequency(0)));
+    for (const d of DAYS)
+      items.push(checkItem(`Every ${plural(d, 'day')}`, fi === -d, () => void setFrequency(d)));
+    requestAnimationFrame(() => menuState.show(items, x, y));
+  }
+
+  async function setFrequency(days: number) {
+    try {
+      schedule = await api.setFetchInterval(id, days);
+    } catch (e) {
+      ui.toast({ title: "Couldn't change the update frequency", detail: errorText(e), tone: 'danger' });
+    }
+  }
+
   function moreMenu(e: MouseEvent) {
     if (!manga) return;
     const m = manga;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const fi = schedule?.fetchInterval ?? 0;
     openMenu(e, [
       {
         label: 'Mark all read',
@@ -393,6 +436,11 @@
       ...(m.inLibrary
         ? [
             { label: 'Edit categories…', icon: 'tag', run: () => (pickerOpen = true) },
+            {
+              label: `Update frequency: ${fi < 0 ? `every ${plural(-fi, 'day')}` : 'automatic'}…`,
+              icon: 'calendar',
+              run: () => frequencyMenu(r.left, r.bottom + 6),
+            },
             { label: 'Remove from library', icon: 'trash', danger: true, run: () => void setFavorite(false) },
           ]
         : []),

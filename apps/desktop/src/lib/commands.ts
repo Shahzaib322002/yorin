@@ -193,6 +193,18 @@ export function buildCommands(): Command[] {
       },
     },
     {
+      id: 'act-update-everything',
+      group: 'Actions',
+      label: 'Update everything',
+      hint: updateJob.running ? 'Running' : undefined,
+      icon: 'refresh',
+      keywords: 'check new chapters all force library update every title',
+      run: () => {
+        ui.toast({ title: 'Checking every title for new chapters…' });
+        void updateJob.start(null, true);
+      },
+    },
+    {
       id: 'act-backup',
       group: 'Actions',
       label: 'Create backup…',

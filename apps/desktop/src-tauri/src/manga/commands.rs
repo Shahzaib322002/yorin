@@ -5,6 +5,7 @@ use std::{collections::HashSet, sync::Arc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use yorin_core::library_update::{self as lu, Zone};
 use yorin_db::manga::{self as db, ChapterRow, LibraryEntry, NetworkChapter, NetworkManga};
 use yorin_js::models::{MangasPage, Page, SChapter, SManga};
 
@@ -477,8 +478,10 @@ fn chapter_net(c: &yorin_js::models::SChapter) -> NetworkChapter {
     }
 }
 
-/// Details and chapters from the source, merged into the database. Returns the count of new chapters.
-pub async fn refresh(state: &MangaState, id: u32, details: bool) -> Result<u32, AppError> {
+/// Details and chapters from the source, merged into the database. Returns the count of new chapters. `manual` is a
+/// refresh the user asked for on the title (the phone's `manualFetch`): it works out the next expected release again
+/// even when nothing changed.
+pub async fn refresh(state: &MangaState, id: u32, details: bool, manual: bool) -> Result<u32, AppError> {
     let m = db::manga(&state.conn(), id as i64)?.ok_or_else(|| AppError::NotFound(format!("manga {id}")))?;
     let source: i64 = m.source_id.parse().unwrap_or(-1);
     if source == LOCAL_SOURCE_ID {
@@ -510,15 +513,81 @@ pub async fn refresh(state: &MangaState, id: u32, details: bool) -> Result<u32, 
     let chapters: Vec<NetworkChapter> = update.chapters.iter().map(chapter_net).collect();
     let row = db::manga(&state.conn(), id as i64)?.expect("manga");
     let mut conn = state.conn();
-    Ok(db::sync_chapters(&mut conn, &row, &chapters, db::now_ms())? as u32)
+    let before = db::chapter_count(&conn, id as i64)?;
+    let added = db::sync_chapters(&mut conn, &row, &chapters, db::now_ms())?;
+    let changed = added > 0 || db::chapter_count(&conn, id as i64)? != before;
+    reschedule(&conn, id as i64, before > 0 && added > 0, changed, manual, db::now_ms())?;
+    Ok(added as u32)
+}
+
+/// After a check, when the title is next expected to release (the phone's `SyncChaptersWithSource` →
+/// `FetchInterval.withFetchInterval`): worked out again when its chapters changed, when the user refreshed it, or
+/// when it was never worked out or its expected day passed; otherwise kept.
+fn reschedule(
+    conn: &yorin_db::rusqlite::Connection,
+    id: i64,
+    found_release: bool,
+    changed: bool,
+    manual: bool,
+    now: i64,
+) -> Result<(), AppError> {
+    let zone = chrono::Local;
+    let (current, last_changed) = db::update_schedule(conn, id)?;
+    let (window_start, _) = lu::window(zone.date_of(now), &zone);
+    let stale = current.fetch_interval == 0 || current.next_update.is_none_or(|n| n < window_start);
+    if !(changed || manual || stale) {
+        return Ok(());
+    }
+    let last = if changed { Some(now) } else { last_changed };
+    let next = lu::with_fetch_interval(current, &db::release_times(conn, id)?, last, now, &zone, found_release);
+    db::set_update_schedule(conn, id, next, changed.then_some(now))?;
+    Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn manga_refresh<R: Runtime>(app: AppHandle<R>, state: St<'_>, id: u32) -> Result<u32, AppError> {
-    let n = refresh(&state, id, true).await?;
+    let n = refresh(&state, id, true, true).await?;
     changed(&app);
     Ok(n)
+}
+
+/// A title's update schedule (the phone's "Next update" / fetch interval): `fetch_interval` days between checks
+/// (negative = set by the user, 0 = not worked out yet) and when its next release is expected.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateScheduleInfo {
+    pub fetch_interval: i32,
+    pub next_update: Option<f64>,
+}
+
+fn schedule_info(s: db::Schedule) -> UpdateScheduleInfo {
+    UpdateScheduleInfo {
+        fetch_interval: s.fetch_interval,
+        next_update: s.next_update.map(|n| n as f64),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn manga_update_schedule(state: St<'_>, manga_id: u32) -> Result<UpdateScheduleInfo, AppError> {
+    Ok(schedule_info(db::update_schedule(&state.conn(), manga_id as i64)?.0))
+}
+
+/// "Custom update frequency": check this title every `days` days (1–28), or 0 to go back to the estimate.
+#[tauri::command]
+#[specta::specta]
+pub async fn manga_set_fetch_interval(state: St<'_>, manga_id: u32, days: u32) -> Result<UpdateScheduleInfo, AppError> {
+    let id = manga_id as i64;
+    let conn = state.conn();
+    let days = days.min(lu::MAX_INTERVAL as u32) as i32;
+    let s = db::Schedule {
+        fetch_interval: -days,
+        next_update: None,
+    };
+    db::set_update_schedule(&conn, id, s, None)?;
+    reschedule(&conn, id, false, false, true, db::now_ms())?;
+    Ok(schedule_info(db::update_schedule(&conn, id)?.0))
 }
 
 #[tauri::command]
@@ -859,14 +928,17 @@ pub async fn library_update_status(state: St<'_>) -> Result<LibraryUpdateProgres
     Ok(state.update.lock().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
-/// Checks every library title (or one category) for new chapters, two sources at a time at most per source
-/// rate limits; progress goes out as `library-update` events.
+/// Checks the library (or one category) for new chapters, one title at a time; progress goes out as `library-update`
+/// events. Like the phone, only titles that are due are checked: Settings › Library › Global update decides
+/// (`yorin_core::library_update`), for this, the background check and a category alike. `everything` checks every
+/// title regardless ("Update everything").
 #[tauri::command]
 #[specta::specta]
 pub async fn library_update_start<R: Runtime>(
     app: AppHandle<R>,
     state: St<'_>,
     category_id: Option<u32>,
+    everything: Option<bool>,
 ) -> Result<(), AppError> {
     {
         let mut p = state.update.lock().unwrap_or_else(|e| e.into_inner());
@@ -878,10 +950,35 @@ pub async fn library_update_start<R: Runtime>(
             ..Default::default()
         };
     }
-    let entries: Vec<LibraryEntry> = db::library(&state.conn())?
-        .into_iter()
-        .filter(|e| category_id.is_none_or(|c| e.category_ids.contains(&c) || (c == 0 && e.category_ids.is_empty())))
-        .collect();
+    let prefs = app
+        .try_state::<Arc<crate::prefs::Prefs>>()
+        .map(|p| p.get().library_update)
+        .unwrap_or_default();
+    let queue = {
+        let rules = if everything.unwrap_or(false) {
+            lu::UpdateRules::everything()
+        } else {
+            let ids = |v: &[String]| v.iter().filter_map(|c| c.parse().ok()).collect();
+            let zone = chrono::Local;
+            lu::UpdateRules {
+                included: ids(&prefs.categories),
+                excluded: ids(&prefs.excluded),
+                restrictions: prefs.restrictions(),
+                window_end: lu::window(zone.date_of(db::now_ms()), &zone).1,
+            }
+        };
+        db::update_queue(&state.conn(), category_id, &rules)
+    };
+    let queue = match queue {
+        Ok(q) => q,
+        Err(e) => {
+            state.update.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+            return Err(e.into());
+        }
+    };
+    let entries: Vec<LibraryEntry> = queue.check;
+    let skipped = queue.skipped.len() as u32;
+    let details = prefs.refresh_metadata;
     let state = state.inner().clone();
     tauri::async_runtime::spawn(async move {
         let total = entries.len() as u32;
@@ -894,12 +991,13 @@ pub async fn library_update_start<R: Runtime>(
             let snapshot = {
                 let mut p = state.update.lock().unwrap_or_else(|e| e.into_inner());
                 p.total = total;
+                p.skipped = skipped;
                 p.current = Some(e.title.clone());
                 p.clone()
             };
             emit(&snapshot);
             let started = db::now_ms();
-            let result = refresh(&state, e.id, false).await;
+            let result = refresh(&state, e.id, details, false).await;
             if let Ok(n) = &result {
                 if *n > 0 {
                     last_with_new = Some(e.id);
@@ -927,6 +1025,7 @@ pub async fn library_update_start<R: Runtime>(
         let snapshot = {
             let mut p = state.update.lock().unwrap_or_else(|e| e.into_inner());
             p.running = false;
+            p.skipped = skipped;
             p.current = None;
             p.finished_at = Some(db::now_ms() as f64);
             p.clone()

@@ -58,7 +58,10 @@ export const tauriApi: MangaApi = {
   removeHistory: async (chapterId) => void (await commands.historyRemove(chapterId)),
   clearHistory: async () => void (await commands.historyClear()),
   updates: (limit, offset) => cast(commands.updatesList(limit, offset)),
-  startLibraryUpdate: async (categoryId) => void (await commands.libraryUpdateStart(categoryId)),
+  startLibraryUpdate: async (categoryId, everything) =>
+    void (await commands.libraryUpdateStart(categoryId, everything ?? false)),
+  updateSchedule: (mangaId) => commands.mangaUpdateSchedule(mangaId),
+  setFetchInterval: (mangaId, days) => commands.mangaSetFetchInterval(mangaId, days),
   libraryUpdateStatus: () => commands.libraryUpdateStatus(),
   onLibraryUpdate: (listener) => listen<LibraryUpdateProgress>('library-update', (e) => listener(e.payload)),
   onLibraryChanged: (listener) => listen('library-changed', () => listener()),

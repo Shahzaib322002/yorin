@@ -9,6 +9,7 @@ import type {
   HistoryEntry,
   LibraryEntry,
   LibraryUpdateProgress,
+  UpdateSchedule,
   LocalImportResult,
   MangaDetails,
   ReaderOpenResult,
@@ -73,7 +74,11 @@ export interface MangaApi {
   removeHistory(chapterId: number): Promise<void>;
   clearHistory(): Promise<void>;
   updates(limit: number, offset: number): Promise<UpdateEntry[]>;
-  startLibraryUpdate(categoryId: number | null): Promise<void>;
+  /** Checks the titles that are due (or one category's); `everything` checks every title regardless. */
+  startLibraryUpdate(categoryId: number | null, everything?: boolean): Promise<void>;
+  /** A title's update schedule; `setFetchInterval` sets it to every 1–28 days, or 0 for the estimate. */
+  updateSchedule(mangaId: number): Promise<UpdateSchedule>;
+  setFetchInterval(mangaId: number, days: number): Promise<UpdateSchedule>;
   libraryUpdateStatus(): Promise<LibraryUpdateProgress>;
   /** Progress events while an update runs; returns an unsubscribe function. */
   onLibraryUpdate(listener: (progress: LibraryUpdateProgress) => void): Promise<() => void>;

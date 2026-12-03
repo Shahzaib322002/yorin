@@ -6,6 +6,11 @@
 //! moved onto the server's clock with the offset). A mirror row that is newer is applied here instead, with the
 //! triggers suppressed and the stamps set to its time, so it is never sent back as a local change and the folder
 //! sync sees the same time. Rows nobody touched compare equal and cost nothing.
+//!
+//! **History.** Progress rows carry this device's history time (`read_at` from `history`, `seen_at` from
+//! `media_history`); reading or watching again moves it, and that alone is a change to push. A later time that
+//! arrives from the cloud becomes the local history entry (never moving a later one here back), so History and
+//! Continue reading/watching follow the last thing done on any device.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -280,7 +285,7 @@ fn find_title(conn: &Connection, owner: Owner, source: i64, url: &str) -> Result
         .optional()?)
 }
 
-/// Titles that are rows: in the library, with progress, or already in the cloud.
+/// Titles that are rows: in the library, with progress or history, or already in the cloud.
 fn titles(
     conn: &Connection,
     owner: Owner,
@@ -291,14 +296,18 @@ fn titles(
         Owner::Manga => (
             format!(
                 "{MANGA_TITLE} WHERE favorite = 1 OR _id IN \
-                 (SELECT DISTINCT manga_id FROM chapters WHERE read = 1 OR last_page_read > 0)"
+                 (SELECT DISTINCT manga_id FROM chapters WHERE read = 1 OR last_page_read > 0) OR _id IN \
+                 (SELECT DISTINCT c.manga_id FROM history h JOIN chapters c ON c._id = h.history_chapter_id \
+                  WHERE h.history_last_read > 0)"
             ),
             false,
         ),
         Owner::Media => (
             format!(
                 "{MEDIA_TITLE} WHERE favorite = 1 OR _id IN \
-                 (SELECT DISTINCT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0)"
+                 (SELECT DISTINCT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0) OR _id IN \
+                 (SELECT DISTINCT e.media_id FROM media_history h JOIN media_episode e ON e._id = h.episode_id \
+                  WHERE h.last_seen > 0)"
             ),
             true,
         ),
@@ -678,7 +687,9 @@ fn category_names(v: &Value) -> Option<BTreeSet<String>> {
 }
 
 /// Whether this device's row says something else than the cloud row (only the fields this app applies count).
-fn differs(table: Table, key: &str, local: &Value, cloud: &MirrorRow) -> bool {
+/// A later history time here counts when it is also later than the cloud row (`offset` turns device time into
+/// server time): read or watched again since. One older than the cloud's last change lost to it, like any field.
+fn differs(table: Table, key: &str, local: &Value, cloud: &MirrorRow, offset: i64) -> bool {
     let empty = json!({});
     let c = if cloud.deleted { &empty } else { &cloud.data };
     match table {
@@ -689,16 +700,14 @@ fn differs(table: Table, key: &str, local: &Value, cloud: &MirrorRow) -> bool {
             b(local, "favorite") && category_names(c).is_some_and(|names| Some(names) != category_names(local))
         }
         Table::Progress => {
-            let unit = keys::split_progress_key(key).map(|(_, u)| u).unwrap_or_default();
-            if unit.starts_with("ch:") {
-                b(local, "read") != b(c, "read")
-                    || n(local, "last_page") != n(c, "last_page")
-                    || n(local, "read_at") > n(c, "read_at")
-            } else {
-                b(local, "watched") != b(c, "watched")
-                    || n(local, "position_ms") != n(c, "position_ms")
-                    || n(local, "seen_at") > n(c, "seen_at")
-            }
+            let field = history_field(key);
+            let again = n(local, field) > n(c, field) && n(local, field) + offset > cloud.updated_at;
+            again
+                || if field == "read_at" {
+                    b(local, "read") != b(c, "read") || n(local, "last_page") != n(c, "last_page")
+                } else {
+                    b(local, "watched") != b(c, "watched") || n(local, "position_ms") != n(c, "position_ms")
+                }
         }
         Table::Categories => cloud.deleted || local.get("name") != c.get("name") || n(local, "order") != n(c, "order"),
     }
@@ -881,16 +890,7 @@ fn apply_progress(conn: &Connection, target: &Target, item_key: &str, cloud: &Ro
                 )?;
                 stamp(conn, "sync_changes", "chapter", &skey, "lastPage", at_device)?;
             }
-            // Recents and Continue reading: take the other device's read time, never moving ours back.
-            let read_at = n(d, "read_at");
-            if read_at > 0 {
-                conn.execute(
-                    "INSERT INTO history(history_chapter_id, history_last_read, history_time_read) VALUES (?, ?, 0) \
-                     ON CONFLICT(history_chapter_id) DO UPDATE SET \
-                     history_last_read = MAX(COALESCE(history_last_read, 0), excluded.history_last_read)",
-                    params![id, read_at],
-                )?;
-            }
+            take_history(conn, target, n(d, "read_at"))?;
         }
         (Owner::Media, Target::Episodes(ids)) => {
             let seen = cloud
@@ -924,14 +924,44 @@ fn apply_progress(conn: &Connection, target: &Target, item_key: &str, cloud: &Ro
                     )?;
                 }
             }
-            // Continue watching: one history entry for the episode (the first copy), never moved back.
-            let seen_at = n(d, "seen_at");
-            if let (true, Some(first)) = (seen_at > 0, ids.first()) {
-                conn.execute(
+            take_history(conn, target, n(d, "seen_at"))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The history field of a progress row: `read_at` for a chapter, `seen_at` for an episode.
+fn history_field(key: &str) -> &'static str {
+    match keys::split_progress_key(key) {
+        Some((_, unit)) if unit.starts_with("ch:") => "read_at",
+        _ => "seen_at",
+    }
+}
+
+/// Recents and Continue reading/watching: another device's history time for this chapter (or episode: one entry,
+/// on its first copy) becomes this device's history entry, but never moves a later one here back (contract §
+/// Row data, History).
+fn take_history(conn: &Connection, target: &Target, at: i64) -> Result<()> {
+    if at <= 0 {
+        return Ok(());
+    }
+    match target {
+        Target::Chapter(id) => {
+            conn.prepare_cached(
+                "INSERT INTO history(history_chapter_id, history_last_read, history_time_read) VALUES (?, ?, 0) \
+                 ON CONFLICT(history_chapter_id) DO UPDATE SET \
+                 history_last_read = MAX(COALESCE(history_last_read, 0), excluded.history_last_read)",
+            )?
+            .execute(params![id, at])?;
+        }
+        Target::Episodes(ids) => {
+            if let Some(first) = ids.first() {
+                conn.prepare_cached(
                     "INSERT INTO media_history(episode_id, last_seen, watch_duration_ms) VALUES (?, ?, 0) \
                      ON CONFLICT(episode_id) DO UPDATE SET last_seen = MAX(media_history.last_seen, excluded.last_seen)",
-                    params![first, seen_at],
-                )?;
+                )?
+                .execute(params![first, at])?;
             }
         }
         _ => {}
@@ -1055,10 +1085,26 @@ pub fn reconcile(conn: &mut Connection, offset: i64, now: i64) -> Result<Reconci
                     });
                 }
                 (Some(l), Some(c)) => {
-                    let local_data = Value::Object(l.data.clone());
-                    if !differs(table, key, &local_data, c) {
+                    let mut local_data = l.data.clone();
+                    let mut took_history = false;
+                    if table == Table::Progress && !c.applied && !c.deleted {
+                        // A history time that just arrived and is later than this device's is taken whichever row
+                        // wins: history only moves forward. Only a newly pulled row counts, so removing an entry
+                        // from History here isn't undone by the cloud's older copy at the next sync.
+                        let field = history_field(key);
+                        let theirs = n(&c.data, field);
+                        if theirs > local_data.get(field).and_then(Value::as_i64).unwrap_or(0) {
+                            take_history(&tx, &l.target, theirs)?;
+                            local_data.insert(field.into(), json!(theirs));
+                            took_history = true;
+                            mark_owner(&mut out, owner_of(key));
+                        }
+                    }
+                    let local_data = Value::Object(local_data);
+                    if !differs(table, key, &local_data, c, offset) {
                         if !c.applied {
                             set_applied(&tx, table, key)?;
+                            out.applied += u32::from(took_history);
                         }
                         continue;
                     }
@@ -1093,14 +1139,7 @@ pub fn reconcile(conn: &mut Connection, offset: i64, now: i64) -> Result<Reconci
                             Table::Progress => {
                                 let item = keys::split_progress_key(key).map(|(i, _)| i).unwrap_or_default();
                                 apply_progress(&tx, &l.target, item, &cloud_row, at_device)?;
-                                mark_owner(
-                                    &mut out,
-                                    if item.starts_with("manga:") {
-                                        Owner::Manga
-                                    } else {
-                                        Owner::Media
-                                    },
-                                );
+                                mark_owner(&mut out, owner_of(key));
                             }
                             Table::Categories => {
                                 apply_category(&tx, Some(&l.target), &cloud_row, at_device)?;
@@ -1119,7 +1158,7 @@ pub fn reconcile(conn: &mut Connection, offset: i64, now: i64) -> Result<Reconci
                     } else {
                         // Unknown fields of the cloud row travel back unchanged.
                         let mut data = c.data.as_object().filter(|_| !c.deleted).cloned().unwrap_or_default();
-                        data.extend(l.data.clone());
+                        data.extend(local_data.as_object().cloned().unwrap_or_default());
                         if table == Table::Library {
                             merge_external_ids(&mut data, &c.data);
                         }
@@ -1238,6 +1277,15 @@ fn local_category_key(key: &str) -> String {
     match key.split_once(':') {
         Some(("manga", _)) | None => key.to_string(),
         Some((_, name)) => keys::category("media", name),
+    }
+}
+
+/// Whose rows a progress key belongs to.
+fn owner_of(key: &str) -> Owner {
+    if key.starts_with("manga:") {
+        Owner::Manga
+    } else {
+        Owner::Media
     }
 }
 

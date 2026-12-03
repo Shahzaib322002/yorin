@@ -55,6 +55,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         manga::commands::source_filters,
         manga::commands::manga_get,
         manga::commands::manga_refresh::<tauri::Wry>,
+        manga::commands::manga_update_schedule,
+        manga::commands::manga_set_fetch_interval,
         manga::commands::manga_chapters,
         manga::commands::manga_set_favorite::<tauri::Wry>,
         manga::commands::chapters_set_read::<tauri::Wry>,

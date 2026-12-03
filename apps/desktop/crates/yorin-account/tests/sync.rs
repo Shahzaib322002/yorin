@@ -433,3 +433,237 @@ async fn another_account_starts_from_scratch() {
     let m: i64 = conn.query_row("SELECT count(*) FROM mangas", [], |r| r.get(0)).unwrap();
     assert_eq!(m, 1);
 }
+
+// ── history (contract § Row data: `read_at` / `seen_at`) ───────────────────────────────────────
+
+fn set_history(conn: &Connection, chapter_url: &str, at: i64) {
+    conn.execute(
+        "INSERT INTO history(history_chapter_id, history_last_read, history_time_read) \
+         VALUES ((SELECT _id FROM chapters WHERE url = ?), ?, 0) \
+         ON CONFLICT(history_chapter_id) DO UPDATE SET history_last_read = excluded.history_last_read",
+        params![chapter_url, at],
+    )
+    .unwrap();
+}
+
+fn history(conn: &Connection, chapter_url: &str) -> Option<i64> {
+    conn.query_row(
+        "SELECT h.history_last_read FROM history h JOIN chapters c ON c._id = h.history_chapter_id WHERE c.url = ?",
+        [chapter_url],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+fn chapter_row(chapter: &str, read_at: Option<i64>, updated_at: i64) -> Value {
+    let mut data = json!({ "read": true, "last_page": 20, "chapter_number": 1.0, "name": "Chapter" });
+    if let Some(t) = read_at {
+        data["read_at"] = json!(t);
+    }
+    json!({ "item_key": "manga:2:/m", "unit_key": format!("ch:{chapter}"), "data": data,
+            "updated_at": time::iso(updated_at), "deleted": false })
+}
+
+fn server_row(server: &Arc<Mutex<Server>>, key: &str) -> Value {
+    server
+        .lock()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| r.key == key)
+        .unwrap()
+        .wire
+        .clone()
+}
+
+#[tokio::test]
+async fn read_at_is_pushed_and_a_reread_alone_is_pushed_again() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    add_manga(&db.lock().unwrap());
+    set_history(&db.lock().unwrap(), "/m/1", 999_999_500_000);
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    let key = "manga:2:/m\nch:/m/1";
+    assert_eq!(server_row(&server, key)["data"]["read_at"], 999_999_500_000i64);
+
+    // Read again later: only the history time moves (the chapter was already read), and that alone is pushed.
+    set_history(&db.lock().unwrap(), "/m/1", 999_999_900_000);
+    let report = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(report.pushed, 1, "{report:?}");
+    let row = server_row(&server, key);
+    assert_eq!(
+        (row["data"]["read_at"].as_i64(), row["data"]["read"].as_bool()),
+        (Some(999_999_900_000), Some(true))
+    );
+    assert_eq!(
+        time::parse_iso(row["updated_at"].as_str().unwrap()),
+        Some(999_999_900_000)
+    );
+    let again = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(again.pushed, 0);
+}
+
+#[tokio::test]
+async fn seen_at_is_pushed_from_the_episodes_history() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    {
+        let conn = db.lock().unwrap();
+        add_anime(&conn);
+        // The dub copy of episode 1 was watched last.
+        for (url, at) in [("/a/1-sub", 999_999_100_000i64), ("/a/1-dub", 999_999_700_000)] {
+            conn.execute(
+                "INSERT INTO media_history(episode_id, last_seen) VALUES ((SELECT _id FROM media_episode WHERE url = ?), ?)",
+                params![url, at],
+            )
+            .unwrap();
+        }
+    }
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(
+        server_row(&server, "media:7:/a\nep:1:1")["data"]["seen_at"],
+        999_999_700_000i64
+    );
+    // No history, no field.
+    assert!(server_row(&server, "media:7:/a\nep:1:2")["data"]
+        .get("seen_at")
+        .is_none());
+}
+
+#[tokio::test]
+async fn a_title_only_in_history_is_synced() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO mangas(source, url, title, status, favorite, initialized, viewer, hideTitle, chapter_flags) \
+             VALUES (3, '/h', 'Opened once', 1, 0, 1, 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chapters(manga_id, url, name, read, bookmark, last_page_read, pages_left, chapter_number, source_order, date_fetch, date_upload) \
+             VALUES (?, '/h/1', 'Chapter 1', 0, 0, 0, 0, 1, 0, 0, 0)",
+            [conn.last_insert_rowid()],
+        )
+        .unwrap();
+        set_history(&conn, "/h/1", 999_999_400_000);
+    }
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(server_row(&server, "manga:3:/h")["data"]["favorite"], false);
+    let row = server_row(&server, "manga:3:/h\nch:/h/1");
+    assert_eq!(
+        (row["data"]["read"].as_bool(), row["data"]["read_at"].as_i64()),
+        (Some(false), Some(999_999_400_000))
+    );
+}
+
+#[tokio::test]
+async fn incoming_read_at_fills_history_without_moving_a_later_one_back_or_echoing() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    add_manga(&db.lock().unwrap());
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    // Chapter 2 was read here later than the other device's read of it.
+    set_history(&db.lock().unwrap(), "/m/2", 999_999_600_000);
+    {
+        let mut s = server.lock().unwrap();
+        // The sender's history time is a little after the server's time (clock skew): still nothing goes back.
+        s.put(
+            Table::Progress,
+            chapter_row("/m/1", Some(999_999_800_500), 999_999_800_000),
+        );
+        s.put(
+            Table::Progress,
+            chapter_row("/m/2", Some(999_000_000_000), 999_999_900_000),
+        );
+    }
+    let report = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert!(report.manga_changed && report.applied >= 2, "{report:?}");
+    {
+        let conn = db.lock().unwrap();
+        assert_eq!(history(&conn, "/m/1"), Some(999_999_800_500));
+        assert_eq!(history(&conn, "/m/2"), Some(999_999_600_000), "never moved back");
+        let read: bool = conn
+            .query_row("SELECT read FROM chapters WHERE url = '/m/2'", [], |r| r.get(0))
+            .unwrap();
+        assert!(read, "the newer row's read mark applied");
+    }
+    // Applying is not a local change: nothing goes back to the server.
+    let revs = server.lock().unwrap().rev;
+    let again = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!((again.pushed, again.applied), (0, 0));
+    assert_eq!(server.lock().unwrap().rev, revs);
+
+    // A row without read_at (an older app) leaves history alone.
+    set_history(&db.lock().unwrap(), "/m/1", 999_000_000_000);
+    server
+        .lock()
+        .unwrap()
+        .put(Table::Progress, chapter_row("/m/1", None, 999_999_950_000));
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(history(&db.lock().unwrap(), "/m/1"), Some(999_000_000_000));
+}
+
+#[tokio::test]
+async fn a_reread_on_another_device_moves_history_and_a_removed_entry_stays_removed() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    add_manga(&db.lock().unwrap());
+    set_history(&db.lock().unwrap(), "/m/1", 999_999_100_000);
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+
+    // The phone read chapter 1 again: read and page are the same, only read_at moved.
+    server.lock().unwrap().put(
+        Table::Progress,
+        chapter_row("/m/1", Some(999_999_500_000), 999_999_500_000),
+    );
+    let report = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!((report.applied, report.pushed), (1, 0), "{report:?}");
+    assert!(report.manga_changed);
+    assert_eq!(history(&db.lock().unwrap(), "/m/1"), Some(999_999_500_000));
+
+    // Removed from History here: the cloud's copy doesn't bring it back, and nothing is pushed.
+    db.lock().unwrap().execute("DELETE FROM history", []).unwrap();
+    let report = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!((report.applied, report.pushed), (0, 0));
+    assert_eq!(history(&db.lock().unwrap(), "/m/1"), None);
+
+    // A later read on the phone comes in again.
+    server.lock().unwrap().put(
+        Table::Progress,
+        chapter_row("/m/1", Some(999_999_800_000), 999_999_800_000),
+    );
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(history(&db.lock().unwrap(), "/m/1"), Some(999_999_800_000));
+}
+
+#[tokio::test]
+async fn incoming_seen_at_fills_one_history_entry_per_episode() {
+    let (client, server, _) = setup(1000);
+    let db = db();
+    add_anime(&db.lock().unwrap());
+    engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    server.lock().unwrap().put(
+        Table::Progress,
+        json!({ "item_key": "media:7:/a", "unit_key": "ep:1:1",
+                "data": { "watched": true, "position_ms": 0, "seen_at": 999_999_600_000i64 },
+                "updated_at": time::iso(999_999_600_000), "deleted": false }),
+    );
+    let report = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert!(report.media_changed, "{report:?}");
+    {
+        let conn = db.lock().unwrap();
+        let seen: Vec<i64> = conn
+            .prepare("SELECT last_seen FROM media_history")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(seen, vec![999_999_600_000]);
+    }
+    let again = engine::run(&client, "tok", "u1", &db, &now).await.unwrap();
+    assert_eq!(again.pushed, 0);
+}

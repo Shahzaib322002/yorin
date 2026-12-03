@@ -83,6 +83,8 @@ pub struct LibraryUpdateProgress {
     pub total: u32,
     pub current: Option<String>,
     pub new_chapters: u32,
+    /// Library titles the update rules left out (not due, unread, completed…).
+    pub skipped: u32,
     pub errors: Vec<LibraryUpdateError>,
     pub finished_at: Option<f64>,
 }

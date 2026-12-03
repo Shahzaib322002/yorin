@@ -1,3 +1,4 @@
-- **Add your sources:** Yorin now comes with no built-in sources. Open Sources › Repos and paste a repository URL to add one. Extensions you already have keep updating.
-- **Join the community:** Settings › About has a new Community section with our Discord and GitHub. Yorin is open source, under the Apache 2.0 licence.
-- **Linux is on the way:** Linux builds (AppImage and .deb) are coming, alongside Windows and macOS.
+- **Library updates like the phone:** updating your library now checks only the titles that are due. Smart update predicts when each series releases and skips finished, unread or unstarted ones. The rules are in Settings › Library, and "Update everything" still checks it all.
+- **History syncs both ways:** with a Yorin account, what you read or watch on your phone shows up in History on desktop, and the other way round.
+- **Find repositories:** Sources › Repos links to a list of public repositories, so adding sources is one paste away.
+- **Now on Linux:** an AppImage that updates itself, or a .deb.

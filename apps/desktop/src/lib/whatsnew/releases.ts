@@ -19,6 +19,41 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    id: '2026-12-desktop-0.1.10',
+    version: '0.1.10',
+    title: 'Smarter updates, history everywhere',
+    date: 'December 2026',
+    highlights: [
+      {
+        icon: 'refresh',
+        color: 'blue',
+        title: 'Library updates like the phone',
+        detail:
+          'Updating your library now checks only the titles that are due: smart update predicts when each series releases and skips finished, unread or unstarted ones. Settings › Library has the rules, and "Update everything" still checks it all.',
+      },
+      {
+        icon: 'user',
+        color: 'indigo',
+        title: 'History syncs both ways',
+        detail:
+          'With a Yorin account, what you read or watch on your phone shows up in History here, and the other way round.',
+      },
+      {
+        icon: 'puzzle',
+        color: 'orange',
+        title: 'Find repositories',
+        detail:
+          'Sources › Repos links to a list of public repositories, so adding sources is one paste away.',
+      },
+      {
+        icon: 'monitor',
+        color: 'green',
+        title: 'Now on Linux',
+        detail: 'Yorin is out for Linux too: an AppImage that updates itself, or a .deb.',
+      },
+    ],
+  },
+  {
     id: '2026-12-desktop-0.1.9',
     version: '0.1.9',
     title: 'Your sources, your choice',

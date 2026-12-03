@@ -69,6 +69,9 @@ export const commands = {
 	sourceFilters: (sourceId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("source_filters", { sourceId }, options),
 	mangaGet: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<MangaDetails_Serialize>("manga_get", { id }, options),
 	mangaRefresh: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("manga_refresh", { id }, options),
+	mangaUpdateSchedule: (mangaId: number, options?: InvokeOptions) => __TAURI_INVOKE<UpdateScheduleInfo_Serialize>("manga_update_schedule", { mangaId }, options),
+	/**  "Custom update frequency": check this title every `days` days (1–28), or 0 to go back to the estimate. */
+	mangaSetFetchInterval: (mangaId: number, days: number, options?: InvokeOptions) => __TAURI_INVOKE<UpdateScheduleInfo_Serialize>("manga_set_fetch_interval", { mangaId, days }, options),
 	mangaChapters: (mangaId: number, options?: InvokeOptions) => __TAURI_INVOKE<ChapterRow_Serialize[]>("manga_chapters", { mangaId }, options),
 	mangaSetFavorite: (mangaId: number, favorite: boolean, categoryIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("manga_set_favorite", { mangaId, favorite, categoryIds }, options),
 	chaptersSetRead: (chapterIds: number[], read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("chapters_set_read", { chapterIds, read }, options),
@@ -92,10 +95,12 @@ export const commands = {
 	updatesList: (limit: number, offset: number, options?: InvokeOptions) => __TAURI_INVOKE<UpdateEntry_Serialize[]>("updates_list", { limit, offset }, options),
 	libraryUpdateStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryUpdateProgress_Serialize>("library_update_status", undefined, options),
 	/**
-	 *  Checks every library title (or one category) for new chapters, two sources at a time at most per source
-	 *  rate limits; progress goes out as `library-update` events.
+	 *  Checks the library (or one category) for new chapters, one title at a time; progress goes out as `library-update`
+	 *  events. Like the phone, only titles that are due are checked: Settings › Library › Global update decides
+	 *  (`yorin_core::library_update`), for this, the background check and a category alike. `everything` checks every
+	 *  title regardless ("Update everything").
 	 */
-	libraryUpdateStart: (categoryId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_update_start", { categoryId }, options),
+	libraryUpdateStart: (categoryId: number | null, everything: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_update_start", { categoryId, everything }, options),
 	backupPreview: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupPreview_Serialize>("backup_preview", { path }, options),
 	backupRestore: (path: string, options: RestoreOptions, _options?: InvokeOptions) => __TAURI_INVOKE<RestoreSummary>("backup_restore", { path, options }, _options),
 	backupExport: (path: string, options: ExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<null>("backup_export", { path, options }, _options),
@@ -803,6 +808,7 @@ export type CorePrefs_Deserialize = {
 	tray?: boolean,
 	torrent?: TorrentPrefs_Deserialize,
 	account?: AccountPrefs_Deserialize,
+	libraryUpdate?: LibraryUpdatePrefs_Deserialize,
 };
 
 export type CorePrefs_Serialize = {
@@ -815,6 +821,7 @@ export type CorePrefs_Serialize = {
 	tray: boolean,
 	torrent: TorrentPrefs_Serialize,
 	account: AccountPrefs_Serialize,
+	libraryUpdate: LibraryUpdatePrefs_Serialize,
 };
 
 export type Dashboard = Dashboard_Serialize | Dashboard_Deserialize;
@@ -1262,6 +1269,61 @@ export type LibraryUpdateError = {
 	message: string,
 };
 
+/**
+ *  Settings › Library › Global update: which titles an update checks, the Android app's settings and defaults
+ *  (`LibraryPreferences.autoUpdateMangaRestrictions`, `updateCategories`, `updateCategoriesExclude`,
+ *  `autoUpdateMetadata`). Manual, category and background updates all follow them; "Update everything" doesn't.
+ */
+export type LibraryUpdatePrefs = LibraryUpdatePrefs_Serialize | LibraryUpdatePrefs_Deserialize;
+
+/**
+ *  Settings › Library › Global update: which titles an update checks, the Android app's settings and defaults
+ *  (`LibraryPreferences.autoUpdateMangaRestrictions`, `updateCategories`, `updateCategoriesExclude`,
+ *  `autoUpdateMetadata`). Manual, category and background updates all follow them; "Update everything" doesn't.
+ */
+export type LibraryUpdatePrefs_Deserialize = {
+	/**  "Skip entries with unread chapter(s)". */
+	skipUnread?: boolean,
+	/**  "Skip entries with "Completed" status". */
+	skipCompleted?: boolean,
+	/**  "Skip unstarted entries". */
+	skipNotStarted?: boolean,
+	/**  "Predict next release time" (smart update): a title is checked around its expected release. */
+	predictRelease?: boolean,
+	/**  Skip titles completed or dropped on a tracker. */
+	skipTrackerFinished?: boolean,
+	/**  Categories to update (ids as strings, "0" the default category); empty is all. */
+	categories?: string[],
+	/**  Categories never updated; they win over `categories`. */
+	excluded?: string[],
+	/**  "Automatically refresh metadata": new covers and details too. */
+	refreshMetadata?: boolean,
+};
+
+/**
+ *  Settings › Library › Global update: which titles an update checks, the Android app's settings and defaults
+ *  (`LibraryPreferences.autoUpdateMangaRestrictions`, `updateCategories`, `updateCategoriesExclude`,
+ *  `autoUpdateMetadata`). Manual, category and background updates all follow them; "Update everything" doesn't.
+ */
+export type LibraryUpdatePrefs_Serialize = {
+	/**  "Skip entries with unread chapter(s)". */
+	skipUnread: boolean,
+	/**  "Skip entries with "Completed" status". */
+	skipCompleted: boolean,
+	/**  "Skip unstarted entries". */
+	skipNotStarted: boolean,
+	/**  "Predict next release time" (smart update): a title is checked around its expected release. */
+	predictRelease: boolean,
+	/**  Skip titles completed or dropped on a tracker. */
+	skipTrackerFinished: boolean,
+	/**  Categories to update (ids as strings, "0" the default category); empty is all. */
+	categories: string[],
+	/**  Categories never updated; they win over `categories`. */
+	excluded: string[],
+	/**  "Automatically refresh metadata": new covers and details too. */
+	refreshMetadata: boolean,
+};
+
 export type LibraryUpdateProgress = LibraryUpdateProgress_Serialize | LibraryUpdateProgress_Deserialize;
 
 export type LibraryUpdateProgress_Deserialize = {
@@ -1270,6 +1332,8 @@ export type LibraryUpdateProgress_Deserialize = {
 	total: number,
 	current?: string | null,
 	newChapters: number,
+	/**  Library titles the update rules left out (not due, unread, completed…). */
+	skipped: number,
 	errors: LibraryUpdateError[],
 	finishedAt?: number | null,
 };
@@ -1280,6 +1344,8 @@ export type LibraryUpdateProgress_Serialize = {
 	total: number,
 	current: string | null,
 	newChapters: number,
+	/**  Library titles the update rules left out (not due, unread, completed…). */
+	skipped: number,
 	errors: LibraryUpdateError[],
 	finishedAt: number | null,
 };
@@ -2793,6 +2859,30 @@ export type UpdateEntry_Serialize = {
 	lastPageRead: number,
 	dateFetch: number | null,
 	dateUpload: number | null,
+};
+
+/**
+ *  A title's update schedule (the phone's "Next update" / fetch interval): `fetch_interval` days between checks
+ *  (negative = set by the user, 0 = not worked out yet) and when its next release is expected.
+ */
+export type UpdateScheduleInfo = UpdateScheduleInfo_Serialize | UpdateScheduleInfo_Deserialize;
+
+/**
+ *  A title's update schedule (the phone's "Next update" / fetch interval): `fetch_interval` days between checks
+ *  (negative = set by the user, 0 = not worked out yet) and when its next release is expected.
+ */
+export type UpdateScheduleInfo_Deserialize = {
+	fetchInterval: number,
+	nextUpdate?: number | null,
+};
+
+/**
+ *  A title's update schedule (the phone's "Next update" / fetch interval): `fetch_interval` days between checks
+ *  (negative = set by the user, 0 = not worked out yet) and when its next release is expected.
+ */
+export type UpdateScheduleInfo_Serialize = {
+	fetchInterval: number,
+	nextUpdate: number | null,
 };
 
 export type VpnStatus = VpnStatus_Serialize | VpnStatus_Deserialize;

@@ -91,11 +91,12 @@ class UpdateJob {
     });
   }
 
-  async start(categoryId: number | null = null) {
+  /** Checks the titles that are due (Settings › Library › Global update); `everything` checks them all. */
+  async start(categoryId: number | null = null, everything = false) {
     this.init();
     if (this.running) return;
     try {
-      await api.startLibraryUpdate(categoryId);
+      await api.startLibraryUpdate(categoryId, everything);
     } catch (e) {
       ui.toast({ title: 'The update could not start', detail: errorText(e), tone: 'danger' });
     }

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::Result;
+pub use yorin_core::library_update::Schedule;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -913,9 +914,245 @@ pub fn pref_set(conn: &Connection, source_id: i64, key: &str, json: Option<&str>
     Ok(())
 }
 
+// MARK: library update rules (yorin_core::library_update, the Android app's rules)
+
+/// What the library update's decision needs of a library title beyond [`library`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct UpdateInfo {
+    pub update_strategy: i32,
+    pub schedule: Schedule,
+    /// Completed or dropped on one of its trackers (`manga_sync.status` 2, or 4 except on MangaUpdates (7), whose
+    /// lists number differently).
+    pub tracker_finished: bool,
+}
+
+/// [`UpdateInfo`] of every library title, by manga id.
+pub fn update_info(conn: &Connection) -> Result<std::collections::HashMap<i64, UpdateInfo>> {
+    let mut stmt = conn.prepare(
+        "SELECT m._id, m.update_strategy, COALESCE(u.fetch_interval, 0), u.next_update, \
+         EXISTS (SELECT 1 FROM manga_sync s WHERE s.manga_id = m._id AND (s.status = 2 OR (s.status = 4 AND s.sync_id != 7))) \
+         FROM mangas m LEFT JOIN desktop_manga_update u ON u.manga_id = m._id WHERE m.favorite = 1",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            UpdateInfo {
+                update_strategy: r.get(1)?,
+                schedule: Schedule {
+                    fetch_interval: r.get(2)?,
+                    next_update: r.get(3)?,
+                },
+                tracker_finished: r.get(4)?,
+            },
+        ))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What one library update does: the titles it checks (in title order) and those it skips with why. Titles left
+/// out by the category settings are in neither, as on the phone.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UpdateQueue {
+    pub check: Vec<LibraryEntry>,
+    pub skipped: Vec<(LibraryEntry, yorin_core::library_update::SkipReason)>,
+}
+
+/// The phone's `LibraryUpdateJob.addMangaToQueue`: the library, or one category (`Some(0)` is the default one,
+/// whose update ignores the category settings), through [`yorin_core::library_update::skip_reason`].
+pub fn update_queue(
+    conn: &Connection,
+    category: Option<u32>,
+    rules: &yorin_core::library_update::UpdateRules,
+) -> Result<UpdateQueue> {
+    use yorin_core::library_update::{skip_reason, Candidate};
+    let info = update_info(conn)?;
+    let mut rules = rules.clone();
+    if category.is_some() {
+        rules.included.clear();
+        rules.excluded.clear();
+    }
+    let mut queue = UpdateQueue::default();
+    for e in library(conn)? {
+        if category.is_some_and(|c| !(e.category_ids.contains(&c) || (c == 0 && e.category_ids.is_empty()))) {
+            continue;
+        }
+        let i = info.get(&(e.id as i64)).copied().unwrap_or_default();
+        let c = Candidate {
+            categories: e.category_ids.iter().map(|c| *c as i64).collect(),
+            update_strategy: i.update_strategy,
+            status: e.status,
+            total_chapters: e.total,
+            unread: e.unread,
+            read: e.read_count,
+            next_update: i.schedule.next_update,
+            tracker_finished: i.tracker_finished,
+        };
+        match skip_reason(&c, &rules) {
+            None => queue.check.push(e),
+            Some(r) if r.by_category() => {}
+            Some(r) => queue.skipped.push((e, r)),
+        }
+    }
+    Ok(queue)
+}
+
+/// A title's stored schedule and when its chapter list last changed.
+pub fn update_schedule(conn: &Connection, manga_id: i64) -> Result<(Schedule, Option<i64>)> {
+    Ok(conn
+        .query_row(
+            "SELECT fetch_interval, next_update, last_changed FROM desktop_manga_update WHERE manga_id = ?",
+            [manga_id],
+            |r| {
+                Ok((
+                    Schedule {
+                        fetch_interval: r.get(0)?,
+                        next_update: r.get(1)?,
+                    },
+                    r.get(2)?,
+                ))
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+/// Stores a title's schedule; `last_changed` `None` keeps the stored one.
+pub fn set_update_schedule(conn: &Connection, manga_id: i64, s: Schedule, last_changed: Option<i64>) -> Result<()> {
+    conn.execute(
+        "INSERT INTO desktop_manga_update(manga_id, fetch_interval, next_update, last_changed) VALUES (?, ?, ?, ?) \
+         ON CONFLICT(manga_id) DO UPDATE SET fetch_interval = excluded.fetch_interval, \
+         next_update = excluded.next_update, last_changed = COALESCE(excluded.last_changed, last_changed)",
+        params![manga_id, s.fetch_interval, s.next_update, last_changed],
+    )?;
+    Ok(())
+}
+
+/// (upload, fetch) times of a title's chapters with its scanlator filter applied: what its release schedule is
+/// estimated from.
+pub fn release_times(conn: &Connection, manga_id: i64) -> Result<Vec<(i64, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.date_upload, c.date_fetch FROM chapters c JOIN mangas m ON m._id = c.manga_id \
+         WHERE c.manga_id = ? AND COALESCE(instr(m.filtered_scanlators, '[' || c.scanlator || ']'), 0) = 0",
+    )?;
+    let rows = stmt.query_map([manga_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The number of chapters a title has.
+pub fn chapter_count(conn: &Connection, manga_id: i64) -> Result<u32> {
+    Ok(
+        conn.query_row("SELECT COUNT(*) FROM chapters WHERE manga_id = ?", [manga_id], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_info_and_schedules() {
+        let conn = crate::open_in_memory().unwrap();
+        let m = network_to_local(&conn, 42, &nm("/u", "Weekly")).unwrap();
+        set_favorite(&conn, m.id as i64, true, &[]).unwrap();
+        let info = update_info(&conn).unwrap();
+        assert_eq!(info[&(m.id as i64)], UpdateInfo::default());
+        let s = Schedule {
+            fetch_interval: 7,
+            next_update: Some(1_000),
+        };
+        set_update_schedule(&conn, m.id as i64, s, Some(500)).unwrap();
+        set_update_schedule(&conn, m.id as i64, s, None).unwrap();
+        assert_eq!(update_schedule(&conn, m.id as i64).unwrap(), (s, Some(500)));
+        conn.execute(
+            "INSERT INTO manga_sync(manga_id, sync_id, remote_id, title, last_chapter_read, total_chapters, status, \
+             score, remote_url, start_date, finish_date) VALUES (?, 7, 1, 't', 0, 0, 4, 0, '', 0, 0)",
+            [m.id],
+        )
+        .unwrap();
+        // On MangaUpdates 4 is the "On hold" list.
+        assert!(!update_info(&conn).unwrap()[&(m.id as i64)].tracker_finished);
+        conn.execute("UPDATE manga_sync SET sync_id = 2", []).unwrap();
+        let info = update_info(&conn).unwrap()[&(m.id as i64)];
+        assert!(info.tracker_finished);
+        assert_eq!(info.schedule, s);
+    }
+
+    #[test]
+    fn update_queue_follows_the_rules() {
+        use yorin_core::library_update::{Restrictions, SkipReason, UpdateRules};
+        let mut conn = crate::open_in_memory().unwrap();
+        let reading = create_category(&conn, "Reading").unwrap().id as i64;
+        let paused = create_category(&conn, "Paused").unwrap().id as i64;
+        // (title, status, chapters, read, category)
+        let titles = [
+            ("Caught up", 1, 3, 3, Some(reading)),
+            ("Completed", 2, 3, 3, Some(reading)),
+            ("Has unread", 1, 3, 1, Some(reading)),
+            ("Not started", 1, 3, 0, None),
+            ("No chapters yet", 1, 0, 0, None),
+            ("Paused", 1, 3, 3, Some(paused)),
+            ("Not due", 1, 3, 3, Some(reading)),
+        ];
+        for (i, (title, status, n, read, cat)) in titles.iter().enumerate() {
+            let m = network_to_local(&conn, 1, &nm(&format!("/{i}"), title)).unwrap();
+            conn.execute("UPDATE mangas SET status = ? WHERE _id = ?", params![status, m.id])
+                .unwrap();
+            set_favorite(&conn, m.id as i64, true, &cat.iter().copied().collect::<Vec<_>>()).unwrap();
+            let row = manga(&conn, m.id as i64).unwrap().unwrap();
+            let chapters: Vec<_> = (0..*n).map(|c| nc(&format!("/{i}/{c}"), "Ch.", 1000)).collect();
+            sync_chapters(&mut conn, &row, &chapters, 10_000).unwrap();
+            conn.execute(
+                "UPDATE chapters SET read = 1 WHERE _id IN (SELECT _id FROM chapters WHERE manga_id = ? LIMIT ?)",
+                params![m.id, read],
+            )
+            .unwrap();
+            if *title == "Not due" {
+                let s = Schedule {
+                    fetch_interval: 7,
+                    next_update: Some(9_000),
+                };
+                set_update_schedule(&conn, m.id as i64, s, None).unwrap();
+            }
+        }
+        let names = |v: &[LibraryEntry]| v.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
+        let rules = UpdateRules {
+            included: Default::default(),
+            excluded: [paused].into(),
+            restrictions: Restrictions::default(),
+            window_end: 5_000,
+        };
+        let q = update_queue(&conn, None, &rules).unwrap();
+        assert_eq!(names(&q.check), ["Caught up", "No chapters yet"]);
+        let skipped: Vec<_> = q.skipped.iter().map(|(e, r)| (e.title.as_str(), *r)).collect();
+        assert_eq!(
+            skipped,
+            [
+                ("Completed", SkipReason::Completed),
+                ("Has unread", SkipReason::HasUnread),
+                ("Not due", SkipReason::OutsideReleasePeriod),
+                // Unread chapters are checked first.
+                ("Not started", SkipReason::HasUnread),
+            ]
+        );
+        let mut only_started = rules.clone();
+        only_started.restrictions.has_unread = false;
+        let q = update_queue(&conn, None, &only_started).unwrap();
+        assert_eq!(
+            (q.skipped[2].0.title.as_str(), q.skipped[2].1),
+            ("Not started", SkipReason::NotStarted)
+        );
+        assert_eq!(names(&q.check), ["Caught up", "Has unread", "No chapters yet"]);
+        // One category ignores the category settings but keeps the restrictions.
+        let q = update_queue(&conn, Some(paused as u32), &rules).unwrap();
+        assert_eq!((names(&q.check), q.skipped.len()), (vec!["Paused".to_string()], 0));
+        let q = update_queue(&conn, Some(0), &rules).unwrap();
+        assert_eq!(names(&q.check), ["No chapters yet"]);
+        // Update everything.
+        let q = update_queue(&conn, None, &UpdateRules::everything()).unwrap();
+        assert_eq!((q.check.len(), q.skipped.len()), (titles.len(), 0));
+    }
 
     fn nm(url: &str, title: &str) -> NetworkManga {
         NetworkManga {
