@@ -11,6 +11,10 @@ enum Brand {
     static let tagline = "Your nights, in one ring."
     static let pronunciation = "夜輪 · YOH-rin"
 
+    /// A community page that lists extension repositories. "Find repositories" only opens it in the
+    /// browser; the app never adds a repository by itself, the user still pastes the URL.
+    static let repositoryHub = URL(string: "https://github.com/harold0011/ext-index#repository-urls")!
+
     /// The build's name before Yorin (`SHIORI_LEGACY_NAME`): "Tachiyomi" or "Shiori". Anything keyed
     /// on the build reads this rather than the display name, so it stays as it was.
     static let legacyName = Bundle.main.object(forInfoDictionaryKey: "ShioriLegacyName") as? String ?? "Tachiyomi"

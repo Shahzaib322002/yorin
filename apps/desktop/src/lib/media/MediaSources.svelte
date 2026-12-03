@@ -9,6 +9,7 @@
   import Sheet from '$lib/ds/components/Sheet.svelte';
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
   import Toggle from '$lib/ds/components/Toggle.svelte';
+  import FindRepositories from '$lib/components/FindRepositories.svelte';
   import Page from '$lib/components/Page.svelte';
   import ConfirmSheet from '$lib/manga/ConfirmSheet.svelte';
   import SourceIcon from '$lib/manga/SourceIcon.svelte';
@@ -443,6 +444,7 @@
             <span class="main">
               <span class="sub">No extension repositories yet. Add one by pasting its URL.</span>
             </span>
+            <FindRepositories />
           </div>
         {/each}
       </div>

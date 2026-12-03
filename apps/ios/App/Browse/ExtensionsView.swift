@@ -32,6 +32,7 @@ struct ExtensionsView: View {
                 } actions: {
                     NavigationLink("Add a repository") { ExtensionSettingsView() }
                         .buttonStyle(.borderedProminent)
+                    FindRepositoriesButton()
                 }
             }
         }
@@ -233,6 +234,18 @@ private struct AvailableGroup: Identifiable {
     let entries: [SourceEntry]
     var id: String {
         "\(runtime.rawValue)-\(lang)"
+    }
+}
+
+/// The secondary "Find repositories" link under an empty state's "Add a repository": it opens the
+/// community page in the browser and nothing else.
+struct FindRepositoriesButton: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Find repositories") { openURL(Brand.repositoryHub) }
+            .buttonStyle(.borderless)
+            .font(.subheadline)
     }
 }
 

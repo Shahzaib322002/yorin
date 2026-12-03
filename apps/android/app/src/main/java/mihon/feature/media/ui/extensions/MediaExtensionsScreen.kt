@@ -30,6 +30,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import mihon.feature.jssources.FindRepositoriesButton
 import mihon.feature.media.runtime.MediaRepoEntry
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.ui.StremioAddonsContent
@@ -125,6 +126,11 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
                                 navigator.push(MediaReposScreen())
                             },
                         ),
+                        footer = if (repos.isEmpty()) {
+                            { FindRepositoriesButton() }
+                        } else {
+                            null
+                        },
                     )
                     else -> SourcesList(
                         state = state,

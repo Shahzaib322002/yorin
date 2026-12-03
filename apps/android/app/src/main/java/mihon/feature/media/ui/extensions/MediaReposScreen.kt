@@ -24,6 +24,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import mihon.feature.jssources.FindRepositoriesButton
 import mihon.feature.media.runtime.MediaRepoFormat
 import mihon.feature.media.ui.UnverifiedBadge
 import mihon.feature.media.ui.library.TextInputDialog
@@ -77,6 +78,7 @@ class MediaReposScreen : Screen() {
                     actions = listOf(
                         EmptyScreenAction(MR.strings.media_repo_add, MaterialSymbols.Rounded.Add) { adding = true },
                     ),
+                    footer = { FindRepositoriesButton() },
                 )
                 return@Scaffold
             }

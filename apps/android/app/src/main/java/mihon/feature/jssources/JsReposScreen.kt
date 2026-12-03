@@ -108,6 +108,7 @@ class JsReposScreen : Screen() {
                     actions = listOf(
                         EmptyScreenAction(MR.strings.media_repo_add, MaterialSymbols.Rounded.Add) { adding = true },
                     ),
+                    footer = { FindRepositoriesButton() },
                 )
             } else {
                 LazyColumn(

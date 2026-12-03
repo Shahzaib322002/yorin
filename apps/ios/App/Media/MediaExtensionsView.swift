@@ -124,6 +124,7 @@ struct MediaExtensionsView: View {
                 } actions: {
                     NavigationLink("Add a repository") { MediaRepositoriesView() }
                         .buttonStyle(.borderedProminent)
+                    FindRepositoriesButton()
                 }
                 .listRowBackground(Color.clear)
             }

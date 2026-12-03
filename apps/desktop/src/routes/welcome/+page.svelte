@@ -10,6 +10,7 @@
   import { reducedMotion, slide } from '$lib/ds/components/motion';
   import { palettes } from '$lib/ds/tokens/palettes.ts';
   import Choice from '$lib/components/Choice.svelte';
+  import FindRepositories from '$lib/components/FindRepositories.svelte';
   import { keys } from '$lib/keys/scopes.svelte';
   import { modes } from '$lib/nav';
   import { isMac, platform } from '$lib/platform';
@@ -341,6 +342,7 @@
               accessory="chevron"
               onclick={() => finish('/sources?tab=repos&add=1')}
             />
+            {#if !repoCount}<FindRepositories />{/if}
             <Choice
               title="Later"
               detail="Add one any time in Library › Sources › Repos"

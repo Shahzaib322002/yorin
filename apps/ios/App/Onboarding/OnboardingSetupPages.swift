@@ -33,6 +33,9 @@ struct SourcesStep: View {
                 ) {
                     addingList = true
                 }
+                if listCount == 0 {
+                    FindRepositoriesButton()
+                }
             }
             OnboardingFootnote(
                 text: "Install the sources you want from Browse → Extensions. Lists can also be added later in "

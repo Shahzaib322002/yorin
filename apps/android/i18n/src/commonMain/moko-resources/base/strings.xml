@@ -1856,6 +1856,7 @@
     <string name="js_sources_failed">%1$s: %2$s</string>
     <string name="js_repositories">Source repositories</string>
     <string name="js_repo_empty">No extension repositories yet. Add one by pasting its URL.</string>
+    <string name="repo_find">Find repositories</string>
     <string name="js_repo_footer">Each repository serves an index.json that pins every extension by its checksum. Extensions you installed stay installed when you remove their repository.</string>
 
     <!-- Player (anime and TV) -->

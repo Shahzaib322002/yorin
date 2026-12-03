@@ -56,6 +56,7 @@ import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.launchRequestPackageInstallsPermission
 import mihon.domain.extension.model.ExtensionStore
+import mihon.feature.jssources.FindRepositoriesButton
 import mihon.feature.jssources.JsExtensionInfo
 import mihon.feature.jssources.JsReposScreen
 import mihon.feature.jssources.JsSourcesSection
@@ -132,6 +133,11 @@ fun ExtensionScreen(
                             onClick = { navigator.push(ExtensionStoresScreen()) },
                         ),
                     ),
+                    footer = if (searchQuery.isNullOrEmpty()) {
+                        { FindRepositoriesButton() }
+                    } else {
+                        null
+                    },
                 )
             }
             else -> {

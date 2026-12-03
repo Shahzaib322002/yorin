@@ -182,6 +182,7 @@ struct BrowseView: View {
                 } actions: {
                     Button("Sources") { showingExtensions = true }
                         .buttonStyle(.borderedProminent)
+                    FindRepositoriesButton()
                 }
                 .listRowBackground(Color.clear)
             }

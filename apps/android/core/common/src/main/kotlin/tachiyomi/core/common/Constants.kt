@@ -8,6 +8,10 @@ object Constants {
     const val URL_DISCORD = "https://discord.gg/T8rUAeHfu2"
     const val URL_GITHUB = "https://github.com/yorinapp/yorin"
 
+    // A community page that lists extension repositories. "Find repositories" only opens it; the app never
+    // adds a repository by itself, the user still pastes the URL.
+    const val URL_REPOSITORY_HUB = "https://github.com/harold0011/ext-index#repository-urls"
+
     const val MANGA_EXTRA = "manga"
 
     const val MAIN_ACTIVITY = "eu.kanade.tachiyomi.ui.main.MainActivity"

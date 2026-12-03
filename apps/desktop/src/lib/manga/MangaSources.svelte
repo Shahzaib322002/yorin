@@ -13,6 +13,7 @@
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
   import { tooltip } from '$lib/ds/components/tooltip.svelte';
   import { contextMenu } from '$lib/ds/components/contextmenu.svelte';
+  import FindRepositories from '$lib/components/FindRepositories.svelte';
   import Page from '$lib/components/Page.svelte';
   import { langName, shortDate } from '$lib/manga/format';
   import { openMenu } from '$lib/manga/menu';
@@ -449,7 +450,9 @@
             icon="globe"
             title="No repos yet"
             message="No extension repositories yet. Add one by pasting its URL."
-          />
+          >
+            {#snippet actions()}<FindRepositories />{/snippet}
+          </EmptyState>
         {/if}
       {/if}
     </div>

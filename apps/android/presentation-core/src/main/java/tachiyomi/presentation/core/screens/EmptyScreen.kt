@@ -1,6 +1,7 @@
 package tachiyomi.presentation.core.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ fun EmptyScreen(
     actions: List<EmptyScreenAction>? = null,
     icon: ImageVector = MaterialSymbols.Rounded.Inbox,
     description: String? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     EmptyScreen(
         message = stringResource(stringRes),
@@ -45,6 +47,7 @@ fun EmptyScreen(
         actions = actions,
         icon = icon,
         description = description,
+        footer = footer,
     )
 }
 
@@ -56,6 +59,7 @@ fun EmptyScreen(
     actions: List<EmptyScreenAction>? = null,
     icon: ImageVector = MaterialSymbols.Rounded.Inbox,
     description: String? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -105,6 +109,10 @@ fun EmptyScreen(
                     )
                 }
             }
+        }
+
+        if (footer != null) {
+            Box(modifier = Modifier.padding(top = 8.dp)) { footer() }
         }
     }
 }

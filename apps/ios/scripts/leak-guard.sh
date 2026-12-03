@@ -47,7 +47,7 @@ done
 # project (its ref, from Config/Friends.local.xcconfig), its keys and its tables are not.
 # The League's project ref is read from this machine's git-ignored Friends.local.xcconfig, so it isn't in the repo.
 league_ref="$(sed -nE 's#^FRIENDS_SUPABASE_URL *=.*/([a-z0-9]{20})\.supabase\.co.*#\1#p' \
-  "$(dirname "$0")/../Config/Friends.local.xcconfig" 2>/dev/null | head -1)"
+  "$(dirname "$0")/../Config/Friends.local.xcconfig" 2>/dev/null | head -1 || true)"
 patterns=(
   ${league_ref:+"$league_ref"}
   'FriendsSupabase' 'FRIENDS_SUPABASE'
