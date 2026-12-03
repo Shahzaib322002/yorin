@@ -1,8 +1,11 @@
 # Releasing Yorin Desktop
 
-Yorin Desktop (`apps/desktop`) ships from `.github/workflows/desktop-release.yml` in this private repo to a **draft**
-release on the public `yorinapp/yorin-desktop` repo (plan D3: the private monorepo can't serve unauthenticated
-downloads). Installed apps check `https://github.com/yorinapp/yorin-desktop/releases/latest/download/latest.json`, so an
+Yorin Desktop (`apps/desktop`) ships from `.github/workflows/release-desktop.yml` in the **public** `yorinapp/yorin`
+(GitHub-hosted runners, gated by the owner's approval of the `release` environment; `docs/RELEASING.md` section 0) to a
+**draft** release on the public `yorinapp/yorin-desktop` repo. The fallback is `.github/workflows/desktop-release.yml`
+in the private `yorinapp/yorin-private`, on the self-hosted runners (`docs/SELF_HOSTED_RUNNERS.md`); its secrets are
+repository secrets there (`YORIN_DESKTOP_RELEASE_TOKEN` instead of `YORIN_RELEASE_TOKEN`) and Linux builds only with
+`YORIN_LINUX_BUILD` (section 1.4). Installed apps check `https://github.com/yorinapp/yorin-desktop/releases/latest/download/latest.json`, so an
 update reaches users only when you **publish** the draft as a normal (non-prerelease) release.
 
 Every step below that creates a repo, sets a secret, pushes or publishes is **run by you**. Values are never pasted into
@@ -13,10 +16,10 @@ What a release contains (`<v>` = the version):
 | OS | Files | Notes |
 | --- | --- | --- |
 | macOS 12+ Apple silicon | `Yorin_<v>_macos_arm64.dmg`, `…_macos_arm64.app.tar.gz` + `.sig` | Ad-hoc signed, not notarized (Developer ID signing + notarization switch on with the Apple secrets, section 7). Bundles the LGPL libmpv (mpv player). |
-| macOS 12+ Intel | `Yorin_<v>_macos_x64.dmg`, `…_macos_x64.app.tar.gz` + `.sig` | Same, built on the arm64 runner for `x86_64-apple-darwin`. |
-| Windows 10/11 x64 | `Yorin_<v>_windows_x64-setup.exe` + `.sig` | NSIS per-user installer (the updater uses it). No MSI: WiX validation can't run on the self-hosted runner. Not code-signed (plan D9). Bundles the LGPL libmpv. |
-| Linux x64 | `Yorin_<v>_linux_x64.AppImage` + `.sig`, `.deb` (+ `.sig` when Tauri signs it) | Only when the Linux job runs (section 1.4). AppImage updates itself; deb users update by downloading the new package. |
-| All | `latest.json` | Built by the last job from the `.sig` files. |
+| macOS 12+ Intel | `Yorin_<v>_macos_x64.dmg`, `…_macos_x64.app.tar.gz` + `.sig` | Same, cross-compiled on the Apple silicon runner (`macos-26`) for `x86_64-apple-darwin` with the x64 libmpv. |
+| Windows 10/11 x64 | `Yorin_<v>_windows_x64-setup.exe` + `.sig` | NSIS per-user installer (the updater uses it). No MSI (WiX validation can't run on the self-hosted runner, and the hosted build keeps the same assets). Not code-signed (plan D9). Bundles the LGPL libmpv. |
+| Linux x64 | `Yorin_<v>_linux_x64.AppImage` + `.sig`, `.deb` (+ `.sig` when Tauri signs it) | Always from `release-desktop.yml` (`ubuntu-22.04`); from the fallback only when its Linux job runs (section 1.4). AppImage updates itself; deb users update by downloading the new package. |
+| All | `latest.json` | Built by the publish job from the `.sig` files. |
 
 Video: macOS and Windows play through libmpv (media-kit's LGPL build, `apps/desktop/scripts/fetch-libmpv.sh`, licences
 in `apps/desktop/licenses/NOTICE.md`; `Yorin.app/Contents/Frameworks` on macOS, `libmpv-2.dll` next to `Yorin.exe` on
@@ -44,7 +47,11 @@ source stays here.
 
 ### 1.2 The release token
 
-The workflow uploads cross-repo with the `YORIN_DESKTOP_RELEASE_TOKEN` secret (`GH_TOKEN` in every upload step; the
+`release-desktop.yml` uses `YORIN_RELEASE_TOKEN` in the `release` environment of `yorinapp/yorin` (one token for the
+iOS, Android and desktop release repos; `docs/RELEASING.md` section 0.2). The rest of this section is the fallback
+workflow's token in `yorinapp/yorin-private`.
+
+The fallback workflow uploads cross-repo with the `YORIN_DESKTOP_RELEASE_TOKEN` secret (`GH_TOKEN` in every upload step; the
 job's own `GITHUB_TOKEN` can't write to another repo). It is a fine-grained personal access token that can write
 releases on `yorinapp/yorin-desktop` only.
 
@@ -65,7 +72,9 @@ gh secret set YORIN_DESKTOP_RELEASE_TOKEN --repo yorinapp/yorin
 
 ### 1.3 The updater key (already done)
 
-`TAURI_SIGNING_PRIVATE_KEY` is set on `yorinapp/yorin` from `~/.yorin/desktop-updater.key`. The key has no password, so
+`TAURI_SIGNING_PRIVATE_KEY` is set on `yorinapp/yorin-private` from `~/.yorin/desktop-updater.key`, and goes into the
+`release` environment of the public `yorinapp/yorin` the same way (`docs/RELEASING.md` section 0.2, with
+`--env release`). The key has no password, so
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` can stay unset. If you ever add a password or rotate the key:
 
 ```sh
@@ -76,9 +85,10 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo yorinapp/yorin     # pro
 A new key also means a new public key in `apps/desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`), and apps
 installed with the old public key can't take updates signed with the new key: rotate only with a manual reinstall.
 
-### 1.4 Linux builds (GitHub-hosted, gated)
+### 1.4 Linux builds in the fallback workflow (GitHub-hosted, gated)
 
-macOS and Windows build on the self-hosted runners (`docs/SELF_HOSTED_RUNNERS.md`). Linux x64 builds on GitHub's
+`release-desktop.yml` in the public repo always builds Linux. In the fallback `desktop-release.yml`, macOS and Windows
+build on the self-hosted runners (`docs/SELF_HOSTED_RUNNERS.md`). Linux x64 builds on GitHub's
 `ubuntu-22.04` runner (job `build-linux`: AppImage + `.deb`), which costs Actions minutes while `yorinapp/yorin` is
 private. The job runs only when
 
@@ -98,7 +108,12 @@ installs simply see no update for that version.
 
 ## 2. Cutting a release
 
-From an up-to-date `main`:
+**Primary:** `docs/RELEASING.md` section 0.1: bump with `set-version.sh` and write `apps/desktop/RELEASE_NOTES.md` in
+`yorin-private`, export, push the tag `desktop-v<version>` to `yorinapp/yorin` (or Actions › Release desktop › Run
+workflow), approve the `release` environment twice (the four builds, then the publish job). The draft, `latest.json`
+and the publish step below are the same as in the fallback.
+
+**Fallback** (`desktop-release.yml` in `yorinapp/yorin-private`), from an up-to-date `main`:
 
 ```sh
 apps/desktop/scripts/set-version.sh 0.1.0        # tauri.conf.json, package.json, Cargo.toml + Cargo.lock
@@ -111,14 +126,16 @@ git push origin main desktop-v0.1.0              # starts "Desktop release"
 `desktop-v<version>`; the first job fails otherwise, and also when a published `v<version>` already exists.
 
 ```sh
-gh run list --repo yorinapp/yorin --workflow desktop-release.yml --limit 1
-gh run watch --repo yorinapp/yorin <run id>
+gh run list --repo yorinapp/yorin-private --workflow desktop-release.yml --limit 1   # primary: --repo yorinapp/yorin --workflow release-desktop.yml
+gh run watch --repo yorinapp/yorin-private <run id>
 gh release view v0.1.0 --repo yorinapp/yorin-desktop        # the draft: 15–17 assets incl. latest.json
 ```
 
 A full run takes roughly 30–60 minutes (notarization adds a few minutes per Mac job). If a job fails, fix and use
 **Re-run failed jobs**: uploads replace assets of the same name and the `latest.json` job runs again at the end. Edit
 the release notes on the draft if you like, then re-run only the `latest.json` job so the in-app "What's new" matches.
+In `release-desktop.yml` the uploads and `latest.json` are all in the publish job, which reuses the draft: re-running
+it (or the failed builds and then it) replaces the assets.
 
 Publish:
 

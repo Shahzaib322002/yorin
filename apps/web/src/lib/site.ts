@@ -53,6 +53,8 @@ export const links = {
   desktopReleases: `${gh}/yorin-desktop/releases`,
   desktopLatest: `${gh}/yorin-desktop/releases/latest`,
   discord: 'https://discord.gg/T8rUAeHfu2',
+  /** Community-maintained list of repository URLs (kept outside this project on purpose). */
+  sourcesHub: 'https://github.com/harold0011/ext-index#repository-urls',
   github: 'https://github.com/yorinapp',
   /** The monorepo: every app, the backend and the docs. The open-source home. */
   source: `${gh}/yorin`,

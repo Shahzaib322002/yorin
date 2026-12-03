@@ -1,0 +1,203 @@
+# Yorin for iOS release on a GitHub-hosted macOS runner, in the public yorinapp/yorin only (docs/RELEASING.md,
+# docs/RELEASING-IOS.md).
+#
+# Builds the unsigned IPAs of both targets with apps/ios/scripts/build-ipas.sh (Yorin.ipa, Yorin-Friends.ipa and their
+# bundle-ID copies app.yorin.ios.ipa, app.yorin.ios.friends.ipa; SideStore re-signs on install), which runs the leak
+# guard on Yorin.ipa, publishes them as release `v<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` on yorinapp/yorin-ios
+# with the notes in release-notes/ios-<build>.md, then regenerates the SideStore sources and pushes them to
+# yorinapp/yorin-ios main as `Yorin <yorinapp@users.noreply.github.com>`.
+#
+# Trigger: push a tag `ios-v<version>-<build>` (must equal apps/ios/project.yml), or run it from the Actions tab on main
+# (`dry_run` builds without publishing and keeps the IPAs as run artifacts for 3 days). Never runs on pull requests.
+# The job uses the `release` environment, which requires the owner's approval and holds:
+#   secrets FRIENDS_SUPABASE_URL, FRIENDS_SUPABASE_KEY   the Friends League (YorinFriends; the leak guard reads its ref)
+#           TMDB_READ_TOKEN                 optional (Secrets.xcconfig); without it the movie/TV pages show less
+#           YORIN_RELEASE_TOKEN             fine-grained PAT, Contents read/write on yorinapp/yorin-ios
+#   vars    YORIN_ACCOUNT_URL, YORIN_ACCOUNT_KEY         the Yorin account backend (Account.local.xcconfig)
+#           YORIN_XCODE                     optional Xcode version on the runner image, e.g. 27.2 (default: the image's)
+name: Release iOS
+
+on:
+  push:
+    tags: ['ios-v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build only (no release, no SideStore push; IPAs kept as run artifacts for 3 days)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_REPO: yorinapp/yorin-ios
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Build and publish IPAs
+    if: github.repository == 'yorinapp/yorin'
+    environment: release
+    # The project needs the iOS 26+ SDK (#available(iOS 26.0)) and is developed on Xcode 27 (apps/ios/README.md):
+    # the hosted Xcode 27 image (macOS 27, Xcode 27.x).
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DRY_RUN: ${{ inputs.dry_run == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version, tag and notes
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' apps/ios/project.yml)
+          build=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: //p' apps/ios/project.yml)
+          if [[ -z "$version" || -z "$build" ]]; then
+            echo "::error::could not read MARKETING_VERSION / CURRENT_PROJECT_VERSION from apps/ios/project.yml"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "ios-v$version-$build" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the app version (expected ios-v$version-$build)"
+            exit 1
+          fi
+          if gh release view "v$version-$build" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::error::$RELEASE_REPO already has a release v$version-$build; bump the build first"
+            exit 1
+          fi
+          notes="release-notes/ios-$build.md"
+          if [[ ! -s "$notes" ]]; then
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "::warning::no $notes (required for a real release)"
+            else
+              echo "::error::no $notes: write the release notes for build $build (docs/RELEASING.md)"
+              exit 1
+            fi
+          fi
+          { echo "version=$version"; echo "build=$build"; echo "notes=$notes"; } >> "$GITHUB_OUTPUT"
+
+      - name: Xcode and XcodeGen
+        env:
+          XCODE: ${{ vars.YORIN_XCODE }}
+        run: |
+          if [[ -n "$XCODE" ]]; then
+            sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          fi
+          xcodebuild -version
+          # Swift packages' macros and build plugins can't be trusted interactively on a fresh runner.
+          defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES
+          defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+          # Tachiyomi.xcodeproj is generated, not committed; build-ipas.sh runs xcodegen.
+          brew install xcodegen
+          xcodegen --version
+
+      # The git-ignored local configuration build-ipas.sh and the leak guard expect. `//` starts an xcconfig comment,
+      # hence https:/$()/host.
+      - name: Build configuration
+        env:
+          FRIENDS_URL: ${{ secrets.FRIENDS_SUPABASE_URL }}
+          FRIENDS_KEY: ${{ secrets.FRIENDS_SUPABASE_KEY }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          ACCOUNT_URL: ${{ vars.YORIN_ACCOUNT_URL }}
+          ACCOUNT_KEY: ${{ vars.YORIN_ACCOUNT_KEY }}
+        run: |
+          missing=()
+          [[ -n "$FRIENDS_URL" ]] || missing+=(secret:FRIENDS_SUPABASE_URL)
+          [[ -n "$FRIENDS_KEY" ]] || missing+=(secret:FRIENDS_SUPABASE_KEY)
+          [[ -n "$ACCOUNT_URL" ]] || missing+=(var:YORIN_ACCOUNT_URL)
+          [[ -n "$ACCOUNT_KEY" ]] || missing+=(var:YORIN_ACCOUNT_KEY)
+          if (( ${#missing[@]} )); then
+            echo "::error::missing in the release environment: ${missing[*]} (docs/RELEASING.md)"
+            exit 1
+          fi
+          host() { local h=${1#https://}; h=${h#http://}; echo "${h%%/*}"; }
+          # shellcheck disable=SC2016  # $() is xcconfig syntax, not a shell substitution
+          printf 'FRIENDS_SUPABASE_URL = https:/$()/%s\nFRIENDS_SUPABASE_KEY = %s\n' "$(host "$FRIENDS_URL")" "$FRIENDS_KEY" \
+            > apps/ios/Config/Friends.local.xcconfig
+          # shellcheck disable=SC2016
+          printf 'YORIN_ACCOUNT_URL = https:/$()/%s\nYORIN_ACCOUNT_KEY = %s\n' "$(host "$ACCOUNT_URL")" "$ACCOUNT_KEY" \
+            > apps/ios/Config/Account.local.xcconfig
+          if [[ -n "$TMDB_READ_TOKEN" ]]; then
+            printf 'TMDB_READ_TOKEN = %s\n' "$TMDB_READ_TOKEN" > apps/ios/Secrets.xcconfig
+          else
+            echo "::warning::no TMDB_READ_TOKEN secret: the movie and TV pages show less"
+          fi
+          # The leak guard looks for the League's project ref in the plain IPA; it reads the ref from
+          # Friends.local.xcconfig with this pattern, so make sure it finds one.
+          ref=$(sed -nE 's#^FRIENDS_SUPABASE_URL *=.*/([a-z0-9]{20})\.supabase\.co.*#\1#p' apps/ios/Config/Friends.local.xcconfig)
+          [[ -n "$ref" ]] || { echo "::error::FRIENDS_SUPABASE_URL is not a <ref>.supabase.co URL: the leak guard can't check the League ref"; exit 1; }
+
+      # Unsigned (CODE_SIGNING_ALLOWED=NO); fails if Yorin.ipa doesn't pass apps/ios/scripts/leak-guard.sh.
+      - name: Build the IPAs
+        env:
+          DD_PREFIX: ${{ runner.temp }}/dd-release
+        run: apps/ios/scripts/build-ipas.sh
+
+      - name: Checksums
+        working-directory: build-out/ios
+        run: shasum -a 256 ./*.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to yorinapp/yorin-ios
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_RELEASE_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "::error::missing secret YORIN_RELEASE_TOKEN in the release environment"; exit 1; }
+          for f in Yorin.ipa app.yorin.ios.ipa Yorin-Friends.ipa app.yorin.ios.friends.ipa; do
+            [[ -s "build-out/ios/$f" ]] || { echo "::error::build-out/ios/$f is missing"; exit 1; }
+          done
+          gh release create "v$VERSION-$BUILD" \
+            build-out/ios/Yorin.ipa build-out/ios/app.yorin.ios.ipa \
+            build-out/ios/Yorin-Friends.ipa build-out/ios/app.yorin.ios.friends.ipa \
+            --repo "$RELEASE_REPO" --title "Yorin $VERSION ($BUILD)" -F "$NOTES" --latest
+          echo "Published [v$VERSION-$BUILD](https://github.com/$RELEASE_REPO/releases/tag/v$VERSION-$BUILD)." >> "$GITHUB_STEP_SUMMARY"
+
+      # docs/RELEASING-IOS.md step 4: regenerate the sources from the published release, commit them as the noreply
+      # identity only (never through the contents API) and push to yorinapp/yorin-ios main.
+      - name: SideStore sources
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_RELEASE_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          repo="$RUNNER_TEMP/yorin-ios"
+          gh auth setup-git
+          gh repo clone "$RELEASE_REPO" "$repo" -- --branch main --depth 1
+          python3 apps/ios/scripts/make_sidestore_source.py --out "$repo/sidestore" "v$VERSION-$BUILD"
+          git -C "$repo" add sidestore
+          if git -C "$repo" diff --cached --quiet; then
+            echo "::warning::SideStore sources unchanged"
+            exit 0
+          fi
+          export GIT_AUTHOR_NAME=Yorin GIT_AUTHOR_EMAIL=yorinapp@users.noreply.github.com
+          export GIT_COMMITTER_NAME=Yorin GIT_COMMITTER_EMAIL=yorinapp@users.noreply.github.com
+          git -C "$repo" commit -q -m "SideStore sources: Yorin $VERSION ($BUILD)"
+          git -C "$repo" log -1 --format='%an <%ae> / %cn <%ce>'
+          git -C "$repo" push origin main
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.DRY_RUN == 'true'
+        with:
+          name: ios-ipas
+          path: build-out/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the configuration
+        if: always()
+        run: rm -f apps/ios/Config/Friends.local.xcconfig apps/ios/Config/Account.local.xcconfig apps/ios/Secrets.xcconfig

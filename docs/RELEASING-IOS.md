@@ -201,15 +201,15 @@ If only one variant needs a release, upload only its IPA and its `<bundle ID>.ip
 from that tag (variants missing from it keep their file). The other builds skip the release because their asset is
 missing.
 
-## Releasing from the monorepo (interim)
+## Releasing from the monorepo
 
-Until the release workflow exists (phase 4 of `docs/PLATFORM_ARCHITECTURE.md`), releases are the manual steps above,
-run from the monorepo root: both IPAs come from one commit of `apps/ios` (`just build-ios`), the Android APKs
-from `apps/android` (`just build-android`), and the Android releases go to `yorinapp/yorin-android`
-(releases only, no source push). `docs/RELEASING.md` has the whole sequence.
+**Primary:** `.github/workflows/release-ios.yml` in the public `yorinapp/yorin` (`docs/RELEASING.md` section 0). On
+the tag `ios-v<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` (or Run workflow on `main`), after the owner approves the
+`release` environment, a GitHub-hosted `xcode-27` runner (macOS 27, Xcode 27.x; the `release` environment's variable
+`YORIN_XCODE` pins a version) does steps 2–4 above: it writes the git-ignored `Config/Friends.local.xcconfig`, `Config/Account.local.xcconfig`
+and `Secrets.xcconfig` from the environment's secrets and variables, runs `apps/ios/scripts/build-ipas.sh` (xcodegen,
+unsigned builds, the leak guard on `Yorin.ipa`), publishes the four IPAs with the notes in
+`release-notes/ios-<build>.md`, and commits the regenerated SideStore sources to `yorinapp/yorin-ios` `main` as
+`Yorin <yorinapp@users.noreply.github.com>`.
 
-## Later: GitHub Actions
-
-A workflow on a macOS runner could automate steps 2 and 3. It would build each target with `CODE_SIGNING_ALLOWED=NO`
-and run `gh release create` with a token scoped to `yorinapp/yorin-ios`, publishing cross-repo from the private
-monorepo.
+**Fallback:** the manual steps above, run from the monorepo root of `yorin-private`.

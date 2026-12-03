@@ -1,0 +1,206 @@
+# Yorin for Android release on a GitHub-hosted runner, in the public yorinapp/yorin only (docs/RELEASING.md,
+# apps/android/RELEASING-SHIORI.md).
+#
+# Builds both flavours (Yorin Friends `app.yorin.friends`, Yorin `app.yorin`), each as an arm64 and an armeabi-v7a APK,
+# with apps/android/scripts/build-shiori.sh, signed with the same key as every earlier release (the owner's
+# ~/.android/debug.keystore, restored from a secret), checks each APK's applicationId and signing certificate, then
+# publishes them as release `v<versionName>-<versionCode>` on yorinapp/yorin-android with the notes in
+# release-notes/android-<versionCode>.md.
+#
+# Trigger: push a tag `android-v<versionName>-<versionCode>` (must equal apps/android/app/build.gradle.kts), or run it
+# from the Actions tab on main (`dry_run` builds without publishing and keeps the APKs as run artifacts for 3 days).
+# Never runs on pull requests. The job uses the `release` environment, which requires the owner's approval and holds:
+#   secrets ANDROID_SIGNING_KEYSTORE_B64   base64 of ~/.android/debug.keystore (the release key; never rotate it)
+#           FRIENDS_SUPABASE_URL, FRIENDS_SUPABASE_KEY   the Friends League (Friends build only)
+#           TMDB_READ_TOKEN                 optional; without it the movie/TV pages show less
+#           YORIN_RELEASE_TOKEN             fine-grained PAT, Contents read/write on yorinapp/yorin-android
+#   vars    YORIN_ACCOUNT_URL, YORIN_ACCOUNT_KEY         the Yorin account backend
+#           ANDROID_CERT_SHA256             optional: the expected signing certificate SHA-256, checked on every APK
+name: Release Android
+
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build only (no release; APKs kept as run artifacts for 3 days)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_REPO: yorinapp/yorin-android
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Build and publish APKs
+    if: github.repository == 'yorinapp/yorin'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DRY_RUN: ${{ inputs.dry_run == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version, tag and notes
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gradle=apps/android/app/build.gradle.kts
+          code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' "$gradle")
+          name=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' "$gradle")
+          if [[ -z "$code" || -z "$name" ]]; then
+            echo "::error::could not read versionCode / versionName from $gradle"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "android-v$name-$code" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the app version (expected android-v$name-$code)"
+            exit 1
+          fi
+          if gh release view "v$name-$code" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::error::$RELEASE_REPO already has a release v$name-$code; bump versionCode first"
+            exit 1
+          fi
+          notes="release-notes/android-$code.md"
+          if [[ ! -s "$notes" ]]; then
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "::warning::no $notes (required for a real release)"
+            else
+              echo "::error::no $notes: write the release notes for versionCode $code (docs/RELEASING.md)"
+              exit 1
+            fi
+          fi
+          { echo "code=$code"; echo "name=$name"; echo "notes=$notes"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # build-shiori.sh is a zsh script (also used on the Mac).
+      - name: zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      # The release key: app/build.gradle.kts signs release builds with ~/.android/debug.keystore (storepass/keypass
+      # "android", alias androiddebugkey) when there is no keystore.properties and MIHON_GITHUB_RELEASE is unset.
+      - name: Signing key and build configuration
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
+          FRIENDS_URL: ${{ secrets.FRIENDS_SUPABASE_URL }}
+          FRIENDS_KEY: ${{ secrets.FRIENDS_SUPABASE_KEY }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          ACCOUNT_URL: ${{ vars.YORIN_ACCOUNT_URL }}
+          ACCOUNT_KEY: ${{ vars.YORIN_ACCOUNT_KEY }}
+        run: |
+          missing=()
+          [[ -n "$KEYSTORE_B64" ]] || missing+=(secret:ANDROID_SIGNING_KEYSTORE_B64)
+          [[ -n "$FRIENDS_URL" ]] || missing+=(secret:FRIENDS_SUPABASE_URL)
+          [[ -n "$FRIENDS_KEY" ]] || missing+=(secret:FRIENDS_SUPABASE_KEY)
+          [[ -n "$ACCOUNT_URL" ]] || missing+=(var:YORIN_ACCOUNT_URL)
+          [[ -n "$ACCOUNT_KEY" ]] || missing+=(var:YORIN_ACCOUNT_KEY)
+          if (( ${#missing[@]} )); then
+            echo "::error::missing in the release environment: ${missing[*]} (docs/RELEASING.md)"
+            exit 1
+          fi
+          if [[ -e apps/android/keystore.properties || -n "${MIHON_GITHUB_RELEASE:-}" ]]; then
+            echo "::error::keystore.properties / MIHON_GITHUB_RELEASE would replace the release key"
+            exit 1
+          fi
+
+          mkdir -p ~/.android
+          printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          chmod 600 ~/.android/debug.keystore
+          # Fails unless the keystore opens with the passwords and alias the build uses.
+          cert=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey \
+            | sed -n 's/^[[:space:]]*SHA256: *//p' | tr -d ':' | tr 'A-F' 'a-f')
+          [[ -n "$cert" ]] || { echo "::error::the keystore has no androiddebugkey entry"; exit 1; }
+          echo "Signing certificate SHA-256: $cert"
+          echo "SIGNING_CERT_SHA256=$cert" >> "$GITHUB_ENV"
+
+          # The Friends League (app/build.gradle.kts reads friends.supabaseUrl / friends.supabaseKey from
+          # local.properties; the URL with https://). Only the Friends build uses them.
+          host=${FRIENDS_URL#https://}; host=${host#http://}; host=${host%%/*}
+          printf 'friends.supabaseUrl=https://%s\nfriends.supabaseKey=%s\n' "$host" "$FRIENDS_KEY" \
+            > apps/android/local.properties
+          # The Yorin account backend (feature-account/build.gradle.kts), both builds.
+          host=${ACCOUNT_URL#https://}; host=${host#http://}; host=${host%%/*}
+          printf 'yorin.account.url=https://%s\nyorin.account.key=%s\n' "$host" "$ACCOUNT_KEY" \
+            > apps/android/account.local.properties
+          # Optional TMDB token: a Gradle property (-Pshiori.tmdbReadToken), so it goes in the runner's Gradle home.
+          if [[ -n "$TMDB_READ_TOKEN" ]]; then
+            mkdir -p ~/.gradle
+            printf 'shiori.tmdbReadToken=%s\n' "$TMDB_READ_TOKEN" >> ~/.gradle/gradle.properties
+          else
+            echo "::warning::no TMDB_READ_TOKEN secret: the movie and TV pages show less"
+          fi
+
+      - name: Build the APKs
+        run: zsh apps/android/scripts/build-shiori.sh all
+
+      # build-shiori.sh checks the applicationIds only when it finds aapt2; here it must, and every APK must carry the
+      # release certificate (a different key would stop installed apps from updating).
+      - name: Check applicationIds and signatures
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          aapt2="$tools/aapt2" apksigner="$tools/apksigner"
+          [[ -x "$aapt2" && -x "$apksigner" ]] || { echo "::error::no aapt2/apksigner in $tools"; exit 1; }
+          expected=$(echo "${EXPECTED_CERT:-$SIGNING_CERT_SHA256}" | tr -d ': ' | tr 'A-F' 'a-f')
+          if [[ -n "$EXPECTED_CERT" && "$expected" != "$SIGNING_CERT_SHA256" ]]; then
+            echo "::error::the keystore's certificate is not ANDROID_CERT_SHA256"
+            exit 1
+          fi
+          cd build-out/android
+          for apk in Yorin-Friends-arm64.apk Yorin-Friends-armeabi-v7a.apk Yorin-arm64.apk Yorin-armeabi-v7a.apk; do
+            case $apk in Yorin-Friends-*) want=app.yorin.friends ;; *) want=app.yorin ;; esac
+            id=$("$aapt2" dump packagename "$apk")
+            [[ "$id" == "$want" ]] || { echo "::error::$apk has applicationId $id, expected $want"; exit 1; }
+            cert=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ "$cert" == "$expected" ]] || { echo "::error::$apk is signed with $cert, expected $expected"; exit 1; }
+            echo "$apk: $id, signed with the release key"
+          done
+          sha256sum Yorin-Friends-arm64.apk Yorin-Friends-armeabi-v7a.apk Yorin-arm64.apk Yorin-armeabi-v7a.apk \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to yorinapp/yorin-android
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_RELEASE_TOKEN }}
+          CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "::error::missing secret YORIN_RELEASE_TOKEN in the release environment"; exit 1; }
+          gh release create "v$NAME-$CODE" \
+            build-out/android/Yorin-Friends-arm64.apk build-out/android/Yorin-Friends-armeabi-v7a.apk \
+            build-out/android/Yorin-arm64.apk build-out/android/Yorin-armeabi-v7a.apk \
+            --repo "$RELEASE_REPO" --target main --title "Yorin $NAME ($CODE)" -F "$NOTES" --latest
+          echo "Published [v$NAME-$CODE](https://github.com/$RELEASE_REPO/releases/tag/v$NAME-$CODE)." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.DRY_RUN == 'true'
+        with:
+          name: android-apks
+          path: build-out/android/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the key and configuration
+        if: always()
+        run: rm -f ~/.android/debug.keystore ~/.gradle/gradle.properties apps/android/local.properties apps/android/account.local.properties

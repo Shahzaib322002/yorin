@@ -1,6 +1,7 @@
 // @ts-nocheck -- plain Node script run by CI, not part of the typed app.
-// Release helper for .github/workflows/desktop-release.yml (docs/RELEASING-DESKTOP.md). Talks to the GitHub REST API
-// with GH_TOKEN (the YORIN_DESKTOP_RELEASE_TOKEN PAT) on RELEASE_REPO (yorinapp/yorin-desktop). Node 24, no deps.
+// Release helper for .github/workflows/release-desktop.yml and the fallback desktop-release.yml
+// (docs/RELEASING-DESKTOP.md). Talks to the GitHub REST API with GH_TOKEN (the release PAT) on RELEASE_REPO
+// (yorinapp/yorin-desktop). Node 24, no deps.
 //
 //   node scripts/release.mjs prepare                 find or create the draft release for VERSION, print its id
 //   node scripts/release.mjs collect <target> <dir>  copy this job's bundles into <dir> with release names

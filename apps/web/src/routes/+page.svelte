@@ -99,7 +99,7 @@
     image: `${site.origin}/og.png`,
   }).replace(/</g, '\\u003c');
 
-  const faqs: { q: string; a: string }[] = [
+  const faqs: { q: string; a: string; link?: { href: string; label: string } }[] = [
     {
       q: 'Is Yorin free?',
       a: 'Yes. No price, no ads, no subscription and no account to create. Yorin is open source under the Apache 2.0 licence.',
@@ -107,6 +107,11 @@
     {
       q: 'Does Yorin come with manga, anime or movies?',
       a: 'No. Yorin hosts and ships no content. You add sources and Stremio add-ons yourself; they are run by third parties, and Yorin is only the app you read and watch them in.',
+    },
+    {
+      q: 'Where do I find sources?',
+      a: 'Sources come from extension repositories that their communities maintain. A community page collects the repository URLs that work with Yorin’s formats (manga, anime, Aidoku source lists and Android APK repos): copy one and paste it into Yorin’s repository settings.',
+      link: { href: links.sourcesHub, label: 'Repository list' },
     },
     {
       q: 'Why isn’t it on the App Store or Google Play?',
@@ -460,7 +465,10 @@
       {#each faqs as f (f.q)}
         <details>
           <summary>{f.q}<span class="plus"><Icon name="plus" size={18} /></span></summary>
-          <p>{f.a}</p>
+          <p>
+            {f.a}
+            {#if f.link}<a href={f.link.href} rel="noopener">{f.link.label}</a>{/if}
+          </p>
         </details>
       {/each}
     </div>

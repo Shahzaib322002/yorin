@@ -67,6 +67,17 @@ Friends skips it because its asset is missing.
 
 ## Steps
 
+**Primary:** `.github/workflows/release-android.yml` in the public `yorinapp/yorin` (`docs/RELEASING.md` section 0).
+Bump the versions and write `release-notes/android-<versionCode>.md` in `yorin-private`, export, push the tag
+`android-v<versionName>-<versionCode>` (or Run workflow on `main`) and approve the `release` environment. A
+GitHub-hosted `ubuntu-24.04` runner with JDK 21 restores the release key to `~/.android/debug.keystore` from the
+`ANDROID_SIGNING_KEYSTORE_B64` secret (no `keystore.properties`, no `MIHON_GITHUB_RELEASE`, so the signing config is
+the same as on the Mac), writes `local.properties` (`friends.supabaseUrl`, `friends.supabaseKey`) and
+`account.local.properties` from the environment, runs `scripts/build-shiori.sh all` under zsh, checks every APK's
+applicationId (aapt2) and signing certificate (apksigner), and runs step 3 below.
+
+**Fallback:** the manual steps below, on the Mac that has the key.
+
 Releases are built in the monorepo (`yorinapp/yorin`, this folder is `apps/android`) and published to the
 releases-only repo `yorinapp/yorin-android`. The old `mihon` repo and its `shiori-public` squash are retired;
 `docs/RELEASING.md` (sections 3 and 4) has the full sequence.

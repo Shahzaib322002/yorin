@@ -1,6 +1,10 @@
-# Self-hosted runners for desktop releases
+# Self-hosted runners for desktop releases (fallback)
 
-Desktop releases build on your own Mac (`yorin-mac`) and Windows PC (`yorin-win`) instead of GitHub's paid runners:
+Releases now build on GitHub-hosted runners in the public `yorinapp/yorin` (`.github/workflows/release-*.yml`,
+`docs/RELEASING.md` section 0); the public repo never uses these machines. The self-hosted workflows below stay
+working in `yorinapp/yorin-private` as the fallback.
+
+Fallback desktop releases build on your own Mac (`yorin-mac`) and Windows PC (`yorin-win`) instead of GitHub's paid runners:
 faster (warm caches) and free. The machine must be on and awake while a release builds.
 
 ## Mac (about 5 minutes)
@@ -8,8 +12,8 @@ faster (warm caches) and free. The machine must be on and awake while a release 
 1. Open **Terminal** (not an editor's built-in terminal) and go to the repo:
    `cd` into your clone of the monorepo
 2. Run: `zsh apps/desktop/scripts/mac-runner-setup.sh`
-3. When it asks for the token: on github.com open **yorinapp/yorin › Settings › Actions › Runners › New self-hosted
-   runner › macOS**. In the "Configure" box, copy only the value after `--token` and paste it (it stays hidden).
+3. When it asks for the token: on github.com open **yorinapp/yorin-private › Settings › Actions › Runners › New
+   self-hosted runner › macOS**. In the "Configure" box, copy only the value after `--token` and paste it (it stays hidden).
 4. Wait for "Done". On the Runners page the Mac shows **Idle** with the label `yorin-mac`.
 
 ## Windows (about 30–45 minutes, mostly waiting)
@@ -21,7 +25,8 @@ faster (warm caches) and free. The machine must be on and awake while a release 
 3. Run: `Set-ExecutionPolicy -Scope Process Bypass; .\windows-runner-setup.ps1`
 4. It installs Visual Studio Build Tools (C++), Rust, Node, Git and 7-Zip. If Windows asks to restart, restart and
    run the same command again (it skips what's already installed).
-5. When it asks for the token: **yorinapp/yorin › Settings › Actions › Runners › New self-hosted runner › Windows**,
+5. When it asks for the token: **yorinapp/yorin-private › Settings › Actions › Runners › New self-hosted runner ›
+   Windows**,
    copy only the value after `--token`, paste it.
 6. Wait for "Done". The PC shows **Idle** with the label `yorin-win`.
 
