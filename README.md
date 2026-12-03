@@ -43,6 +43,25 @@ bring your own sources.
 Every app updates itself. More help: [yorin.app/download](https://yorin.app/download) and the
 [Discord](https://discord.gg/T8rUAeHfu2).
 
+## Screenshots
+
+<p align="center">
+  <img src="apps/web/static/shots/android-library-manga-360.jpg" width="23%" alt="The manga library">
+  <img src="apps/web/static/shots/android-manga-360.jpg" width="23%" alt="A series page with chapters">
+  <img src="apps/web/static/shots/android-reader-strip-360.jpg" width="23%" alt="The long-strip reader">
+  <img src="apps/web/static/shots/android-movie-360.jpg" width="23%" alt="A movie page with Play, tracking and details">
+</p>
+
+<p align="center">
+  <img src="apps/web/static/shots/desktop-home-1600.jpg" width="94%" alt="Yorin on desktop: Home with a Continue row across modes">
+</p>
+
+<p align="center">
+  <img src="apps/web/static/shots/android-player-1280.jpg" width="94%" alt="The video player with subtitles">
+</p>
+
+<p align="center"><sub>Shown with openly licensed works: Pepper&amp;Carrot, Little Nemo in Slumberland and the Blender open movies.</sub></p>
+
 ## Features
 
 - **Read:** manga, manhwa and webtoons with paged and long-strip readers, downloads, library updates and trackers.
