@@ -73,8 +73,12 @@ jobs:
             exit 1
           fi
           if gh release view "v$version-$build" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
-            echo "::error::$RELEASE_REPO already has a release v$version-$build; bump the build first"
-            exit 1
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "::warning::$RELEASE_REPO already has a release v$version-$build; bump the build first (dry run: building anyway)"
+            else
+              echo "::error::$RELEASE_REPO already has a release v$version-$build; bump the build first"
+              exit 1
+            fi
           fi
           notes="release-notes/ios-$build.md"
           if [[ ! -s "$notes" ]]; then

@@ -76,8 +76,12 @@ jobs:
           fi
           # Drafts are invisible here; a published release with this tag means the version wasn't bumped.
           if gh release view "v$version" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
-            echo "::error::$RELEASE_REPO already has a published release v$version; bump the version first"
-            exit 1
+            if [[ "${{ inputs.dry_run == true }}" == true ]]; then
+              echo "::warning::$RELEASE_REPO already has a published release v$version; bump the version first (dry run: building anyway)"
+            else
+              echo "::error::$RELEASE_REPO already has a published release v$version; bump the version first"
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
