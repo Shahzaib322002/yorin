@@ -330,8 +330,8 @@ class FriendsApi(networkHelper: NetworkHelper) {
         /** Not on the League's allow-list: 403 from PostgREST and the functions, 400 or 403 (RLS) from Storage. */
         fun isLeaguePrivate(code: Int, message: String, error: String?): Boolean =
             error == "league_private" ||
-                (code == 400 || code == 403) && message.contains("row-level security", ignoreCase = true) ||
-                code == 403 && message.contains("private", ignoreCase = true)
+                ((code == 400 || code == 403) && message.contains("row-level security", ignoreCase = true)) ||
+                (code == 403 && message.contains("private", ignoreCase = true))
 
         private val JSON = "application/json".toMediaType()
         private val JPEG = "image/jpeg".toMediaType()
