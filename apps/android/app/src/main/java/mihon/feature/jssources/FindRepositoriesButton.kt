@@ -9,7 +9,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
- * The secondary "Find repositories" link under an empty state's add action: it opens the community page in
+ * The "Find repositories" link under an empty state and under the repository lists: it opens the community page in
  * the browser and nothing else. The user still pastes a repository URL themselves.
  */
 @Composable

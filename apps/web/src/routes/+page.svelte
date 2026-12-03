@@ -467,7 +467,10 @@
           <summary>{f.q}<span class="plus"><Icon name="plus" size={18} /></span></summary>
           <p>
             {f.a}
-            {#if f.link}<a href={f.link.href} rel="noopener">{f.link.label}</a>{/if}
+            {#if f.link}<a href={f.link.href} rel="noopener">
+                {f.link.label}
+                <Icon name="arrowRight" size={14} />
+              </a>{/if}
           </p>
         </details>
       {/each}
@@ -1098,6 +1101,13 @@
   details p {
     padding: 0 var(--space-9) var(--space-5) 0;
     color: var(--color-text-2);
+  }
+  details p a {
+    color: var(--color-accent-text);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
   }
   @media (prefers-reduced-motion: no-preference) {
     details[open] p {

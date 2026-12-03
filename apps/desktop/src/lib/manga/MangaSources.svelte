@@ -445,6 +445,7 @@
               </div>
             {/each}
           </div>
+          <div class="find"><FindRepositories /></div>
         {:else}
           <EmptyState
             icon="globe"
@@ -607,5 +608,10 @@
     font-size: 12.5px;
     color: var(--color-text-3);
     white-space: nowrap;
+  }
+  .find {
+    display: flex;
+    justify-content: center;
+    margin-top: 8px;
   }
 </style>

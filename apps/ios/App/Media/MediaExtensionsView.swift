@@ -262,7 +262,7 @@ struct MediaRepositoriesView: View {
                     .foregroundStyle(message == nil ? Color.secondary : Color.orange)
             }
             .themedRows()
-            Section("Repositories") {
+            Section {
                 ForEach(repos) { repo in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(repo.name.isEmpty ? AppModel
@@ -280,6 +280,10 @@ struct MediaRepositoriesView: View {
                 if repos.isEmpty {
                     Text("No repositories").foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("Repositories")
+            } footer: {
+                FindRepositoriesButton()
             }
             .themedRows()
         }

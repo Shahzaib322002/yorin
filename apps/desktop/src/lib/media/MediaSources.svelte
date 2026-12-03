@@ -448,6 +448,7 @@
           </div>
         {/each}
       </div>
+      {#if repos?.length}<div class="find"><FindRepositories /></div>{/if}
       <form
         class="add"
         onsubmit={(e) => {
@@ -744,5 +745,10 @@
     to {
       transform: rotate(360deg);
     }
+  }
+  .find {
+    display: flex;
+    justify-content: center;
+    margin-top: 8px;
   }
 </style>

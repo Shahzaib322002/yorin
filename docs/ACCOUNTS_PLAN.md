@@ -31,7 +31,7 @@ own module per platform (below), apart from `App/Friends` and the Android League
 | `profiles` | `user_id` (= `auth.users.id`) | display name, avatar, created_at, `deleted_at` |
 | `devices` | `id` | user_id, name, platform (ios / android / tv / desktop), app version, last_seen |
 | `library_items` | (`user_id`, `item_key`) | kind (manga / anime / movie / tv), title, cover, source id + URL, external ids (AniList, MAL, TMDB, IMDb), categories, favorite, `updated_at`, `deleted` |
-| `progress` | (`user_id`, `item_key`, `unit_key`) | chapter/episode key, read/watched, position and duration, `updated_at`, `deleted` |
+| `progress` | (`user_id`, `item_key`, `unit_key`) | chapter/episode key, read/watched, position and duration, `updated_at`, `deleted`. Stored packed per title in `progress_packed`; `progress` is a read-only view (see Storage) |
 | `categories` | (`user_id`, `category_key`) | name, order, kind, `updated_at`, `deleted` |
 | `tracker_links` | (`user_id`, `item_key`, `tracker`) | the tracker's remote id and status only, never tokens |
 | `settings_blob` | `user_id` | **encrypted on the device** (see Secrets), opaque to the server |
@@ -188,37 +188,63 @@ Total: `progress` 47.4 MB → ~22.8 MB right after the migration (database ~61.5
 fit in the free plan instead of ~20. Every row being rewritten (a device re-stamping all its rows) is what bloats the
 table, so it's worth checking that clients only push rows that really changed.
 
-### Next: pack progress per title (designed, not built)
+### Progress packed per title (`20261203000003_progress_packed.sql`, built, no client change)
 
-One row per (user, title, chunk) instead of one per chapter or episode:
+One row per (user, title, chunk of up to 64 chapters or episodes) instead of one per chapter or episode:
 
 ```sql
 create table public.progress_packed (
   user_id uuid not null references auth.users (id) on delete cascade,
   item_key text not null,
-  chunk smallint not null default 0,   -- hash(unit_key) % chunks; titles over ~500 entries get more chunks
-  entries jsonb not null,              -- { unit_key: [updated_at_ms, rev, deleted 0/1, data] }
-  rev bigint not null,                 -- max(entry rev): the pull cursor finds changed rows by it
+  chunk smallint not null,   -- 0, 1, …: new keys fill the title's last chunk, then open the next one
+  rev bigint not null,       -- max(revs), indexed (user_id, rev): the rows a pull has to look at
+  revs bigint[] not null,    -- one rev per entry, ascending
+  entries jsonb not null,    -- [[unit_key, updated_at_µs, deleted, data], …] in the same order as revs
   primary key (user_id, item_key, chunk)
 );
-create index on public.progress_packed (user_id, rev);
 ```
 
-- **Per-chapter LWW stays:** each entry keeps its own `updated_at` (and the position tie-break) and its own `rev`.
-  `sync_push` merges entry by entry with the same rule as today and bumps only the changed entries' revs.
-- **Size:** the live data packed this way (with `data` kept verbatim, so unknown fields survive) is 13.1 MB of
-  jsonb before compression across 1,531 rows; 656 rows are over 2 kB and get compressed (pglz: 6x on test data of
-  the same shape; real data is less regular, call it 3x). Expected **~4–5 MB** total for today's two users,
-  against 47 MB before and ~23 MB after the server-only changes: **~18 MB more saved, ~90% overall**. A compact
-  array per entry instead of `data` (8.6 MB uncompressed) would be ~3 MB but needs care with unknown fields.
-- **Old clients keep working with no change:** the RPCs stay the same. `sync_push` turns rows into entry merges;
-  `sync_pull` pages by the packed rows' `rev` and expands only the entries with `rev > cursor` into today's rows, so
-  the cursor rule ("everything after `rev`") still holds. A page can run over `p_limit` by one title's entries
-  (≤ ~500 with chunks), which clients already tolerate (they loop while `more`). The migration copies `progress`
-  into `progress_packed` in one transaction, then `progress` becomes a view for the admin and the export.
-- **Optional later:** a `p_version: 2` pull that returns packed rows as they are (smaller downloads for a first
-  sync), only if bandwidth matters.
-- **Costs:** each push rewrites a whole chunk (≤ ~500 entries, ~20 kB compressed), so WAL and dead space per sync
-  grow; with chunks that's small. The pull's expand costs CPU on first syncs.
-- **Effort:** server only, ~2–3 days (migration and copy, the two RPCs, the admin/export views, tests against
-  `merge-cases.json` and a paging test with big titles). No client release.
+- **Per-entry rules unchanged:** each entry keeps its own `updated_at` (µs, so it round-trips exactly), deleted
+  flag, `data` (verbatim, unknown fields survive) and `rev`. `sync_push` merges entry by entry with the same rule and
+  tie-breaks (newer wins; equal times: larger `position_ms`, missing = 0; a tombstone for an unknown key is stored),
+  gives the winners new revs in push order, and rewrites only the chunks that hold them.
+- **Paging unchanged:** `sync_pull` still returns the first `p_limit` entries with `rev > cursor`, ordered by `rev`,
+  as the same row objects. It finds the page's last rev in the `revs` arrays of the rows whose `rev` is past the
+  cursor (no unpacking), then unpacks only the rows holding an entry of the page. No side table: the `revs` arrays
+  are ~0.3 MB for 56k entries, against 2.3 MB for the old per-row rev index.
+- **Storage:** all three variable columns are `STORAGE MAIN`: compressed inline, out of line only past ~8 kB. A
+  64-entry chunk compresses to ≤ ~5 kB, so a sync rewrites one heap row and no TOAST chunks (128 per chunk was 7%
+  smaller but pushed the biggest chunks past 8 kB into TOAST). `item_key` has to be MAIN too, or the toaster moves
+  it out of line before compressing `entries`.
+- **`progress` is a read-only view** over the packed rows with the old columns (RLS of `progress_packed` applies),
+  for REST reads, `export-account` and the admin views. The old table stays as `progress_v1_backup` (no client
+  access) until `backend/yorin/supabase/after-verify/drop_progress_backup.sql` runs.
+- **Cap** counts entries (tombstones too), 100,000 per account, as before. Beta gate and rate limits unchanged.
+- **`cleanup()`** takes expired tombstones out of their rows under the owner's sync lock (so a concurrent push
+  can't write back a stale chunk) and deletes rows left empty; the other entries keep their revs.
+
+Measured on a throwaway postgres:17 with 56k synthetic rows shaped like the live table (title sizes, key and
+`data` shapes from aggregate queries; `backend/yorin/tests/run.sh`):
+
+| | Old `progress` | `progress_packed` |
+| --- | --- | --- |
+| Right after the migration (live-shaped, clustered) | 22.6 MB (live: 21.4 MB) | **4.0 MB** (heap 3.6, indexes 0.4, TOAST 0), 2,090 rows |
+| After 12,000 everyday pushes (1–2 chapters each, autovacuum on) | 30.7 MB | 8.7 MB (levels off: +0.6 MB per 3,000 pushes, half of it new entries) |
+| After a burst: 400 back-to-back pushes changing 44k random entries | 36.0 MB | 26.2 MB (each change rewrote a chunk; `vacuum full progress_packed` compacts it) |
+| First sync, 32 pull pages of 1000 | 0.23 s | 0.38 s |
+| Push of 2000 new rows / one chapter of a 1,733-entry title | 37 / 2.9 ms | 23 / 1.9 ms |
+
+Live data is less regular than the synthetic one (13.1 MB of packed jsonb uncompressed against 11.6 MB here), so
+expect **~4–6 MB** live instead of 21 MB: the database goes from ~36 MB to ~20 MB once the backup is dropped.
+
+API edge cases (verified against the old functions with the same 400-push workload: same push results, stored rows,
+rev order and pull pages):
+- The same key twice in one push: the old table refused the whole push (SQLSTATE 21000); now it counts once, the
+  copy that would win if they came one after the other (first one on an exact tie).
+- A non-integer `position_ms` (e.g. `1.5`) in a tie no longer fails the push; it's compared as a number.
+- Missing keys or `updated_at`, or keys over 1024 characters, fail the push with the old SQLSTATEs (23502, 23514).
+- Rev numbers have smaller gaps (the old upsert spent a rev on every row it looked at); clients only compare them.
+- Pulls with tiny page sizes (under ~100) from cursor 0 are slower than before (each page scans the account's rev
+  arrays); clients use 1000.
+
+Deploy, verification queries and the backup cleanup: `backend/yorin/README.md`, "Progress storage".

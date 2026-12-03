@@ -4,6 +4,7 @@
 // (yorinapp/yorin-desktop). Node 24, no deps.
 //
 //   node scripts/release.mjs prepare                 find or create the draft release for VERSION, print its id
+//   node scripts/release.mjs publish                 publish draft RELEASE_ID as the latest release (installed apps update)
 //   node scripts/release.mjs collect <target> <dir>  copy this job's bundles into <dir> with release names
 //   node scripts/release.mjs upload <files…>         upload to RELEASE_ID (replacing assets of the same name)
 //   node scripts/release.mjs latest-json             build latest.json from the release's .sig assets, upload it
@@ -92,6 +93,17 @@ async function prepare() {
   ).json();
   console.error(`created draft ${created.html_url}`);
   console.log(created.id);
+}
+
+async function publish() {
+  const id = env('RELEASE_ID');
+  const res = await (
+    await gh(`/repos/${repo()}/releases/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ draft: false, prerelease: false, make_latest: 'true' }),
+    })
+  ).json();
+  console.error(`published ${res.html_url}`);
 }
 
 // Bundles → release names. `target/<triple>/release/bundle/<kind>/…`; names say the OS and the architecture.
@@ -210,6 +222,7 @@ try {
   else if (cmd === 'collect') collect(args[0], args[1]);
   else if (cmd === 'upload') await upload(args);
   else if (cmd === 'latest-json') await latestJson();
+  else if (cmd === 'publish') await publish();
   else throw new Error(`unknown command ${cmd ?? ''}`);
 } catch (e) {
   console.error(`::error::${e.message}`);

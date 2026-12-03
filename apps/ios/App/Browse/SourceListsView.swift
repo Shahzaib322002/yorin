@@ -97,6 +97,8 @@ struct ExtensionSettingsView: View {
                 }
             } header: {
                 Text("Add a list")
+            } footer: {
+                FindRepositoriesButton()
             }
             .themedRows()
             languagesSection

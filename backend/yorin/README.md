@@ -55,7 +55,54 @@ update beta_settings set gate_on = false;         -- end the beta
 `20261203000002_storage.sql`: hashed unique key on `progress`, compacts `progress` and `library_items`, and caps an
 account at 100k progress / 20k library / 1k category rows (HTTP 413 `quota_exceeded`). Measurements and the next
 step (packing progress per title): `docs/ACCOUNTS_PLAN.md`, "Storage". To compact again after heavy churn (SQL
-editor, takes a lock for a few seconds): `cluster public.progress; cluster public.library_items;`
+editor, takes a lock for a few seconds): `vacuum full public.progress_packed; cluster public.library_items;`
+
+## Progress storage
+
+`20261203000003_progress_packed.sql` stores progress packed per title (`progress_packed`, up to 64 chapters or
+episodes per row; ~4–6 MB instead of 21 MB). `sync_push` / `sync_pull` keep their signatures, rules and output, so
+no app changes. `progress` becomes a read-only view; the old table stays as `progress_v1_backup` until it is
+dropped. Design and measurements: `docs/ACCOUNTS_PLAN.md`, "Storage". Tests on a throwaway Postgres:
+`backend/yorin/tests/run.sh` (Docker, ~4 minutes, nothing touches the live project).
+
+Deploy (user-run; one transaction, a few seconds; a push arriving meanwhile fails once and the app retries):
+
+```
+cd backend/yorin
+supabase link --project-ref slbxukvxtlcyyhywrtjn
+supabase db push --dry-run    # should list only 20261203000003_progress_packed.sql
+supabase db push
+```
+
+Verify (read-only; the first two must print `true` right after the deploy):
+
+```
+supabase db query --remote=slbxukvxtlcyyhywrtjn --read-only "
+select (select count(*) from progress_v1_backup) = (select count(*) from progress) as same_count,
+       not exists (select user_id, item_key, unit_key, data, updated_at, deleted, rev from progress_v1_backup
+                   except select user_id, item_key, unit_key, data, updated_at, deleted, rev from progress) as same_rows,
+       (select count(*) from progress_packed where pg_column_toast_chunk_id(entries) is not null) as toasted_rows,
+       pg_size_pretty(pg_total_relation_size('progress_packed')) as packed,
+       pg_size_pretty(pg_total_relation_size('progress_v1_backup')) as backup,
+       pg_size_pretty(pg_database_size(current_database())) as database"
+```
+
+(`same_rows` turns false as soon as someone syncs a change; that's expected.) Then sync on two devices: a chapter
+read on one shows on the other, and Settings › Account › Sync now finishes without an error.
+
+Clean up after a few days of normal syncing (drops the ~21 MB backup; refuses if any backup key is missing):
+
+```
+cd backend/yorin
+cp supabase/after-verify/drop_progress_backup.sql supabase/migrations/$(date -u +%Y%m%d%H%M%S)_drop_progress_backup.sql
+supabase db push
+```
+
+Roll back before the cleanup, if ever needed (a new migration): upsert the `progress` view's entries with a higher
+`rev` into `progress_v1_backup` (so changes synced since the deploy are kept), drop the view, rename
+`progress_v1_backup` (and its two indexes) back, re-create the `sync_push`, `sync_pull`, `cleanup()` and admin view
+definitions from `20261203000002_storage.sql`, `20261203000001_closed_beta.sql` and
+`20261202000004_rate_limits.sql`, then drop `progress_packed`. Revs carry over, so clients' cursors stay valid.
 
 ## Run your own backend
 

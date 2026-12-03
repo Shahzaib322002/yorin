@@ -237,7 +237,7 @@ private struct AvailableGroup: Identifiable {
     }
 }
 
-/// The secondary "Find repositories" link under an empty state's "Add a repository": it opens the
+/// The "Find repositories" link in empty states and under the repository lists: it opens the
 /// community page in the browser and nothing else.
 struct FindRepositoriesButton: View {
     @Environment(\.openURL) private var openURL

@@ -13,7 +13,7 @@ by the owner. The detailed platform guides are `docs/RELEASING-IOS.md`, `apps/an
 | --- | --- | --- | --- |
 | `release-ios.yml` | `ios-v<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` | `xcode-27` (macOS 27, Xcode 27.x) | release `v<version>-<build>` on `yorinapp/yorin-ios` (4 IPAs), then the SideStore sources on its `main` |
 | `release-android.yml` | `android-v<versionName>-<versionCode>` | `ubuntu-24.04`, JDK 21 | release `v<name>-<code>` on `yorinapp/yorin-android` (4 APKs) |
-| `release-desktop.yml` | `desktop-v<version>` | `macos-26` (arm64 + x64 cross), `windows-2025`, `ubuntu-22.04` | **draft** `v<version>` on `yorinapp/yorin-desktop` with `latest.json` |
+| `release-desktop.yml` | `desktop-v<version>` | `macos-26` (arm64 + x64 cross), `windows-2025`, `ubuntu-22.04` | `v<version>` on `yorinapp/yorin-desktop` with `latest.json`, published as latest |
 
 Each runs on a matching tag push or from Actions › *workflow* › Run workflow on `main`, never on pull requests.
 `dry_run` (Run workflow only) builds without publishing and keeps the builds as run artifacts for 3 days; on a public
@@ -56,8 +56,8 @@ anything is built or published.
    (likewise `release-android.yml`, `release-desktop.yml`).
 4. **Approve:** the run waits at "Waiting for review". Actions › the run › **Review deployments** › tick `release` ›
    **Approve and deploy**. Desktop asks again before its publish job.
-5. **Desktop only:** publish the draft (`docs/RELEASING-DESKTOP.md` section 2). iOS and Android releases are
-   published directly, as before.
+5. Nothing else: every release is published by its workflow (desktop included, as the latest release), and
+   `deploy-website.yml` then rebuilds and deploys yorin.app with the new versions.
 
 Watch it with `gh run list --repo yorinapp/yorin --limit 5` and `gh run watch --repo yorinapp/yorin <run id>`.
 

@@ -8,7 +8,7 @@
   import Button from '$lib/ds/components/Button.svelte';
 </script>
 
-<!-- The secondary "Find repositories" link beside an empty state's add action: it opens the browser, nothing else. -->
+<!-- The "Find repositories" link in empty states and under the repo lists: it opens the browser, nothing else. -->
 <Button
   variant="ghost"
   size="sm"

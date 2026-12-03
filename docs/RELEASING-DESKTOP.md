@@ -2,11 +2,13 @@
 
 Yorin Desktop (`apps/desktop`) ships from `.github/workflows/release-desktop.yml` in the **public** `yorinapp/yorin`
 (GitHub-hosted runners, gated by the owner's approval of the `release` environment; `docs/RELEASING.md` section 0) to a
-**draft** release on the public `yorinapp/yorin-desktop` repo. The fallback is `.github/workflows/desktop-release.yml`
+release on the public `yorinapp/yorin-desktop` repo, published as the latest release once every file and `latest.json`
+are uploaded. The fallback is `.github/workflows/desktop-release.yml`
 in the private `yorinapp/yorin-private`, on the self-hosted runners (`docs/SELF_HOSTED_RUNNERS.md`); its secrets are
 repository secrets there (`YORIN_DESKTOP_RELEASE_TOKEN` instead of `YORIN_RELEASE_TOKEN`) and Linux builds only with
 `YORIN_LINUX_BUILD` (section 1.4). Installed apps check `https://github.com/yorinapp/yorin-desktop/releases/latest/download/latest.json`, so an
-update reaches users only when you **publish** the draft as a normal (non-prerelease) release.
+update reaches users only when the release is **published** as a normal (non-prerelease) release: the primary workflow
+does that itself; the fallback leaves a draft for you to publish (section 2).
 
 Every step below that creates a repo, sets a secret, pushes or publishes is **run by you**. Values are never pasted into
 commands: `gh secret set` reads them from a prompt, a file or a pipe.
@@ -110,8 +112,8 @@ installs simply see no update for that version.
 
 **Primary:** `docs/RELEASING.md` section 0.1: bump with `set-version.sh` and write `apps/desktop/RELEASE_NOTES.md` in
 `yorin-private`, export, push the tag `desktop-v<version>` to `yorinapp/yorin` (or Actions › Release desktop › Run
-workflow), approve the `release` environment twice (the four builds, then the publish job). The draft, `latest.json`
-and the publish step below are the same as in the fallback.
+workflow), approve the `release` environment twice (the four builds, then the publish job). The publish job uploads
+to a draft, writes `latest.json` and then publishes the release (`scripts/release.mjs publish`); nothing is left to do.
 
 **Fallback** (`desktop-release.yml` in `yorinapp/yorin-private`), from an up-to-date `main`:
 
@@ -137,7 +139,7 @@ the release notes on the draft if you like, then re-run only the `latest.json` j
 In `release-desktop.yml` the uploads and `latest.json` are all in the publish job, which reuses the draft: re-running
 it (or the failed builds and then it) replaces the assets.
 
-Publish:
+Publish (fallback only; the primary workflow publishes by itself):
 
 ```sh
 gh release edit v0.1.0 --repo yorinapp/yorin-desktop --draft=false --latest

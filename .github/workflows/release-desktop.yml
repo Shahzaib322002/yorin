@@ -3,8 +3,9 @@
 #
 # Builds macOS arm64 + x64 (.dmg, updater .app.tar.gz; both on an Apple silicon runner, x64 cross-compiled; Developer ID
 # signed and notarized when the Apple secrets exist, ad-hoc signed otherwise), Windows x64 (NSIS -setup.exe) and Linux
-# x64 (AppImage, .deb), each updater bundle with its minisign .sig, then uploads them and latest.json to a DRAFT release
-# `v<version>` on yorinapp/yorin-desktop. Publishing that draft (not as a prerelease) is what installed apps see.
+# x64 (AppImage, .deb), each updater bundle with its minisign .sig, then uploads them and latest.json to release
+# `v<version>` on yorinapp/yorin-desktop and publishes it as the latest release: installed apps update from it. The
+# `release` environment approval is the gate; the release stays a draft only while its files upload.
 #
 # Trigger: push a tag `desktop-v<version>` (must equal apps/desktop/src-tauri/tauri.conf.json "version"), or run it from
 # the Actions tab on main (uses that version; `dry_run` builds without publishing and keeps the bundles as run
@@ -273,7 +274,7 @@ jobs:
           retention-days: 3
 
   publish:
-    name: Draft release and latest.json
+    name: Publish release and latest.json
     needs: [version, build]
     if: github.repository == 'yorinapp/yorin' && !inputs.dry_run
     environment: release
@@ -321,7 +322,7 @@ jobs:
 
           Installed apps update themselves from here. Video plays through the built-in player on macOS and Windows (LGPL libmpv, see NOTICE in the app's licenses folder).
           EOF
-      - name: Draft, upload, latest.json
+      - name: Draft, upload, latest.json, publish
         env:
           GH_TOKEN: ${{ secrets.YORIN_RELEASE_TOKEN }}
         run: |
@@ -331,10 +332,10 @@ jobs:
           export RELEASE_ID
           node scripts/release.mjs upload release-out/*
           node scripts/release.mjs latest-json
+          node scripts/release.mjs publish
       - name: Summary
         run: |
           {
             echo "### Yorin $VERSION"
-            echo "Draft release on [$RELEASE_REPO](https://github.com/$RELEASE_REPO/releases) with latest.json."
-            echo "Publish it (not as a prerelease) to ship the update."
+            echo "Published on [$RELEASE_REPO](https://github.com/$RELEASE_REPO/releases/tag/v$VERSION) with latest.json: installed apps update from it."
           } >> "$GITHUB_STEP_SUMMARY"

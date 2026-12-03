@@ -48,7 +48,7 @@ or inside `apps/web`: `corepack pnpm install`, then `pnpm dev | check | lint | t
   `YORIN_OFFLINE=1` skips the fetch. An optional `GITHUB_TOKEN` in the build environment only raises the
   rate limit; it never reaches the client.
 
-The site only changes when it is rebuilt, so redeploy after each app release (see "Rebuild on release").
+The site only changes when it is rebuilt: `.github/workflows/deploy-website.yml` rebuilds and deploys it after each app release (see "Rebuild on release").
 
 ## Design
 
@@ -92,7 +92,7 @@ Slots are ready: the Download page's iPhone card shows `ios-library` and `ios-re
    by `object-fit: cover`, which only trims a few pixels off the bottom.
 4. To feature them more widely, swap an `android-*` name for the `ios-*` one in `src/routes/+page.svelte`.
 
-## Deploy (user-run; nothing here deploys)
+## Deploy (CI, or by hand)
 
 yorin.app is a **Cloudflare Worker named `yorin`** that serves the prerendered `./build` as static assets
 (`wrangler.jsonc`). It is not a Pages project: `wrangler pages deploy` uploads somewhere yorin.app never reads.
@@ -103,8 +103,7 @@ PATH=/opt/homebrew/bin:$PATH npx -y pnpm@12.23.0 build
 PATH=/opt/homebrew/bin:$PATH npx -y wrangler@4 deploy      # publishes ./build to the yorin Worker
 ```
 
-`wrangler login` once if wrangler asks. Redeploy after each app release so the download links and changelog pick up
-the new versions.
+`wrangler login` once if wrangler asks. Normally CI does this (below); the lines above are for a manual deploy.
 
 ### Custom domains
 
@@ -131,6 +130,9 @@ registrar's nameservers to the two Cloudflare gives you, unless it is registered
 
 ### Rebuild on release
 
-Rerun the two deploy lines above after each iOS, Android or desktop release.
+`.github/workflows/deploy-website.yml` (public `yorinapp/yorin`) builds and deploys the site after every successful
+Release iOS / Android / desktop run, on pushes to `main` that touch `apps/web`, and from the Actions tab. It needs the
+`website` environment with two secrets: `CLOUDFLARE_API_TOKEN` (Cloudflare › My Profile › API Tokens › Create Token ›
+template **Edit Cloudflare Workers**, limited to this account) and `CLOUDFLARE_ACCOUNT_ID`.
 
 Node is pinned to 24 by `.node-version` (Cloudflare reads it); a `NODE_VERSION` build variable would override it.
