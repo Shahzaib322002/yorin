@@ -198,43 +198,51 @@ struct AccountSettingsView: View {
         }
 
         Section {
-            SyncCard(account: account) { Task { await account.syncNow(app: app) } }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+            if account.isHeld {
+                WaitlistCard(account: account)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            } else {
+                SyncCard(account: account) { Task { await account.syncNow(app: app) } }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
         }
 
-        Section {
-            NavigationLink {
-                AccountFriendsView()
-            } label: {
-                HStack {
-                    SettingsLabel("Friends", subtitle: "Add friends, recommendations, activity", systemImage: "person.2.fill", color: .pink)
-                    Spacer()
-                    let badge = account.incomingRequests + account.unseenRecommendations
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.footnote.weight(.semibold).monospacedDigit())
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(palette.primary))
-                            .foregroundStyle(palette.onPrimary)
+        if !account.isHeld {
+            Section {
+                NavigationLink {
+                    AccountFriendsView()
+                } label: {
+                    HStack {
+                        SettingsLabel("Friends", subtitle: "Add friends, recommendations, activity", systemImage: "person.2.fill", color: .pink)
+                        Spacer()
+                        let badge = account.incomingRequests + account.unseenRecommendations
+                        if badge > 0 {
+                            Text("\(badge)")
+                                .font(.footnote.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.primary))
+                                .foregroundStyle(palette.onPrimary)
+                        }
                     }
                 }
+                Toggle(isOn: Binding(
+                    get: { account.profile?.shareActivity ?? false },
+                    set: { on in Task { await account.setShareActivity(on) } }
+                )) {
+                    SettingsLabel(
+                        "Share activity",
+                        subtitle: "Friends see titles you add to your library",
+                        systemImage: "dot.radiowaves.left.and.right",
+                        color: .orange
+                    )
+                }
+                .disabled(account.profile == nil)
             }
-            Toggle(isOn: Binding(
-                get: { account.profile?.shareActivity ?? false },
-                set: { on in Task { await account.setShareActivity(on) } }
-            )) {
-                SettingsLabel(
-                    "Share activity",
-                    subtitle: "Friends see titles you add to your library",
-                    systemImage: "dot.radiowaves.left.and.right",
-                    color: .orange
-                )
-            }
-            .disabled(account.profile == nil)
+            .themedRows()
         }
-        .themedRows()
 
         Section {
             ForEach(account.devices) { device in
@@ -349,7 +357,9 @@ struct AccountSettingsRow: View {
             Text("Sign in to sync your library")
         } else if account.isSyncing {
             Text("Yorin account · syncing…")
-        } else if account.lastError != nil {
+        } else if account.beta == .waitlist {
+            Text("Yorin account · on the waitlist")
+        } else if account.lastError != nil || account.beta == .blocked {
             Text("Yorin account · sync paused")
         } else if let lastSync = account.lastSync {
             // Kept current while Settings is open.
@@ -436,6 +446,92 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_: UIActivityViewController, context _: Context) {}
+}
+
+/// The closed beta: the account waits for approval. An invite code gets it in at once.
+private struct WaitlistCard: View {
+    let account: AccountController
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @State private var code = ""
+    @State private var redeeming = false
+    @State private var message: String?
+
+    private var blocked: Bool {
+        account.beta == .blocked
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: blocked ? "icloud.slash" : "hourglass")
+                    .font(.system(size: 26))
+                    .foregroundStyle(blocked ? Color.secondary : palette.primary)
+                    .symbolEffect(.pulse, isActive: account.isSyncing)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(blocked ? "Sync isn't available for this account" : "You're on the waitlist").font(.headline)
+                    Text(blocked
+                        ? "Everything still works on this device."
+                        : "Yorin accounts are in a closed beta. Everything still works on this device; your library syncs as soon as you're in.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            if !blocked {
+                HStack(spacing: 8) {
+                    TextField("Invite code", text: $code)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.join)
+                        .onSubmit(redeem)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.tertiarySystemFill)))
+                        .accessibilityIdentifier("account.invite.code")
+                    Button(action: redeem) {
+                        Group {
+                            if redeeming {
+                                ProgressView().tint(palette.onPrimary)
+                            } else {
+                                Text("Join").font(.body.weight(.semibold))
+                            }
+                        }
+                        .frame(minWidth: 56, minHeight: 24)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .controlSize(.large)
+                    .disabled(redeeming || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+                Button("Check again") { Task { await account.syncNow(app: app) } }
+                    .font(.footnote)
+                    .disabled(account.isSyncing)
+            }
+        }
+        .themedCard(padding: 18)
+    }
+
+    private func redeem() {
+        guard !redeeming else { return }
+        redeeming = true
+        message = nil
+        Task {
+            do {
+                let result = try await account.redeemInvite(code: code, app: app)
+                message = result.message
+                if result == .approved {
+                    code = ""
+                }
+            } catch {
+                message = error.localizedDescription
+            }
+            redeeming = false
+        }
+    }
 }
 
 /// Sync status, counts and Sync now.

@@ -324,6 +324,8 @@ export const commands = {
 	accountDevices: (options?: InvokeOptions) => __TAURI_INVOKE<Device[]>("account_devices", undefined, options),
 	accountDeviceRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Device[]>("account_device_remove", { id }, options),
 	accountSyncNow: (options?: InvokeOptions) => __TAURI_INVOKE<AccountStatus_Serialize>("account_sync_now", undefined, options),
+	/**  Redeems a closed-beta invite code. On `approved` it syncs at once. */
+	accountRedeemInvite: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<Redeem>("account_redeem_invite", { code }, options),
 	accountFriends: (options?: InvokeOptions) => __TAURI_INVOKE<Friend_Serialize[]>("account_friends", undefined, options),
 	accountFriendRequest: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<FriendRequest>("account_friend_request", { code }, options),
 	accountFriendAccept: (userId: string, options?: InvokeOptions) => __TAURI_INVOKE<Friend_Serialize[]>("account_friend_accept", { userId }, options),
@@ -371,6 +373,11 @@ export type AccountStatus_Deserialize = {
 	profile?: Profile_Deserialize | null,
 	sync: CloudSync_Deserialize,
 	deviceId: string,
+	/**
+	 *  The closed beta: `waitlist` or `blocked` once a sync was refused, `approved` after one went through, null
+	 *  before the first sync.
+	 */
+	beta?: BetaStatus | null,
 };
 
 export type AccountStatus_Serialize = {
@@ -387,6 +394,11 @@ export type AccountStatus_Serialize = {
 	profile: Profile_Serialize | null,
 	sync: CloudSync_Serialize,
 	deviceId: string,
+	/**
+	 *  The closed beta: `waitlist` or `blocked` once a sync was refused, `approved` after one went through, null
+	 *  before the first sync.
+	 */
+	beta: BetaStatus | null,
 };
 
 export type Activity = Activity_Serialize | Activity_Deserialize;
@@ -635,6 +647,9 @@ export type BackupStatus_Serialize = {
 	files: BackupFile[],
 	nextBackup: number | null,
 };
+
+/**  Whether this account may sync. */
+export type BetaStatus = "approved" | "waitlist" | "blocked";
 
 export type BrowsePage = BrowsePage_Serialize | BrowsePage_Deserialize;
 
@@ -1943,6 +1958,11 @@ export type Recommendation_Serialize = {
 	seen: boolean,
 	createdAt: number | null,
 };
+
+/**  What `redeem_invite` answered. */
+export type Redeem = 
+/**  Approved now (or already was): sync. */
+"approved" | "invalid" | "expired" | "used_up" | "blocked";
 
 export type ReminderItem = ReminderItem_Serialize | ReminderItem_Deserialize;
 

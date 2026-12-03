@@ -63,6 +63,11 @@ class AccountApi(
             when (val code = it.code) {
                 in 200..299 -> json
                 401 -> throw AccountError.SignedOut()
+                403 -> when (betaCode(json)) {
+                    "beta_waitlist" -> throw AccountError.Waitlist()
+                    "beta_blocked" -> throw AccountError.Blocked()
+                    else -> throw AccountError.Api(code, message(json) ?: "The Yorin server refused this (HTTP $code)")
+                }
                 429, in 500..599 -> throw AccountError.Network(
                     "The Yorin server is busy (HTTP $code). Try again later.",
                 )
@@ -296,6 +301,36 @@ class AccountApi(
 
     // Friends
 
+    // Closed beta
+
+    suspend fun betaStatus(token: String): BetaStatus =
+        when (
+            send(
+                "POST",
+                "/rest/v1/rpc/beta_status",
+                token,
+                JsonObject(emptyMap()),
+            ).primitiveOrNull()?.contentOrNull
+        ) {
+            "approved" -> BetaStatus.APPROVED
+            "blocked" -> BetaStatus.BLOCKED
+            else -> BetaStatus.WAITLIST
+        }
+
+    /** Codes are matched without case, spaces or dashes. */
+    suspend fun redeemInvite(token: String, code: String): Redeem {
+        val clean = code.filter { it.isLetterOrDigit() && it.code < 128 }.uppercase()
+        if (clean.length < 6) throw AccountError.Invalid("Enter the invite code you were given")
+        val v = send("POST", "/rest/v1/rpc/redeem_invite", token, buildJsonObject { put("p_code", clean) })
+        return when (v.primitiveOrNull()?.contentOrNull) {
+            "approved" -> Redeem.APPROVED
+            "expired" -> Redeem.EXPIRED
+            "used_up" -> Redeem.USED_UP
+            "blocked" -> Redeem.BLOCKED
+            else -> Redeem.INVALID
+        }
+    }
+
     suspend fun requestFriend(token: String, code: String): FriendRequest {
         val clean = code.filter { it.isLetterOrDigit() && it.code < 128 }.uppercase()
         if (clean.length != 8) throw AccountError.Invalid("A friend code is 8 letters and digits")
@@ -408,11 +443,27 @@ class AccountApi(
         private val JSON = "application/json".toMediaType()
         private val PRETTY = Json { prettyPrint = true }
 
-        /** The message in GoTrue, PostgREST and function errors. */
+        /** The message in GoTrue, PostgREST and function errors;a leading machine code (`quota_exceeded: this account …`) is dropped. */
         fun message(v: JsonElement): String? {
             val o = v as? JsonObject ?: return null
             return listOf("error_description", "msg", "message", "error")
                 .firstNotNullOfOrNull { o.string(it)?.takeIf(String::isNotEmpty) }
+                ?.let(::human)
+        }
+
+        private fun human(s: String): String {
+            val code = s.substringBefore(": ", "")
+            if (code.isEmpty() || !code.all { it in 'a'..'z' || it == '_' }) return s
+            return s.substringAfter(": ").replaceFirstChar { it.uppercase() }
+        }
+
+        /** `beta_waitlist` / `beta_blocked` from a PostgREST error (`details`, or the start of `message`). */
+        fun betaCode(v: JsonElement): String? {
+            val o = v as? JsonObject ?: return null
+            return listOf("details", "message").firstNotNullOfOrNull { k ->
+                val s = o.string(k) ?: return@firstNotNullOfOrNull null
+                listOf("beta_waitlist", "beta_blocked").firstOrNull { s.startsWith(it) }
+            }
         }
 
         private fun JsonElement.obj(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())

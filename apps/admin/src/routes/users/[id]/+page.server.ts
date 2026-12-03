@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { audit, db } from '$lib/server/supabase';
+import { setBetaStatus } from '$lib/server/beta';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,6 +25,14 @@ export const load = async ({ params }) => {
 };
 
 export const actions = {
+  approve: async ({ params, locals }) => {
+    const e = await setBetaStatus(locals.admin ?? 'unknown', params.id, 'approved');
+    return e ? fail(400, { message: e }) : { message: 'Approved for the beta.' };
+  },
+  deny: async ({ params, locals }) => {
+    const e = await setBetaStatus(locals.admin ?? 'unknown', params.id, 'blocked');
+    return e ? fail(400, { message: e }) : { message: 'Sync denied.' };
+  },
   ban: async ({ params, locals, request }) => {
     const reason = String((await request.formData()).get('reason') ?? '').slice(0, 200);
     // Long ban; Supabase rejects sign-ins and refreshes until it ends, so sessions die at their next refresh.

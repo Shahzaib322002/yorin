@@ -8,6 +8,7 @@ import type {
   OpenTarget,
   Provider,
   QrLogin,
+  Redeem,
   Recommendation,
   SharedItem,
   TitleOwner,
@@ -32,6 +33,8 @@ export interface AccountApi {
   devices(): Promise<Device[]>;
   removeDevice(id: string): Promise<Device[]>;
   syncNow(): Promise<AccountStatus>;
+  /** Redeems a closed-beta invite code; on `approved` the app syncs at once. */
+  redeemInvite(code: string): Promise<Redeem>;
 
   friends(): Promise<Friend[]>;
   requestFriend(code: string): Promise<FriendRequest>;

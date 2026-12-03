@@ -65,7 +65,8 @@
     <p>
       Yorin is made by the Yorin contributors. Reach us on
       <a href="https://discord.gg/T8rUAeHfu2" rel="noopener">Discord</a> or through
-      <a href="https://github.com/yorinapp" rel="noopener">GitHub</a>.
+      <a href="https://github.com/yorinapp" rel="noopener">GitHub</a>, or email
+      <a href="mailto:contact@yorin.app">contact@yorin.app</a>.
     </p>
   </div>
 </div>

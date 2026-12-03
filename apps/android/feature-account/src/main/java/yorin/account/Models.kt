@@ -75,6 +75,12 @@ data class Friend(
 
 enum class FriendRequest { REQUESTED, ACCEPTED, NOT_FOUND, SELF }
 
+/** The closed beta (contract § Closed beta): only approved accounts sync or use friends. */
+enum class BetaStatus { APPROVED, WAITLIST, BLOCKED }
+
+/** What `redeem_invite` answered. */
+enum class Redeem { APPROVED, INVALID, EXPIRED, USED_UP, BLOCKED }
+
 /** A title as recommendations and the feed carry it. */
 data class SharedItem(
     val title: String,

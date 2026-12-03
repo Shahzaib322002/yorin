@@ -66,8 +66,10 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.util.collectAsState
 import yorin.account.AuthLinks
+import yorin.account.BetaStatus
 import yorin.account.Device
 import yorin.account.Provider
+import yorin.account.Redeem
 
 /** Settings › Yorin account: the beta switch, sign-in, and the signed-in account with sync and friends. */
 object AccountSettingsScreen : Screen() {
@@ -160,6 +162,7 @@ private fun SignedIn(account: YorinAccount, state: YorinAccount.State) {
     val scope = rememberCoroutineScope()
     val tv = account.isTv
     var renaming by remember { mutableStateOf(false) }
+    var inviting by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Device?>(null) }
@@ -234,49 +237,83 @@ private fun SignedIn(account: YorinAccount, state: YorinAccount.State) {
         }
     }
 
-    GroupedSection(header = stringResource(MR.strings.account_sync_header)) {
-        val subtitle = when {
-            state.syncing -> stringResource(MR.strings.account_syncing)
-            state.syncError != null -> stringResource(MR.strings.account_sync_failed, state.syncError)
-            state.lastSync > 0 -> stringResource(
-                MR.strings.account_last_sync,
-                DateUtils.getRelativeTimeSpanString(state.lastSync).toString(),
+    if (state.held) {
+        GroupedSection(
+            header = stringResource(MR.strings.account_beta_header),
+            footer = stringResource(MR.strings.account_waitlist_summary),
+        ) {
+            val blocked = state.beta == BetaStatus.BLOCKED
+            GroupedRow(
+                title = stringResource(
+                    if (blocked) MR.strings.account_beta_blocked else MR.strings.account_waitlist,
+                ),
+                subtitle = if (state.syncing) {
+                    stringResource(MR.strings.account_syncing)
+                } else if (blocked) {
+                    null
+                } else {
+                    stringResource(MR.strings.account_waitlist_subtitle)
+                },
+                icon = MaterialSymbols.Rounded.Sync,
+                chevron = false,
+                onClick = { if (!state.syncing) scope.launch { runCatching { account.syncNow() } } },
             )
-            else -> stringResource(MR.strings.account_never_synced)
-        }
-        GroupedRow(
-            title = stringResource(MR.strings.account_sync_now),
-            subtitle = subtitle,
-            icon = MaterialSymbols.Rounded.Sync,
-            chevron = false,
-            trailing = if (state.syncing) {
-                { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
-            } else {
-                null
-            },
-            onClick = { if (!state.syncing) scope.launch { runCatching { account.syncNow() } } },
-        )
-        state.counts?.let { counts ->
-            GroupedDivider()
-            Text(
-                stringResource(MR.strings.account_counts, counts.library, counts.progress, counts.categories),
-                Modifier.padding(start = 60.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (!tv && profile != null) {
-            GroupedDivider()
-            GroupedSwitchRow(
-                title = stringResource(MR.strings.account_share_activity),
-                subtitle = stringResource(MR.strings.account_share_activity_summary),
-                checked = profile.shareActivity,
-                onCheckedChange = { share -> launch { account.setShareActivity(share) } },
-            )
+            if (!blocked) {
+                GroupedDivider()
+                GroupedRow(
+                    title = stringResource(MR.strings.account_invite_enter),
+                    icon = MaterialSymbols.Rounded.Person,
+                    onClick = { inviting = true },
+                )
+            }
         }
     }
 
-    if (!tv) {
+    if (!state.held) {
+        GroupedSection(header = stringResource(MR.strings.account_sync_header)) {
+            val subtitle = when {
+                state.syncing -> stringResource(MR.strings.account_syncing)
+                state.syncError != null -> stringResource(MR.strings.account_sync_failed, state.syncError)
+                state.lastSync > 0 -> stringResource(
+                    MR.strings.account_last_sync,
+                    DateUtils.getRelativeTimeSpanString(state.lastSync).toString(),
+                )
+                else -> stringResource(MR.strings.account_never_synced)
+            }
+            GroupedRow(
+                title = stringResource(MR.strings.account_sync_now),
+                subtitle = subtitle,
+                icon = MaterialSymbols.Rounded.Sync,
+                chevron = false,
+                trailing = if (state.syncing) {
+                    { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                } else {
+                    null
+                },
+                onClick = { if (!state.syncing) scope.launch { runCatching { account.syncNow() } } },
+            )
+            state.counts?.let { counts ->
+                GroupedDivider()
+                Text(
+                    stringResource(MR.strings.account_counts, counts.library, counts.progress, counts.categories),
+                    Modifier.padding(start = 60.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!tv && profile != null) {
+                GroupedDivider()
+                GroupedSwitchRow(
+                    title = stringResource(MR.strings.account_share_activity),
+                    subtitle = stringResource(MR.strings.account_share_activity_summary),
+                    checked = profile.shareActivity,
+                    onCheckedChange = { share -> launch { account.setShareActivity(share) } },
+                )
+            }
+        }
+    }
+
+    if (!tv && !state.held) {
         GroupedSection {
             GroupedRow(
                 title = stringResource(MR.strings.account_friends),
@@ -361,6 +398,25 @@ private fun SignedIn(account: YorinAccount, state: YorinAccount.State) {
             onConfirm = { name ->
                 renaming = false
                 launch { account.rename(name) }
+            },
+        )
+    }
+    if (inviting) {
+        val messages = mapOf(
+            Redeem.APPROVED to stringResource(MR.strings.account_invite_approved),
+            Redeem.INVALID to stringResource(MR.strings.account_invite_invalid),
+            Redeem.EXPIRED to stringResource(MR.strings.account_invite_expired),
+            Redeem.USED_UP to stringResource(MR.strings.account_invite_used_up),
+            Redeem.BLOCKED to stringResource(MR.strings.account_beta_blocked),
+        )
+        TextDialog(
+            title = stringResource(MR.strings.account_invite_enter),
+            initial = "",
+            maxLength = 40,
+            onDismiss = { inviting = false },
+            onConfirm = { code ->
+                inviting = false
+                launch { context.toast(messages[account.redeemInvite(code)]) }
             },
         )
     }

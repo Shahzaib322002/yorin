@@ -202,6 +202,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         account::account_devices,
         account::account_device_remove,
         account::account_sync_now::<tauri::Wry>,
+        account::account_redeem_invite::<tauri::Wry>,
         account::account_friends,
         account::account_friend_request,
         account::account_friend_accept,

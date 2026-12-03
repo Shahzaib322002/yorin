@@ -45,6 +45,8 @@ final class AccountController {
     private(set) var lastSync: Date?
     private(set) var lastSummary: CloudSyncSummary?
     private(set) var lastError: String?
+    /// The closed beta as the last sync found it; nil before the first one.
+    private(set) var beta: BetaStatus?
     private(set) var counts: CloudLocalCounts?
     private(set) var friends: [AccountFriend] = []
     private(set) var inbox: [AccountRecommendation] = []
@@ -69,6 +71,11 @@ final class AccountController {
 
     var isAvailable: Bool {
         api != nil
+    }
+
+    /// Waitlisted or refused: no syncing on changes and no friends; Settings shows the waitlist instead.
+    var isHeld: Bool {
+        beta == .waitlist || beta == .blocked
     }
 
     var isSignedIn: Bool {
@@ -191,7 +198,7 @@ final class AccountController {
 
     /// A tracked change: sync 10 s after the last one.
     private func changed() {
-        guard isSignedIn, !isSyncing, let app else { return }
+        guard isSignedIn, !isSyncing, !isHeld, let app else { return }
         scheduled?.cancel()
         scheduled = Task { [weak self] in
             try? await Task.sleep(for: Self.debounce)
@@ -233,6 +240,7 @@ final class AccountController {
     private func didSignIn(app: AppModel) async {
         self.app = app
         lastError = nil
+        beta = nil
         // A new account starts from scratch: everything here is pushed (merged, never replaced), then pulled.
         saveState(CloudSyncState())
         try? await app.database.cloudForget()
@@ -305,6 +313,7 @@ final class AccountController {
         lastSync = nil
         lastSummary = nil
         lastError = nil
+        beta = nil
     }
 
     // MARK: Profile and devices
@@ -405,6 +414,7 @@ final class AccountController {
             lastSync = Date()
             defaults.set(lastSync, forKey: Keys.lastSync)
             lastError = nil
+            beta = .approved
             Self.logger.info(
                 "Sync (\(reason, privacy: .public)): pulled \(summary.pulled), pushed \(summary.pushed)"
             )
@@ -414,6 +424,10 @@ final class AccountController {
             }
         } catch is CancellationError {
             return
+        } catch let error as AccountError where error.betaStatus != nil {
+            // The waitlist isn't a sync failure: Settings shows it with the invite-code field.
+            beta = error.betaStatus
+            lastError = nil
         } catch {
             report(error)
         }
@@ -448,8 +462,25 @@ final class AccountController {
 
     // MARK: Friends, recommendations, feed
 
+    /// Redeems a closed-beta invite code; once approved, syncs and loads friends at once.
+    func redeemInvite(code: String, app: AppModel) async throws -> InviteResult {
+        guard let api else { throw AccountError.signedOut }
+        let result = try await api.redeemInvite(code: code)
+        switch result {
+        case .approved:
+            beta = .approved
+            await sync(app: app, reason: "invite")
+            await refreshSocial()
+        case .blocked:
+            beta = .blocked
+        default:
+            break
+        }
+        return result
+    }
+
     func refreshSocial() async {
-        guard let api, isSignedIn else { return }
+        guard let api, isSignedIn, !isHeld else { return }
         async let friends = api.friendList()
         async let inbox = api.inbox()
         async let feed = api.feed()

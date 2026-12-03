@@ -29,6 +29,13 @@
   <dd>{when(u.last_seen)}</dd>
   <dt>Library</dt>
   <dd>{u.library_items} items · {u.progress_rows} progress rows</dd>
+  <dt>Beta</dt>
+  <dd>
+    {u.beta_status}{#if u.beta_via}
+      · {u.beta_via}{/if}{#if u.beta_invite_code}
+      · <code>{u.beta_invite_code}</code>{/if}{#if u.beta_decided_at}
+      · {when(u.beta_decided_at)}{/if}
+  </dd>
   <dt>Friends</dt>
   <dd>{u.friends}</dd>
   <dt>User id</dt>
@@ -51,6 +58,12 @@
 
 <h2>Actions</h2>
 <div class="actions">
+  {#if u.beta_status !== 'approved'}
+    <form method="POST" action="?/approve" use:enhance><button>Approve for the beta</button></form>
+  {/if}
+  {#if u.beta_status !== 'blocked'}
+    <form method="POST" action="?/deny" use:enhance><button class="warn">Deny sync</button></form>
+  {/if}
   {#if banned}
     <form method="POST" action="?/unban" use:enhance><button>Unban</button></form>
   {:else}

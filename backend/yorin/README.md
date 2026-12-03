@@ -36,6 +36,27 @@ Over a limit the call fails with SQLSTATE `PT429`: PostgREST answers HTTP 429 wi
 Change a limit with a new migration that replaces the function. To clear a user's counters:
 `delete from rate_limits where subject = '<user id>';` (SQL editor).
 
+## Closed beta
+
+`20261203000001_closed_beta.sql`: only approved accounts sync or use friends (others get HTTP 403 `beta_waitlist` /
+`beta_blocked`). Approve from the admin app (Waitlist, Invites), with an invite code the user types in the app
+(`redeem_invite`), or automatically while fewer than N accounts are approved. SQL editor equivalents:
+
+```
+update beta_access set status = 'approved', via = 'admin', decided_at = now() where user_id = '<user id>';
+insert into invite_codes (max_uses, expires_at, note) values (5, now() + interval '30 days', 'friends') returning code;
+update invite_codes set revoked_at = now() where code = '<code>';
+update beta_settings set auto_approve_cap = 50;   -- null = off
+update beta_settings set gate_on = false;         -- end the beta
+```
+
+## Storage
+
+`20261203000002_storage.sql`: hashed unique key on `progress`, compacts `progress` and `library_items`, and caps an
+account at 100k progress / 20k library / 1k category rows (HTTP 413 `quota_exceeded`). Measurements and the next
+step (packing progress per title): `docs/ACCOUNTS_PLAN.md`, "Storage". To compact again after heavy churn (SQL
+editor, takes a lock for a few seconds): `cluster public.progress; cluster public.library_items;`
+
 ## Run your own backend
 
 The apps have no backend built in: each build reads the project URL and publishable key from untracked config, and

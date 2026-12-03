@@ -2648,6 +2648,16 @@
     <string name="account_never_synced">Not synced yet</string>
     <string name="account_counts">%1$d titles · %2$d chapters and episodes · %3$d categories</string>
     <string name="account_sync_failed">Sync failed: %1$s</string>
+    <string name="account_beta_header">Closed beta</string>
+    <string name="account_waitlist">You\'re on the waitlist</string>
+    <string name="account_waitlist_subtitle">Sync starts once your account is approved. Tap to check again.</string>
+    <string name="account_waitlist_summary">Yorin accounts are in a closed beta. Everything still works on this device; your library syncs as soon as you\'re in. Got an invite code? Enter it here.</string>
+    <string name="account_beta_blocked">Sync isn\'t available for this account</string>
+    <string name="account_invite_enter">Enter invite code</string>
+    <string name="account_invite_approved">You\'re in. Your library starts syncing now.</string>
+    <string name="account_invite_invalid">That code doesn\'t exist. Check it and try again.</string>
+    <string name="account_invite_expired">That code has expired</string>
+    <string name="account_invite_used_up">That code has been used up</string>
     <string name="account_share_activity">Share my activity</string>
     <string name="account_share_activity_summary">Friends see the titles you add to your library</string>
     <string name="account_devices">Devices</string>

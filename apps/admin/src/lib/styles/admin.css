@@ -198,3 +198,23 @@ button.out {
   background: var(--color-fill);
   color: inherit;
 }
+label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+label input[type='number'] {
+  flex: none;
+  min-width: 0;
+  width: 96px;
+}
+label input[type='checkbox'] {
+  flex: none;
+  min-width: 0;
+  width: auto;
+}
+td .actions {
+  display: flex;
+  gap: 8px;
+}

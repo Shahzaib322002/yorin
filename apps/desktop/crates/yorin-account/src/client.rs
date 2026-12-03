@@ -53,6 +53,8 @@ pub fn check(resp: HttpResponse) -> Result<Value> {
     match resp.status {
         200..=299 => Ok(body),
         401 => Err(AccountError::SignedOut),
+        403 if beta_code(&body) == Some("beta_waitlist") => Err(AccountError::Waitlist),
+        403 if beta_code(&body) == Some("beta_blocked") => Err(AccountError::Blocked),
         429 | 500..=599 => Err(AccountError::Network(format!(
             "The Yorin server is busy (HTTP {}). Trying again later.",
             resp.status
@@ -64,12 +66,33 @@ pub fn check(resp: HttpResponse) -> Result<Value> {
     }
 }
 
-/// The message in GoTrue, PostgREST and function errors.
+/// `beta_waitlist` / `beta_blocked` from a PostgREST error (`details`, or the start of `message`).
+fn beta_code(v: &Value) -> Option<&'static str> {
+    ["details", "message"].iter().find_map(|k| {
+        let s = v.get(*k)?.as_str()?;
+        ["beta_waitlist", "beta_blocked"].into_iter().find(|c| s.starts_with(c))
+    })
+}
+
+/// The message in GoTrue, PostgREST and function errors. A leading machine code (`quota_exceeded: …`) is dropped.
 pub fn message(v: &Value) -> Option<String> {
     for key in ["error_description", "msg", "message", "error"] {
         if let Some(s) = v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            return Some(s.to_string());
+            return Some(human(s));
         }
     }
     None
+}
+
+/// `quota_exceeded: this account …` → `This account …`.
+fn human(s: &str) -> String {
+    match s.split_once(": ") {
+        Some((code, rest)) if !code.is_empty() && code.chars().all(|c| c.is_ascii_lowercase() || c == '_') => {
+            let mut c = rest.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        }
+        _ => s.to_string(),
+    }
 }

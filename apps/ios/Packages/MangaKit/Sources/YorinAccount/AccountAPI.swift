@@ -220,6 +220,9 @@ public actor AccountAPI {
             )
         }
         guard (200 ..< 300).contains(status) else {
+            if status == 403, let code = Self.betaCode(data) {
+                throw code == "beta_blocked" ? AccountError.betaBlocked : AccountError.waitlist
+            }
             throw AccountError.http(status: status, message: Self.message(data))
         }
         return data
@@ -231,10 +234,31 @@ public actor AccountAPI {
         }
         for key in ["msg", "message", "error_description", "error", "hint"] {
             if let text = json[key]?.string, !text.isEmpty {
-                return text
+                return human(text)
             }
         }
         return ""
+    }
+
+    /// `quota_exceeded: this account …` → `This account …`.
+    static func human(_ text: String) -> String {
+        guard let range = text.range(of: ": ") else { return text }
+        let code = text[..<range.lowerBound]
+        guard !code.isEmpty, code.allSatisfy({ $0 == "_" || ("a" ... "z").contains($0) }) else { return text }
+        let rest = text[range.upperBound...]
+        return rest.prefix(1).uppercased() + rest.dropFirst()
+    }
+
+    /// `beta_waitlist` / `beta_blocked` from a PostgREST error (`details`, or the start of `message`).
+    static func betaCode(_ data: Data) -> String? {
+        guard let json = try? JSONDecoder().decode(CloudJSON.self, from: data) else { return nil }
+        for key in ["details", "message"] {
+            guard let text = json[key]?.string else { continue }
+            if let code = ["beta_waitlist", "beta_blocked"].first(where: { text.hasPrefix($0) }) {
+                return code
+            }
+        }
+        return nil
     }
 
     func json(_ data: Data) throws -> CloudJSON {
@@ -432,6 +456,26 @@ public actor AccountAPI {
             authorized: true
         )
         return try Int(json(data).double ?? 0)
+    }
+
+    // MARK: Closed beta
+
+    public func betaStatus() async throws -> BetaStatus {
+        let data = try await send("rest/v1/rpc/beta_status", method: "POST", body: [:], authorized: true)
+        return try json(data).string.flatMap(BetaStatus.init(rawValue:)) ?? .waitlist
+    }
+
+    /// Codes are matched without case, spaces or dashes.
+    public func redeemInvite(code: String) async throws -> InviteResult {
+        let cleaned = code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        guard cleaned.count >= 6 else { return .invalid }
+        let data = try await send(
+            "rest/v1/rpc/redeem_invite",
+            method: "POST",
+            body: ["p_code": .string(cleaned)],
+            authorized: true
+        )
+        return try json(data).string.flatMap(InviteResult.init(rawValue:)) ?? .invalid
     }
 
     // MARK: Friends

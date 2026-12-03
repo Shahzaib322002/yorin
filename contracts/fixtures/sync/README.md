@@ -18,6 +18,30 @@ Rate limits (`backend/yorin/README.md`): a call over a limit gets HTTP 429 with 
 "rate_limited: …"}` (the device-login function: `{error: "rate_limited", message}`). Show the message and try again
 at the next sync; don't retry in a loop.
 
+## Closed beta
+
+Anyone can sign in, but only **approved** accounts may sync or use the friends features. The server answers
+`sync_pull`, `sync_push`, `friend_list`, `request_friend`, `accept_friend`, and inserts into `recommendations` and
+`activity`, for any other account with **HTTP 403**:
+
+```json
+{"code": "PT403", "message": "beta_waitlist: this account is on the Yorin beta waitlist", "details": "beta_waitlist", "hint": "redeem_invite"}
+```
+
+`details` (and the start of `message`) is `beta_waitlist` or `beta_blocked`. Profile, devices, `touch_device`, export
+and delete account work for everyone.
+
+- **Status:** `POST /rest/v1/rpc/beta_status` returns `"approved"`, `"waitlist"` or `"blocked"`. Call it after sign-in
+  and before the first sync; a `beta_*` error from any call means the same.
+- **Waitlist (and blocked):** stop syncing, don't retry in a loop. Show a calm "You're on the waitlist" state in
+  Settings › Account with an invite-code field (blocked: "Sync isn't available for this account", no field). Local
+  use is unaffected. Check again on app start and from Sync now (or about once a minute on focus), not after
+  every local change.
+- **Invite code:** `POST /rest/v1/rpc/redeem_invite` with `{p_code}` (any case; spaces and dashes are ignored).
+  Returns `"approved"` (also when already approved), `"invalid"`, `"expired"`, `"used_up"` or `"blocked"`, or 429
+  `rate_limited` after 10 tries an hour. On `"approved"`, sync at once.
+- Accounts are also approved from the admin app or automatically (an optional cap on approved accounts).
+
 ## Auth
 
 - **Sign in:** OAuth with PKCE. Open `GET /auth/v1/authorize?provider=google|discord&redirect_to=yorin://auth-callback&code_challenge=…&code_challenge_method=s256`
@@ -93,6 +117,9 @@ These are the same keys as the backup format (`docs/media-backup-format.md`) and
 
 - **Push:** `POST /rest/v1/rpc/sync_push` with `{p_changes: {library: [...], progress: [...], categories: [...]}}`
   (2000 rows at most per call).
+  - Per account the server keeps at most 20,000 library rows, 100,000 progress rows and 1,000 categories. A push
+    that would add rows past a cap is refused whole with HTTP 413 `{code: "PT413", message: "quota_exceeded: …",
+    details: "quota_exceeded"}`; updates to existing rows still go through. Show the message; don't retry in a loop.
   - Each row carries its keys, `kind` (library only), `data`, `updated_at` (ISO 8601 UTC, ms) and `deleted`.
   - The server keeps the stored row unless the incoming `updated_at` is newer. For progress, on equal times the
     larger `position_ms` wins.

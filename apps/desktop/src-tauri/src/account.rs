@@ -18,6 +18,7 @@ use specta::Type;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use yorin_account::{
     auth::{self, Pkce, Provider, Session},
+    beta::{self, BetaStatus, Redeem},
     config::Project,
     engine::{self, SyncReport},
     http::{BoxFuture, Http, HttpRequest, HttpResponse},
@@ -83,6 +84,8 @@ impl Http for NetHttp {
 struct SyncState {
     running: bool,
     last_error: Option<String>,
+    /// The closed beta, as the last sync found it (None: not known yet).
+    beta: Option<BetaStatus>,
 }
 
 struct QrRun {
@@ -173,6 +176,14 @@ impl AccountService {
         }
     }
 
+    /// Waitlisted or blocked: changes don't trigger syncs (launch, focus and Sync now still check).
+    fn held(&self) -> bool {
+        matches!(
+            self.sync.lock().unwrap_or_else(|e| e.into_inner()).beta,
+            Some(BetaStatus::Waitlist | BetaStatus::Blocked)
+        )
+    }
+
     async fn adopt(&self, session: Session) {
         *self.session.lock().await = Some(session.clone());
         self.set_session(Some(session));
@@ -236,7 +247,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
 /// Something changed locally: sync in 10 s.
 pub fn nudge<R: Runtime>(app: &AppHandle<R>) {
     if let Some(s) = service(app) {
-        if s.signed_in().is_some() {
+        if s.signed_in().is_some() && !s.held() {
             s.soon.notify_one();
         }
     }
@@ -276,6 +287,7 @@ async fn load_profile<R: Runtime>(app: &AppHandle<R>, svc: &AccountService) -> R
 /// After any sign-in: keep the session, register this device, load the profile, sync now.
 async fn finish_sign_in<R: Runtime>(app: &AppHandle<R>, svc: &Arc<AccountService>, session: Session) {
     svc.adopt(session).await;
+    svc.sync.lock().unwrap_or_else(|e| e.into_inner()).beta = None;
     if let Ok((token, _)) = svc.token().await {
         if let Err(e) = svc
             .client
@@ -316,7 +328,20 @@ async fn run_sync<R: Runtime>(app: &AppHandle<R>, svc: &AccountService) -> Resul
     {
         let mut st = svc.sync.lock().unwrap_or_else(|e| e.into_inner());
         st.running = false;
-        st.last_error = result.as_ref().err().map(|e| e.to_string());
+        // The waitlist isn't a sync error: the account screen shows it instead.
+        match &result {
+            Ok(_) => {
+                st.beta = Some(BetaStatus::Approved);
+                st.last_error = None;
+            }
+            Err(e) => match beta::status_of(e) {
+                Some(b) => {
+                    st.beta = Some(b);
+                    st.last_error = None;
+                }
+                None => st.last_error = Some(e.to_string()),
+            },
+        }
     }
     if let Ok(r) = &result {
         if let Ok(json) = serde_json::to_string(r) {
@@ -412,6 +437,9 @@ pub struct AccountStatus {
     pub profile: Option<Profile>,
     pub sync: CloudSync,
     pub device_id: String,
+    /// The closed beta: `waitlist` or `blocked` once a sync was refused, `approved` after one went through, null
+    /// before the first sync.
+    pub beta: Option<BetaStatus>,
 }
 
 fn status<R: Runtime>(app: &AppHandle<R>, svc: &AccountService) -> AccountStatus {
@@ -430,9 +458,9 @@ fn status<R: Runtime>(app: &AppHandle<R>, svc: &AccountService) -> AccountStatus
                 share_activity: false,
             })
         });
-    let (running, last_error) = {
+    let (running, last_error, beta) = {
         let st = svc.sync.lock().unwrap_or_else(|e| e.into_inner());
-        (st.running, st.last_error.clone())
+        (st.running, st.last_error.clone(), st.beta)
     };
     let conn = svc.db.lock().unwrap_or_else(|e| e.into_inner());
     let counts = store::counts(&conn).unwrap_or_default();
@@ -471,6 +499,7 @@ fn status<R: Runtime>(app: &AppHandle<R>, svc: &AccountService) -> AccountStatus
             last_applied: n("applied"),
         },
         device_id: this_device(app).id,
+        beta: user.as_ref().and(beta),
     }
 }
 
@@ -670,7 +699,11 @@ async fn sign_out_locally(svc: &AccountService) -> Result<(), AppError> {
     *svc.session.lock().await = None;
     svc.set_session(None);
     *svc.profile.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    svc.sync.lock().unwrap_or_else(|e| e.into_inner()).last_error = None;
+    {
+        let mut st = svc.sync.lock().unwrap_or_else(|e| e.into_inner());
+        st.last_error = None;
+        st.beta = None;
+    }
     let conn = svc.db.lock().unwrap_or_else(|e| e.into_inner());
     store::forget_account(&conn)?;
     Ok(())
@@ -744,8 +777,39 @@ pub async fn account_sync_now<R: Runtime>(app: AppHandle<R>, svc: Svc<'_>) -> Re
     if !enabled(&app) {
         return Err(AppError::Source("Turn on Yorin account (beta) first".into()));
     }
-    run_sync(&app, &svc).await?;
+    match run_sync(&app, &svc).await {
+        // Still on the waitlist: the status says so; not a failure to toast.
+        Err(e) if beta::status_of(&e).is_some() => {}
+        r => {
+            r?;
+        }
+    }
     Ok(status(&app, &svc))
+}
+
+/// Redeems a closed-beta invite code. On `approved` it syncs at once.
+#[tauri::command]
+#[specta::specta]
+pub async fn account_redeem_invite<R: Runtime>(
+    app: AppHandle<R>,
+    svc: Svc<'_>,
+    code: String,
+) -> Result<Redeem, AppError> {
+    let (token, _) = svc.token().await?;
+    let r = svc.client.redeem_invite(&token, &code).await?;
+    {
+        let mut st = svc.sync.lock().unwrap_or_else(|e| e.into_inner());
+        match r {
+            Redeem::Approved => st.beta = Some(BetaStatus::Approved),
+            Redeem::Blocked => st.beta = Some(BetaStatus::Blocked),
+            _ => {}
+        }
+    }
+    if r == Redeem::Approved {
+        svc.now.notify_one();
+    }
+    changed(&app);
+    Ok(r)
 }
 
 // ── friends ─────────────────────────────────────────────────────────────────────────────────
@@ -960,7 +1024,7 @@ pub async fn account_open_item(
 /// Posts "added" or "finished" for a local title when the user shares activity (each title once per kind).
 pub fn activity<R: Runtime>(app: &AppHandle<R>, kind: &'static str, owner: Owner, id: i64) {
     let Some(svc) = service(app) else { return };
-    if !enabled(app) || svc.signed_in().is_none() {
+    if !enabled(app) || svc.signed_in().is_none() || svc.held() {
         return;
     }
     let sharing = svc

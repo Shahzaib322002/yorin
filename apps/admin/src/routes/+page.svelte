@@ -2,6 +2,7 @@
   let { data } = $props();
   const labels: Record<string, string> = {
     users: 'Users',
+    waitlist: 'On the waitlist',
     new_7d: 'New this week',
     active_1d: 'Active today',
     active_30d: 'Active this month',

@@ -52,6 +52,7 @@ import yorin.account.AccountStorage
 import yorin.account.Activity
 import yorin.account.Approved
 import yorin.account.AuthLinks
+import yorin.account.BetaStatus
 import yorin.account.Counts
 import yorin.account.Device
 import yorin.account.Friend
@@ -62,6 +63,7 @@ import yorin.account.Profile
 import yorin.account.Provider
 import yorin.account.QrStart
 import yorin.account.Recommendation
+import yorin.account.Redeem
 import yorin.account.Session
 import yorin.account.SharedItem
 import yorin.account.SyncEngine
@@ -93,7 +95,12 @@ class YorinAccount(
         val counts: Counts? = null,
         /** Why the last sync failed. */
         val syncError: String? = null,
+        /** The closed beta as the last sync found it; null before the first one. */
+        val beta: BetaStatus? = null,
     ) {
+        /** Waitlisted or refused: no syncing, the account screen shows the waitlist instead. */
+        val held: Boolean get() = beta == BetaStatus.WAITLIST || beta == BetaStatus.BLOCKED
+
         val signedIn: Boolean get() = session != null
         val userId: String? get() = session?.userId
         val displayName: String get() = profile?.displayName?.ifBlank { null } ?: session?.name
@@ -168,11 +175,15 @@ class YorinAccount(
 
     // Session
 
-    private fun loadSession(): Session? = if (!AccountConfig.isConfigured) null else runCatching {
-        secure.getString(KEY_SESSION, null)?.let {
-            Json.decodeFromString<Session>(AndroidKeystoreSecretCipher.decrypt(it))
-        }
-    }.getOrNull()
+    private fun loadSession(): Session? = if (!AccountConfig.isConfigured) {
+        null
+    } else {
+        runCatching {
+            secure.getString(KEY_SESSION, null)?.let {
+                Json.decodeFromString<Session>(AndroidKeystoreSecretCipher.decrypt(it))
+            }
+        }.getOrNull()
+    }
 
     private fun saveSession(session: Session?) {
         secure.edit {
@@ -275,6 +286,7 @@ class YorinAccount(
 
     private suspend fun onSignedIn(session: Session) {
         saveSession(session)
+        _state.update { it.copy(beta = null) }
         withContext(Dispatchers.IO) { store.bindUser(session.userId) }
         runCatching { api.registerDevice(session.accessToken, device) }
             .onFailure { logcat(LogPriority.WARN, it) { "Yorin account: device registration failed" } }
@@ -349,6 +361,8 @@ class YorinAccount(
     /** Syncs after [delayMs]; a newer request replaces a waiting one. */
     fun requestSync(delayMs: Long = 0) {
         if (!active) return
+        // On the waitlist only app start, the foreground and Sync now check again, not every change.
+        if (delayMs > 0 && _state.value.held) return
         syncJob?.cancel()
         syncJob = scope.launch {
             delay(delayMs)
@@ -381,9 +395,16 @@ class YorinAccount(
                     lastSync = System.currentTimeMillis(),
                     counts = report.counts,
                     syncError = null,
+                    beta = BetaStatus.APPROVED,
                 )
             }
             report
+        } catch (e: AccountError.Waitlist) {
+            _state.update { it.copy(syncing = false, syncError = null, beta = BetaStatus.WAITLIST) }
+            SyncReport()
+        } catch (e: AccountError.Blocked) {
+            _state.update { it.copy(syncing = false, syncError = null, beta = BetaStatus.BLOCKED) }
+            SyncReport()
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "Yorin account: sync failed" }
             _state.update { it.copy(syncing = false, syncError = e.message) }
@@ -401,7 +422,7 @@ class YorinAccount(
                 .debounce(CHANGE_DEBOUNCE_MS)
                 .collectLatest {
                     val changed = runCatching { withContext(Dispatchers.IO) { engine.scan() } }.getOrDefault(false)
-                    if (changed) requestSync()
+                    if (changed && !_state.value.held) requestSync()
                 }
         }
     }
@@ -422,6 +443,21 @@ class YorinAccount(
         )
     }
 
+    /** Redeems a closed-beta invite code; once approved, syncs and loads friends at once. */
+    suspend fun redeemInvite(code: String): Redeem {
+        val result = authed { token, _ -> api.redeemInvite(token, code) }
+        when (result) {
+            Redeem.APPROVED -> {
+                _state.update { it.copy(beta = BetaStatus.APPROVED) }
+                requestSync()
+                refreshSocial()
+            }
+            Redeem.BLOCKED -> _state.update { it.copy(beta = BetaStatus.BLOCKED) }
+            else -> Unit
+        }
+        return result
+    }
+
     // Friends
 
     suspend fun friends(): List<Friend> = authed { token, _ -> api.friends(token) }
@@ -433,7 +469,7 @@ class YorinAccount(
 
     /** Reloads [social] in the background; a failure keeps what was there. */
     fun refreshSocial() {
-        if (!active) {
+        if (!active || _state.value.held) {
             _social.value = Social()
             return
         }

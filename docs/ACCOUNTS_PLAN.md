@@ -142,3 +142,83 @@ Each phase ships behind a "Yorin account (beta)" switch until phase 3 is solid.
 1. Secrets: option 1 (don't sync) for now? (recommended)
 2. Should the plain public build show accounts from day one, or only Friends builds during the beta?
 3. Display names: free text, or the Google/Discord name with an option to change it?
+
+## Closed beta (2026-12-03)
+
+Sign-in stays open (Google, Discord), but only approved accounts sync or use friends
+(`backend/yorin/supabase/migrations/20261203000001_closed_beta.sql`; client contract: `contracts/fixtures/sync/README.md`,
+"Closed beta").
+
+| | |
+| --- | --- |
+| Status | `beta_access` (`waitlist` / `approved` / `blocked`, how and when), one row per account, written by the sign-up trigger, `redeem_invite` and the admin app. Clients can only read their own row. Every account that existed at the migration is approved. |
+| Gate | `beta_require()` at the top of `sync_pull`, `sync_push`, `friend_list`, `request_friend`, `accept_friend` and the `recommendations` / `activity` insert triggers: HTTP 403, `details` `beta_waitlist` or `beta_blocked`. |
+| Invite codes | `invite_codes` (max uses, expiry, revoke). `redeem_invite(code)` approves the caller in one row-locked update, so a code can't be used more than `max_uses` times; 10 tries an hour against guessing. |
+| Admin | Waitlist with approve / deny (deny = `blocked`), invite codes (create, list, revoke), the auto-approve cap. `admin_totals.waitlist`. |
+| Auto-approve | `beta_settings.auto_approve_cap`: new sign-ups are approved while fewer than N accounts are approved. Null (default) is off. `beta_settings.gate_on = false` ends the beta (everyone not blocked syncs). |
+| Clients | After sign-in a waitlisted account shows "You're on the waitlist" with an invite-code field instead of syncing; local use is unaffected. |
+
+## Storage (2026-12-03)
+
+Free plan: 500 MB database. With 2 users the database was 61.5 MB, 47.4 MB of it `public.progress`.
+
+### Measured (live, read-only)
+
+| | |
+| --- | --- |
+| `progress` | 56,063 rows (56,024 chapters, 39 episodes), 1,531 titles (two users: 36.5k rows / 549 titles, 19.6k / 982). Median 4 rows per title, largest 1,733. 0 tombstones. |
+| Heap | 25.7 MB, 458 B per row, of which 298 B is the row itself: ~8.5 MB was free space left by updates (97,762 updates on 56k rows; none can be HOT because `rev` is indexed). |
+| `progress_pkey` (user_id, item_key, unit_key) | 15.1 MB, 269 B per row (keys alone ~131 B: item_key avg 58 B, unit_key 56 B, user_id 16 B). |
+| `progress_rev` (user_id, rev) | 6.6 MB, 117 B per row for a 32 B entry. |
+| Row data (`data` jsonb) | avg 115 B: `name` (on every row, avg 23 B), `read`, `last_page` (0 on 33k rows), `chapter_number`, `read_at` (33k rows). |
+| Redundancy | No duplicate or unused index (both are needed: the upsert key and the pull cursor). The `ch:` unit key repeats the title's URL on 48k rows (the unit keys are 2.96 MB; 1.93 MB without the title URL prefix). Inside `data`: `season` / `episode_number` repeat the `ep:` key (39 rows), `chapter_number` float noise (1,166 rows, ~9 KB), `name` = "Chapter <number>" (10.5k rows, ~140 KB). |
+| `library_items` | 1,583 rows, 1.5 MB (heap 1.1 MB, ~700 B per row, mostly free space). Everything else in `public` < 0.5 MB. Fixed overhead (catalog, auth, …) ~12 MB. |
+
+### Server-only changes (`20261203000002_storage.sql`, no client change)
+
+| Change | Before → after (tested on a copy with the same shape) | Saving |
+| --- | --- | --- |
+| Unique key on `(user_id, md5(len ‖ item_key ‖ unit_key)::uuid)` instead of the text keys. `sync_push` also compares the real keys before overwriting. | 15.1 MB → 2.8 MB | **~12 MB**, permanent (grows to ~5.6 MB after a full re-push of every row) |
+| `CLUSTER progress` (and `library_items`): rewrites the heap and the rev index compactly | heap 25.7 → 17.7 MB, rev 6.6 → 2.3 MB | **~12 MB** now; heavy churn grows it back (a full re-push of every row doubles the heap again) |
+| Trim data that repeats other columns | | < 0.2 MB without a client change (every field is echoed back to clients): not done |
+| Tombstones (`cleanup()`, 90 days) | 0 tombstones today | none now; 90 days is right for offline devices |
+| Per-account cap in `sync_push`: 100k progress, 20k library, 1k categories rows (HTTP 413 `quota_exceeded`) | | safety net |
+
+Total: `progress` 47.4 MB → ~22.8 MB right after the migration (database ~61.5 → ~36 MB), so ~40 users this heavy (20–36k chapters each)
+fit in the free plan instead of ~20. Every row being rewritten (a device re-stamping all its rows) is what bloats the
+table, so it's worth checking that clients only push rows that really changed.
+
+### Next: pack progress per title (designed, not built)
+
+One row per (user, title, chunk) instead of one per chapter or episode:
+
+```sql
+create table public.progress_packed (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  item_key text not null,
+  chunk smallint not null default 0,   -- hash(unit_key) % chunks; titles over ~500 entries get more chunks
+  entries jsonb not null,              -- { unit_key: [updated_at_ms, rev, deleted 0/1, data] }
+  rev bigint not null,                 -- max(entry rev): the pull cursor finds changed rows by it
+  primary key (user_id, item_key, chunk)
+);
+create index on public.progress_packed (user_id, rev);
+```
+
+- **Per-chapter LWW stays:** each entry keeps its own `updated_at` (and the position tie-break) and its own `rev`.
+  `sync_push` merges entry by entry with the same rule as today and bumps only the changed entries' revs.
+- **Size:** the live data packed this way (with `data` kept verbatim, so unknown fields survive) is 13.1 MB of
+  jsonb before compression across 1,531 rows; 656 rows are over 2 kB and get compressed (pglz: 6x on test data of
+  the same shape; real data is less regular, call it 3x). Expected **~4–5 MB** total for today's two users,
+  against 47 MB before and ~23 MB after the server-only changes: **~18 MB more saved, ~90% overall**. A compact
+  array per entry instead of `data` (8.6 MB uncompressed) would be ~3 MB but needs care with unknown fields.
+- **Old clients keep working with no change:** the RPCs stay the same. `sync_push` turns rows into entry merges;
+  `sync_pull` pages by the packed rows' `rev` and expands only the entries with `rev > cursor` into today's rows, so
+  the cursor rule ("everything after `rev`") still holds. A page can run over `p_limit` by one title's entries
+  (≤ ~500 with chunks), which clients already tolerate (they loop while `more`). The migration copies `progress`
+  into `progress_packed` in one transaction, then `progress` becomes a view for the admin and the export.
+- **Optional later:** a `p_version: 2` pull that returns packed rows as they are (smaller downloads for a first
+  sync), only if bandwidth matters.
+- **Costs:** each push rewrites a whole chunk (≤ ~500 entries, ~20 kB compressed), so WAL and dead space per sync
+  grow; with chunks that's small. The pull's expand costs CPU on first syncs.
+- **Effort:** server only, ~2–3 days (migration and copy, the two RPCs, the admin/export views, tests against
+  `merge-cases.json` and a paging test with big titles). No client release.

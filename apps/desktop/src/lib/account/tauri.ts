@@ -23,6 +23,7 @@ export const tauriAccountApi: AccountApi = {
   devices: () => cast(commands.accountDevices()),
   removeDevice: (id) => cast(commands.accountDeviceRemove(id)),
   syncNow: () => cast(commands.accountSyncNow()),
+  redeemInvite: (code) => cast(commands.accountRedeemInvite(code)),
 
   friends: () => cast(commands.accountFriends()),
   requestFriend: (code) => cast(commands.accountFriendRequest(code)),

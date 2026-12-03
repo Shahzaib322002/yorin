@@ -30,6 +30,11 @@
   let syncing = $state(false);
   let removing = $state<Device | null>(null);
   let removeOpen = $state(false);
+  let invite = $state('');
+  let redeeming = $state(false);
+  let inviteError = $state('');
+  /** The closed beta: waitlisted or blocked accounts don't sync (contract § Closed beta). */
+  const held = $derived(s?.beta === 'waitlist' || s?.beta === 'blocked');
   /** Edited here, saved on blur or Enter. */
   let name = $derived(p?.displayName ?? '');
 
@@ -84,6 +89,34 @@
     const st = await account.run(() => accountApi.syncNow(), "Couldn't sync");
     if (st) account.status = st;
     syncing = false;
+  }
+
+  const redeemText: Record<string, string> = {
+    invalid: "That code doesn't exist. Check it and try again.",
+    expired: 'That code has expired.',
+    used_up: 'That code has been used up.',
+    blocked: "Sync isn't available for this account.",
+  };
+
+  async function redeem() {
+    const code = invite.trim();
+    if (!code) return;
+    redeeming = true;
+    inviteError = '';
+    try {
+      const r = await accountApi.redeemInvite(code);
+      if (r === 'approved') {
+        invite = '';
+        ui.toast({ title: "You're in", detail: 'Your library starts syncing now.', tone: 'success' });
+      } else {
+        inviteError = redeemText[r] ?? "That code didn't work.";
+      }
+      await account.refresh();
+    } catch (e) {
+      inviteError = errorText(e);
+    } finally {
+      redeeming = false;
+    }
   }
 
   async function exportData() {
@@ -142,7 +175,7 @@
 <Group
   header="Yorin account (beta)"
   footer={s && !s.available
-    ? "This build has no account server set up. Builds made from the source can point at their own (see the desktop README, \"Yorin account backend\")."
+    ? 'This build has no account server set up. Builds made from the source can point at their own (see the desktop README, "Yorin account backend").'
     : 'Optional. Sign in to keep your library, chapters read, episodes watched and categories safe in the cloud and the same on every device, and to recommend titles to friends. Tracker logins, add-on links and settings stay on this computer. Signing out keeps everything here.'}
 >
   <ListRow title="Yorin account (beta)" subtitle="Cloud sync and friends" icon="cloud" color="blue">
@@ -240,47 +273,88 @@
     </div>
   </section>
 
-  <Group
-    header="Friends"
-    footer="Friends add you with this code. Sharing activity shows them what you add and finish."
-  >
-    <ListRow
-      title="Your friend code"
-      subtitle={p.friendCode ? prettyCode(p.friendCode) : 'Loading…'}
-      icon="user"
-      color="purple"
+  {#if s.beta === 'waitlist'}
+    <Group
+      header="Closed beta"
+      footer="Yorin accounts are in a closed beta. Everything still works on this computer; your library syncs as soon as you're in. Got an invite code? Enter it here."
     >
-      {#snippet trailing()}
-        <Button size="sm" variant="ghost" icon="copy" disabled={!p.friendCode} onclick={copyCode}>
-          Copy
+      <ListRow
+        title="You're on the waitlist"
+        subtitle="Sync starts once your account is approved"
+        icon="clock"
+        color="orange"
+      >
+        {#snippet trailing()}
+          <Button size="sm" variant="ghost" loading={syncing || s.sync.running} onclick={syncNow}>
+            Check again
+          </Button>
+        {/snippet}
+      </ListRow>
+      <div class="paste">
+        <TextField
+          label="Invite code"
+          placeholder="ABCD-2345"
+          bind:value={invite}
+          autocomplete="off"
+          onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && void redeem()}
+        />
+        <Button size="sm" variant="secondary" disabled={!invite.trim()} loading={redeeming} onclick={redeem}>
+          Join
         </Button>
-      {/snippet}
-    </ListRow>
-    <ListRow
-      title="Share my activity with friends"
-      subtitle="Added and finished titles"
-      icon="sparkles"
-      color="pink"
-    >
-      {#snippet trailing()}
-        <Toggle label="Share my activity" checked={p.shareActivity} onchange={setShare} />
-      {/snippet}
-    </ListRow>
-    <ListRow title="Friends and recommendations" icon="users" color="red" href="/friends" chevron />
-  </Group>
+      </div>
+      {#if inviteError}
+        <p class="t-2 invite-error" role="alert">{inviteError}</p>
+      {/if}
+    </Group>
+  {:else if s.beta === 'blocked'}
+    <Group header="Closed beta" footer="Everything still works on this computer.">
+      <ListRow title="Sync isn't available for this account" icon="alert" color="gray" />
+    </Group>
+  {/if}
 
-  <Group header="Sync" footer={lastLine}>
-    <ListRow title="Cloud sync" subtitle={syncLine} icon="refresh" color="teal">
-      {#snippet trailing()}
-        <Button size="sm" variant="secondary" loading={syncing || s.sync.running} onclick={syncNow}>
-          Sync now
-        </Button>
-      {/snippet}
-    </ListRow>
-    {#if s.sync.lastError}
-      <ListRow title="Last problem" subtitle={s.sync.lastError} icon="alert" color="red" />
-    {/if}
-  </Group>
+  {#if !held}
+    <Group
+      header="Friends"
+      footer="Friends add you with this code. Sharing activity shows them what you add and finish."
+    >
+      <ListRow
+        title="Your friend code"
+        subtitle={p.friendCode ? prettyCode(p.friendCode) : 'Loading…'}
+        icon="user"
+        color="purple"
+      >
+        {#snippet trailing()}
+          <Button size="sm" variant="ghost" icon="copy" disabled={!p.friendCode} onclick={copyCode}>
+            Copy
+          </Button>
+        {/snippet}
+      </ListRow>
+      <ListRow
+        title="Share my activity with friends"
+        subtitle="Added and finished titles"
+        icon="sparkles"
+        color="pink"
+      >
+        {#snippet trailing()}
+          <Toggle label="Share my activity" checked={p.shareActivity} onchange={setShare} />
+        {/snippet}
+      </ListRow>
+      <ListRow title="Friends and recommendations" icon="users" color="red" href="/friends" chevron />
+    </Group>
+
+    <Group header="Sync" footer={lastLine}>
+      <ListRow title="Cloud sync" subtitle={syncLine} icon="refresh" color="teal">
+        {#snippet trailing()}
+          <Button size="sm" variant="secondary" loading={syncing || s.sync.running} onclick={syncNow}>
+            Sync now
+          </Button>
+        {/snippet}
+      </ListRow>
+      {#if s.sync.lastError}
+        <ListRow title="Last problem" subtitle={s.sync.lastError} icon="alert" color="red" />
+      {/if}
+    </Group>
+  {/if}
 
   {#if devices.length}
     <Group
@@ -400,6 +474,12 @@
   }
   .paste :global(.field) {
     flex: 1;
+  }
+  .invite-error {
+    margin: 0;
+    padding: 0 16px 14px;
+    color: var(--color-danger);
+    font-size: 13px;
   }
   .profile {
     display: flex;

@@ -1,6 +1,10 @@
 /** Yorin account (beta): the shapes `src-tauri/src/account.rs` returns (contracts/fixtures/sync/README.md). */
 
 export type Provider = 'google' | 'discord';
+/** The closed beta: only approved accounts sync (contract § Closed beta). */
+export type BetaStatus = 'approved' | 'waitlist' | 'blocked';
+/** What redeeming an invite code answered. */
+export type Redeem = 'approved' | 'invalid' | 'expired' | 'used_up' | 'blocked';
 export type SharedKind = 'manga' | 'anime' | 'movie' | 'tv';
 
 export interface Profile {
@@ -35,6 +39,8 @@ export interface AccountStatus {
   profile: Profile | null;
   sync: CloudSync;
   deviceId: string;
+  /** `waitlist` / `blocked` once a sync was refused, `approved` after one went through, null before. */
+  beta: BetaStatus | null;
 }
 
 export interface Device {

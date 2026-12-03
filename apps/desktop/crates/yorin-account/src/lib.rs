@@ -11,6 +11,7 @@
 //! Tokens are the caller's to keep (the OS keyring); nothing here writes them anywhere.
 
 pub mod auth;
+pub mod beta;
 pub mod client;
 pub mod config;
 pub mod engine;

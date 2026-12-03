@@ -7,6 +7,8 @@
   const links = [
     { href: '/', label: 'Overview' },
     { href: '/users', label: 'Users' },
+    { href: '/beta', label: 'Waitlist' },
+    { href: '/invites', label: 'Invites' },
     { href: '/audit', label: 'Audit log' },
   ];
 </script>

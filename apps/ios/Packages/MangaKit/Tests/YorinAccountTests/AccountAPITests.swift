@@ -355,6 +355,45 @@ struct AccountRestTests {
         #expect(body(request)?["p_limit"] == .number(1000))
     }
 
+    @Test func betaRefusalsStatusAndInvites() async throws {
+        let server = StubServer()
+        server.handle { request in
+            switch request.url?.path {
+            case "/rest/v1/rpc/sync_pull": StubServer.json("""
+                {"code":"PT403","message":"beta_waitlist: this account is on the Yorin beta waitlist",
+                 "details":"beta_waitlist","hint":"redeem_invite"}
+                """, status: 403)
+            case "/rest/v1/rpc/friend_list": StubServer.json("""
+                {"code":"PT403","message":"beta_blocked: this account can't use Yorin sync","details":"beta_blocked"}
+                """, status: 403)
+            case "/rest/v1/rpc/sync_push": StubServer.json("""
+                {"code":"PT413","message":"quota_exceeded: this account has reached the sync limit of 100000 chapters \
+                and episodes","details":"quota_exceeded"}
+                """, status: 413)
+            case "/rest/v1/rpc/beta_status": StubServer.json("\"waitlist\"")
+            case "/rest/v1/rpc/redeem_invite":
+                body(request)?["p_code"] == .string("ABCD2345")
+                    ? StubServer.json("\"approved\"") : StubServer.json("\"used_up\"")
+            default: StubServer.json("{\"message\":\"permission denied\"}", status: 403)
+            }
+        }
+        let api = signedIn(server)
+        await #expect(throws: AccountError.waitlist) { _ = try await api.pull(cursor: 0, limit: 1000) }
+        await #expect(throws: AccountError.betaBlocked) { _ = try await api.friendList() }
+        await #expect(throws: AccountError.http(status: 403, message: "permission denied")) {
+            try await api.acceptFriend("u2")
+        }
+        await #expect(throws: AccountError.http(
+            status: 413,
+            message: "This account has reached the sync limit of 100000 chapters and episodes"
+        )) { _ = try await api.push([]) }
+        #expect(try await api.betaStatus() == .waitlist)
+        #expect(try await api.redeemInvite(code: " abcd-2345 ") == .approved)
+        #expect(try await api.redeemInvite(code: "ZZZZ2222") == .usedUp)
+        #expect(try await api.redeemInvite(code: "ab") == .invalid)
+        #expect(AccountError.waitlist.betaStatus == .waitlist)
+    }
+
     @Test func friendsAndRecommendations() async throws {
         let server = StubServer()
         server.handle { request in

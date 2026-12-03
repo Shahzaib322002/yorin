@@ -10,6 +10,8 @@ const min = 60_000;
 let enabled = false;
 let profile: Profile | null = null;
 let lastSync: number | null = null;
+/** The browser mock starts on the waitlist; the invite code YORIN2026 lets it in. */
+let beta: 'approved' | 'waitlist' = 'waitlist';
 let devices: Device[] = [];
 let friends: Friend[] = [
   {
@@ -98,6 +100,7 @@ function status(): AccountStatus {
       lastApplied: profile ? 2 : 0,
     },
     deviceId: 'MOCK-DEVICE',
+    beta: profile ? beta : null,
   };
 }
 
@@ -109,7 +112,7 @@ function signInNow() {
     friendCode: 'K7MQ2XRA',
     shareActivity: false,
   };
-  lastSync = now();
+  if (beta === 'approved') lastSync = now();
   devices = [
     { id: 'mock-device', name: 'This computer', platform: 'desktop', appVersion: '0.1.5', lastSeen: now() },
     { id: 'phone', name: 'iPhone', platform: 'ios', appVersion: '1.60', lastSeen: now() - 50 * min },
@@ -168,8 +171,15 @@ export const mockAccountApi: AccountApi = {
   devices: async () => devices,
   removeDevice: async (id) => (devices = devices.filter((d) => d.id !== id)),
   syncNow: async () => {
-    lastSync = now();
+    if (beta === 'approved') lastSync = now();
     return delay(status(), 700);
+  },
+  redeemInvite: async (code) => {
+    if (code.replace(/\W/g, '').toUpperCase() !== 'YORIN2026') return delay('invalid' as const);
+    beta = 'approved';
+    lastSync = now();
+    emit();
+    return delay('approved' as const);
   },
 
   friends: async () => friends,

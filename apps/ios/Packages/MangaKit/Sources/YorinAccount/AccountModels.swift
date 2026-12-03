@@ -8,6 +8,20 @@ public enum AccountError: LocalizedError, Equatable, Sendable {
     /// A QR sign-in code that ran out or was already used.
     case expired
     case used
+    /// The closed beta: this account waits for approval (HTTP 403 `beta_waitlist`). Not a failure to show: the app
+    /// shows the waitlist with an invite-code field and stops syncing until it's approved.
+    case waitlist
+    /// The account was refused for the beta (HTTP 403 `beta_blocked`).
+    case betaBlocked
+
+    /// The beta status a refusal stands for.
+    public var betaStatus: BetaStatus? {
+        switch self {
+        case .waitlist: .waitlist
+        case .betaBlocked: .blocked
+        default: nil
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +30,8 @@ public enum AccountError: LocalizedError, Equatable, Sendable {
         case let .http(status, message): message.isEmpty ? "Yorin's server said \(status)." : message
         case .expired: "That code has expired. Show a new one on the other device."
         case .used: "That code was already used."
+        case .waitlist: "This account is on the Yorin beta waitlist."
+        case .betaBlocked: "Sync isn't available for this account."
         }
     }
 }
@@ -137,6 +153,28 @@ public struct AccountFriend: Sendable, Identifiable, Equatable {
 }
 
 /// What `request_friend` answered.
+/// The closed beta (`contracts/fixtures/sync/README.md`, "Closed beta"): only approved accounts sync or use friends.
+public enum BetaStatus: String, Sendable {
+    case approved, waitlist, blocked
+}
+
+/// What `redeem_invite` answered.
+public enum InviteResult: String, Sendable {
+    case approved, invalid, expired, blocked
+    case usedUp = "used_up"
+
+    /// What to tell the user.
+    public var message: String {
+        switch self {
+        case .approved: "You're in. Your library starts syncing now."
+        case .invalid: "That code doesn't exist. Check it and try again."
+        case .expired: "That code has expired."
+        case .usedUp: "That code has been used up."
+        case .blocked: "Sync isn't available for this account."
+        }
+    }
+}
+
 public enum FriendRequestResult: String, Sendable {
     case requested, accepted
     case notFound = "not_found"

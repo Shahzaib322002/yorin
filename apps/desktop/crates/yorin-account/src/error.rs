@@ -11,6 +11,13 @@ pub enum AccountError {
     /// The server refused the request.
     #[error("{message}")]
     Api { status: u16, message: String },
+    /// The closed beta: the account is waiting for approval (HTTP 403 `beta_waitlist`). Not an error to show:
+    /// the app shows the waitlist and an invite-code field, and stops syncing until it's approved.
+    #[error("This account is on the Yorin beta waitlist")]
+    Waitlist,
+    /// The account was refused for the beta (HTTP 403 `beta_blocked`).
+    #[error("Sync isn't available for this account")]
+    Blocked,
     /// A QR login or sign-in that took too long.
     #[error("{0}")]
     Expired(String),
