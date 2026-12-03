@@ -1,0 +1,65 @@
+# Yorin accounts backend
+
+Supabase project `yorin` (`slbxukvxtlcyyhywrtjn`, Frankfurt). Plan: `docs/ACCOUNTS_PLAN.md`; client contract:
+`contracts/fixtures/sync/README.md`. Separate from `backend/supabase` (reader-league, the private Friends League).
+
+Deploy (user-run):
+
+```
+cd backend/yorin
+supabase link --project-ref slbxukvxtlcyyhywrtjn
+supabase db push
+supabase functions deploy device-login --no-verify-jwt
+supabase functions deploy delete-account
+supabase functions deploy export-account
+```
+
+Never run `supabase config push` here: the Google and Discord providers are set in the dashboard and the local
+`config.toml` would switch them off.
+
+## Rate limits
+
+`20261202000004_rate_limits.sql` adds `public.rate_limits` (fixed windows, cleaned daily) and
+`rate_limit_hit(subject, bucket, window, max, cost, what)`, callable only from other functions and the service role.
+Over a limit the call fails with SQLSTATE `PT429`: PostgREST answers HTTP 429 with
+`{"code": "PT429", "message": "rate_limited: too many syncs, try again in a minute", "hint": "retry_after=42"}`.
+
+| What | Per | Limit |
+| --- | --- | --- |
+| `sync_push` calls | user | 60 a minute, 1200 an hour (still at most 2000 rows a call) |
+| `sync_push` rows | user | 300,000 an hour, 1,000,000 a day (a first sync of ~36k rows is 18 calls) |
+| `request_friend` | user | 30 an hour, 100 a day |
+| `recommendations` inserts (trigger) | sender | 60 an hour, 300 a day |
+| `device-login` `start` | IP | 20 per 10 minutes, 200 a day |
+| `device-login` `approve` | user | 30 an hour |
+
+Change a limit with a new migration that replaces the function. To clear a user's counters:
+`delete from rate_limits where subject = '<user id>';` (SQL editor).
+
+## Run your own backend
+
+The apps have no backend built in: each build reads the project URL and publishable key from untracked config, and
+without it the account feature is hidden. Forks and self-builds must use their own Supabase project, not the
+official one.
+
+1. Create a Supabase project, then from `backend/yorin`:
+   ```
+   supabase link --project-ref <your-ref>
+   supabase db push
+   supabase functions deploy device-login --no-verify-jwt
+   supabase functions deploy delete-account
+   supabase functions deploy export-account
+   ```
+2. Dashboard › Authentication › Providers: turn on Google and/or Discord with your own OAuth clients.
+3. Authentication › URL Configuration › Redirect URLs: add `yorin://auth-callback` and
+   `http://127.0.0.1:47811/callback/yorin` (the desktop app's loopback sign-in).
+4. Project Settings › API keys: copy the project URL and the **publishable** key (never the service-role key) into
+   each app's config:
+
+| App | Config (untracked) | Example (tracked) |
+| --- | --- | --- |
+| iOS | `apps/ios/Config/Account.local.xcconfig` (`YORIN_ACCOUNT_URL`, `YORIN_ACCOUNT_KEY`) | `Account.local.example.xcconfig` |
+| Android | `account.local.properties` at the Android repo root (`yorin.account.url`, `yorin.account.key`), or `-P…` / env `YORIN_ACCOUNT_URL`, `YORIN_ACCOUNT_KEY` | `account.local.properties.example` |
+| Desktop | env `YORIN_ACCOUNT_URL`, `YORIN_ACCOUNT_KEY` at build time, or `apps/desktop/account.local.json` | `account.local.example.json` |
+
+Desktop releases on GitHub Actions read repository variables `vars.YORIN_ACCOUNT_URL` and `vars.YORIN_ACCOUNT_KEY`.

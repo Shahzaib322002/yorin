@@ -1,0 +1,20 @@
+// Friends League backend (backend/README.md). Both app targets use this file as their base
+// configuration; the values reach Info.plist as FriendsSupabaseURL and FriendsSupabaseKey.
+//
+// While these are empty the League shows "League not configured" and nothing is uploaded.
+// Set them in the git-ignored Config/Friends.local.xcconfig (copy Friends.local.xcconfig.example).
+//
+// `//` starts a comment in xcconfig files, so write the URL without the scheme
+// (abcdefgh.supabase.co; the app adds https://) or as https:/$()/abcdefgh.supabase.co.
+// The key is the project's publishable (anon) key, never the service_role key.
+
+FRIENDS_SUPABASE_URL =
+FRIENDS_SUPABASE_KEY =
+
+#include? "Friends.local.xcconfig"
+
+// Optional build secrets (TMDB_READ_TOKEN), git-ignored; see Config/Plain.xcconfig.
+#include? "../Secrets.xcconfig"
+
+// The Yorin account backend (both targets; not the League).
+#include "Account.xcconfig"

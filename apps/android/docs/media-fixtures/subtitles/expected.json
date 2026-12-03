@@ -1,0 +1,89 @@
+{
+  "files": {
+    "basic.srt": {
+      "format": "srt",
+      "cues": [
+        { "startMs": 1000, "endMs": 3500, "text": "Hello <i>world</i>!", "top": false },
+        { "startMs": 4000, "endMs": 6000, "text": "Yellow line\nsecond & line", "top": false },
+        { "startMs": 7250, "endMs": 9000, "text": "Top sign", "top": true },
+        { "startMs": 60000, "endMs": 62000, "text": "<b>Bold</b> under", "top": false }
+      ]
+    },
+    "cp1252.srt": {
+      "format": "srt",
+      "cues": [
+        { "startMs": 1000, "endMs": 2000, "text": "Café – it’s €5 — “ok”", "top": false }
+      ]
+    },
+    "utf16le-bom.srt": {
+      "format": "srt",
+      "cues": [
+        { "startMs": 0, "endMs": 1000, "text": "Ünïcode ✓", "top": false }
+      ]
+    },
+    "overlap-crlf.srt": {
+      "format": "srt",
+      "cues": [
+        { "startMs": 1000, "endMs": 10000, "text": "Long sign", "top": false },
+        { "startMs": 2000, "endMs": 4000, "text": "Line one", "top": false },
+        { "startMs": 5000, "endMs": 6000, "text": "Line two", "top": false },
+        { "startMs": 12000, "endMs": 13000, "text": "Late", "top": false }
+      ]
+    },
+    "bom.vtt": {
+      "format": "vtt",
+      "cues": [
+        { "startMs": 1000, "endMs": 2500, "text": "Previously on <b>Show</b>", "top": true },
+        { "startMs": 3000, "endMs": 5000, "text": "Coloured karaoke <3", "top": false },
+        { "startMs": 5500, "endMs": 7000, "text": "Upper\ntwo lines", "top": true },
+        { "startMs": 8000, "endMs": 9000, "text": "<i>Bottom</i> &nbsp;", "top": false }
+      ]
+    },
+    "hls-segment.vtt": {
+      "format": "vtt",
+      "cues": [
+        { "startMs": 10500, "endMs": 12000, "text": "Segment cue", "top": false }
+      ]
+    },
+    "sample.ass": {
+      "format": "ass",
+      "cues": [
+        { "startMs": 500, "endMs": 1200, "text": "Early cue", "top": false },
+        { "startMs": 1000, "endMs": 3500, "text": "Hello, world!\nSecond line", "top": false },
+        { "startMs": 4000, "endMs": 5000, "text": "Top sign", "top": true },
+        { "startMs": 6000, "endMs": 7000, "text": "Soft break", "top": false },
+        { "startMs": 70050, "endMs": 71500, "text": "Spaces", "top": false }
+      ]
+    },
+    "sample.ssa": {
+      "format": "ass",
+      "cues": [
+        { "startMs": 1000, "endMs": 2000, "text": "SSA top, with comma", "top": true },
+        { "startMs": 3000, "endMs": 4000, "text": "SSA bottom", "top": false }
+      ]
+    }
+  },
+  "cueIndex": {
+    "file": "overlap-crlf.srt",
+    "queries": [
+      { "atMs": 500, "delayMs": 0, "skew": 1.0, "texts": [] },
+      { "atMs": 1000, "delayMs": 0, "skew": 1.0, "texts": ["Long sign"] },
+      { "atMs": 3000, "delayMs": 0, "skew": 1.0, "texts": ["Long sign", "Line one"] },
+      { "atMs": 4000, "delayMs": 0, "skew": 1.0, "texts": ["Long sign"] },
+      { "atMs": 5500, "delayMs": 0, "skew": 1.0, "texts": ["Long sign", "Line two"] },
+      { "atMs": 11000, "delayMs": 0, "skew": 1.0, "texts": [] },
+      { "atMs": 12500, "delayMs": 0, "skew": 1.0, "texts": ["Late"] },
+      { "atMs": 13000, "delayMs": 0, "skew": 1.0, "texts": [] },
+      { "atMs": 3000, "delayMs": 1000, "skew": 1.0, "texts": ["Long sign", "Line one"] },
+      { "atMs": 2500, "delayMs": 1000, "skew": 1.0, "texts": ["Long sign"] },
+      { "atMs": 10500, "delayMs": -2000, "skew": 1.0, "texts": ["Late"] },
+      { "atMs": 6500, "delayMs": 0, "skew": 1.25, "texts": ["Long sign", "Line two"] },
+      { "atMs": 12600, "delayMs": 0, "skew": 1.25, "texts": [] },
+      { "atMs": 15500, "delayMs": 0, "skew": 1.25, "texts": ["Late"] }
+    ],
+    "sync": [
+      { "cueAMs": 2000, "tapAMs": 3000, "cueBMs": 12000, "tapBMs": 15500, "delayMs": 500, "skew": 1.25 },
+      { "cueAMs": 1000, "tapAMs": 2500, "cueBMs": 1000, "tapBMs": 2500, "delayMs": 1500, "skew": 1.0 }
+    ]
+  }
+}

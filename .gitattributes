@@ -1,0 +1,3 @@
+# Shared player fixtures (also in the Android repo): byte for byte, so CRLF, BOM, Windows-1252 and UTF-16
+# samples survive checkout.
+contracts/fixtures/** -text

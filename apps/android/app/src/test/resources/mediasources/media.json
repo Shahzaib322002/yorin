@@ -1,0 +1,40 @@
+[
+  {
+    "name": "Other Media",
+    "pkg": "en.othermedia",
+    "kind": "media",
+    "mediaApi": 1,
+    "type": [
+      "anime"
+    ],
+    "versionCode": 1,
+    "versionName": "1.0",
+    "lang": "en",
+    "nsfw": false,
+    "file": "en.othermedia.js",
+    "sha256": "67713567b9d9de28f612d3dec704fbb1304d194b39b3e05a85bd11a56c290b67",
+    "icon": "icon/en.othermedia.png",
+    "id": "othermedia",
+    "baseUrl": "https://media.example.test",
+    "hasSettings": true
+  },
+  {
+    "name": "Test Media",
+    "pkg": "en.testmedia",
+    "kind": "media",
+    "mediaApi": 1,
+    "type": [
+      "anime"
+    ],
+    "versionCode": 1,
+    "versionName": "1.0",
+    "lang": "en",
+    "nsfw": false,
+    "file": "en.testmedia.js",
+    "sha256": "67713567b9d9de28f612d3dec704fbb1304d194b39b3e05a85bd11a56c290b67",
+    "icon": "icon/en.testmedia.png",
+    "id": "testmedia",
+    "baseUrl": "https://media.example.test",
+    "hasSettings": true
+  }
+]

@@ -1,0 +1,12 @@
+// The Yorin account backend (a Supabase project, backend/yorin, contracts/fixtures/sync/README.md), shared by both
+// app targets through Plain.xcconfig and Friends.xcconfig. The values reach Info.plist as YorinAccountURL and
+// YorinAccountKey.
+//
+// Nothing is set here: put your project's values in the git-ignored Config/Account.local.xcconfig (copy
+// Account.local.example.xcconfig). While they are empty the app hides Yorin account and cloud sync. The key is the
+// project's publishable key, public by design (row-level security protects the data); never a service-role key.
+
+YORIN_ACCOUNT_URL =
+YORIN_ACCOUNT_KEY =
+
+#include? "Account.local.xcconfig"

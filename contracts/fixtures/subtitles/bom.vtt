@@ -1,0 +1,22 @@
+﻿WEBVTT - Title
+Kind: captions
+
+NOTE this is a comment
+spanning lines
+
+STYLE
+::cue { color: yellow }
+
+intro
+00:01.000 --> 00:02.500 line:0 align:center
+<v Narrator>Previously</v> on <b>Show</b>
+
+00:00:03.000 --> 00:00:05.000 position:50% line:85%
+<c.yellow>Coloured</c> <00:00:04.000>karaoke &lt;3
+
+00:05.500 --> 00:07.000 line:10%,start
+Upper
+  two lines
+
+00:08.000 --> 00:09.000 line:-1
+<i.loud>Bottom</i> &amp;nbsp;

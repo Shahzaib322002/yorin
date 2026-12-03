@@ -1,0 +1,6 @@
+// Copy to Account.local.xcconfig (git-ignored) and fill in your own Supabase project (backend/README.md,
+// "Run your own backend"). `//` starts a comment in an xcconfig, hence https:/$()/.
+// The key is the project's publishable (anon) key, never the service-role key.
+
+YORIN_ACCOUNT_URL = https:/$()/YOUR-PROJECT-REF.supabase.co
+YORIN_ACCOUNT_KEY = sb_publishable_YOUR_KEY

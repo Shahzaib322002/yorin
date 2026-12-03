@@ -1,0 +1,27 @@
+CREATE TABLE media_source_repo(
+    url TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    signing_key TEXT
+);
+
+getAll:
+SELECT *
+FROM media_source_repo
+ORDER BY name;
+
+upsert:
+INSERT INTO media_source_repo(url, name, kind, signing_key)
+VALUES (:url, :name, :kind, :signingKey)
+ON CONFLICT(url) DO UPDATE SET
+    name = excluded.name,
+    kind = excluded.kind,
+    signing_key = excluded.signing_key;
+
+insertIfAbsent:
+INSERT OR IGNORE INTO media_source_repo(url, name, kind, signing_key)
+VALUES (:url, :name, :kind, :signingKey);
+
+delete:
+DELETE FROM media_source_repo
+WHERE url = :url;

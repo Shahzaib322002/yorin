@@ -1,0 +1,22 @@
+[package]
+name = "yorin-account"
+description = "Optional Yorin accounts: sign-in (PKCE, QR), profile and devices, cloud sync of the library and progress, friends, recommendations and the feed, over an HTTP trait so every call is testable offline."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64 = "0.22"
+sha2 = "0.10"
+getrandom = "0.3"
+url = "2"
+qrcode = { version = "0.14", default-features = false }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+yorin-db = { path = "../yorin-db" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

@@ -1,0 +1,43 @@
+included:
+  - Packages
+  - App
+
+excluded:
+  - Packages/MangaKit/.build
+  - DerivedData
+
+# Ported sources deliberately keep their upstream Kotlin shape so that later
+# diffs against keiyoushi/extensions-source stay readable.
+disabled_rules:
+  - todo
+
+# SwiftFormat owns import order (`--importgrouping testable-bottom`), so
+# SwiftLint's sorted_imports is left off to stop the two tools fighting.
+trailing_comma:
+  mandatory_comma: true
+
+opt_in_rules:
+  - empty_count
+  - first_where
+  - last_where
+  - contains_over_filter_count
+  - redundant_nil_coalescing
+  - unneeded_parentheses_in_closure_argument
+
+line_length:
+  warning: 120
+  error: 200
+  ignores_comments: true
+  ignores_urls: true
+
+identifier_name:
+  min_length: 2
+  excluded: [id, db, js, ua, to, at, x, y]
+
+type_body_length:
+  warning: 400
+  error: 600
+
+file_length:
+  warning: 600
+  error: 1200

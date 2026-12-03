@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: ❌ Help with Extensions
+    url: https://yorin.app/#faq
+    about: For extension-related questions/issues
+  - name: 🖥️ Yorin website
+    url: https://yorin.app/
+    about: Guides, troubleshooting, and answers to common questions

@@ -1,0 +1,24 @@
+-- English titles of library series (docs/english-titles.md in the monorepo): a cache rebuilt from AniList and
+-- MyAnimeList, keyed by the normalised library title and kind ('manga' or 'anime'). Never backed up.
+CREATE TABLE title_alias(
+    title_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    english TEXT,
+    source TEXT NOT NULL,
+    remote_id INTEGER,
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY(title_key, kind)
+);
+
+getAll:
+SELECT *
+FROM title_alias;
+
+upsert:
+INSERT INTO title_alias(title_key, kind, english, source, remote_id, fetched_at)
+VALUES (:titleKey, :kind, :english, :source, :remoteId, :fetchedAt)
+ON CONFLICT(title_key, kind) DO UPDATE SET
+    english = excluded.english,
+    source = excluded.source,
+    remote_id = excluded.remote_id,
+    fetched_at = excluded.fetched_at;

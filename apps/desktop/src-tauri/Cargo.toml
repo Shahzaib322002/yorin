@@ -1,0 +1,67 @@
+[package]
+name = "yorin-desktop"
+description = "Yorin for Windows, macOS and Linux: the Tauri app crate (windows, commands, updater)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "yorin-desktop"
+
+[lib]
+name = "yorin_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+yorin-player = { path = "../crates/yorin-player" }
+yorin-account = { path = "../crates/yorin-account" }
+yorin-backup = { path = "../crates/yorin-backup" }
+yorin-downloads = { path = "../crates/yorin-downloads" }
+yorin-core = { path = "../crates/yorin-core" }
+yorin-db = { path = "../crates/yorin-db" }
+yorin-js = { path = "../crates/yorin-js" }
+yorin-net = { path = "../crates/yorin-net" }
+yorin-media-core = { path = "../crates/yorin-media-core" }
+yorin-media-src = { path = "../crates/yorin-media-src" }
+yorin-stremio = { path = "../crates/yorin-stremio" }
+yorin-torrent = { path = "../crates/yorin-torrent" }
+yorin-track = { path = "../crates/yorin-track" }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "rt", "fs", "macros"] }
+url = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-portal"] }
+tauri-plugin-opener = "2"
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-notification = "2"
+souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+yorin-sync = { path = "../crates/yorin-sync" }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+tauri-plugin-os = "2"
+tauri-plugin-window-state = "2"
+# "deep-link": a second launch with a tachiyomi:// URL (Windows, Linux) hands it to the running app.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-deep-link = "2"
+# Typed IPC (plan §2.12). Specta is pre-1.0: pinned exactly, as tauri-specta asks.
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[features]
+# Private Friends League parity (plan M6a). Off in every public build.
+social = []

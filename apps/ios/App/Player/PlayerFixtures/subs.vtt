@@ -1,0 +1,15 @@
+WEBVTT
+X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+00:00:00.500 --> 00:00:02.500
+In-stream line at 0 s
+
+00:00:03.500 --> 00:00:05.500
+In-stream line at 3 s
+
+00:00:06.500 --> 00:00:08.500
+In-stream line at 6 s
+
+00:00:09.500 --> 00:00:11.500
+In-stream line at 9 s
+

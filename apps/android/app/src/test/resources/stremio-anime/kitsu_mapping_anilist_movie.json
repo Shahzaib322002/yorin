@@ -1,0 +1,47 @@
+{
+  "data": [
+    {
+      "id": "254551",
+      "type": "mappings",
+      "links": {
+        "self": "https://kitsu.io/api/edge/mappings/254551"
+      },
+      "attributes": {
+        "externalSite": "anilist/anime",
+        "externalId": "21519"
+      },
+      "relationships": {
+        "item": {
+          "links": {
+            "self": "https://kitsu.io/api/edge/mappings/254551/relationships/item",
+            "related": "https://kitsu.io/api/edge/mappings/254551/item"
+          },
+          "data": {
+            "type": "anime",
+            "id": "11614"
+          }
+        }
+      }
+    }
+  ],
+  "included": [
+    {
+      "id": "11614",
+      "type": "anime",
+      "links": {
+        "self": "https://kitsu.io/api/edge/anime/11614"
+      },
+      "attributes": {
+        "subtype": "movie",
+        "episodeCount": 1
+      }
+    }
+  ],
+  "meta": {
+    "count": 1
+  },
+  "links": {
+    "first": "https://kitsu.io/api/edge/mappings?fields%5Banime%5D=subtype%2CepisodeCount&fields%5Bmappings%5D=externalSite%2CexternalId%2Citem&filter%5BexternalId%5D=21519&filter%5BexternalSite%5D=anilist%2Fanime&include=item&page%5Blimit%5D=10&page%5Boffset%5D=0",
+    "last": "https://kitsu.io/api/edge/mappings?fields%5Banime%5D=subtype%2CepisodeCount&fields%5Bmappings%5D=externalSite%2CexternalId%2Citem&filter%5BexternalId%5D=21519&filter%5BexternalSite%5D=anilist%2Fanime&include=item&page%5Blimit%5D=10&page%5Boffset%5D=0"
+  }
+}

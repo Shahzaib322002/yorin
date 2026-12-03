@@ -1,0 +1,305 @@
+import MediaCore
+import SwiftUI
+
+/// A panel's content, the same in the landscape side panel and the portrait sheet.
+struct PlayerSheetContent: View {
+    let sheet: PlayerSheet
+    let model: PlayerModel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                content
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+            }
+            .navigationTitle(sheet.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { model.closeSheet() }
+                        .fontWeight(.semibold)
+                }
+            }
+            .scrollContentBackground(.hidden)
+        }
+        .tint(.white)
+        .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch sheet {
+        case .speed: PlayerSpeedPanel(model: model)
+        case .quality: PlayerQualityPanel(model: model)
+        case .sources: PlayerSourcesPanel(model: model)
+        case .audioSubtitles: PlayerTracksPanel(model: model)
+        case .episodes: PlayerEpisodesPanel(model: model)
+        case .settings: PlayerSettingsPanel(model: model, settings: model.settings)
+        case .subtitleStyle: PlayerSubtitleStylePanel(model: model)
+        case .onlineSubtitles: PlayerOnlineSubtitlesPanel(model: model)
+        case .sleepTimer: PlayerSleepTimerPanel(model: model)
+        }
+    }
+}
+
+/// The landscape panel: dark glass on the right, over the video.
+struct PlayerSidePanel: View {
+    let sheet: PlayerSheet
+    let model: PlayerModel
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.25)
+                .contentShape(Rectangle())
+                .onTapGesture { model.closeSheet() }
+            PlayerSheetContent(sheet: sheet, model: model)
+                .frame(width: 360)
+                .background { ReaderGlass(shape: Rectangle(), tint: 0.55) }
+                .transition(.move(edge: .trailing))
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// A row with a check mark for the current choice.
+struct PlayerChoiceRow: View {
+    let title: String
+    var detail: String?
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.play(.selection)
+            action()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(selected ? .semibold : .regular))
+                    if let detail {
+                        Text(detail).font(.caption).foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").fontWeight(.semibold)
+                }
+            }
+            .padding(.vertical, 11)
+            .padding(.horizontal, 14)
+            .background(.white.opacity(selected ? 0.14 : 0.06), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct PlayerSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14)
+    }
+}
+
+// MARK: - Speed
+
+struct PlayerSpeedPanel: View {
+    let model: PlayerModel
+
+    static let presets: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(PlayerFormat.rate(model.rate))
+                .font(.largeTitle.monospacedDigit().weight(.bold))
+                .contentTransition(.numericText())
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
+                ForEach(Self.presets, id: \.self) { rate in
+                    Button {
+                        Haptics.play(.selection)
+                        model.setRate(rate)
+                    } label: {
+                        Text(PlayerFormat.rate(rate))
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(.white.opacity(model.rate == rate ? 0.3 : 0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Slider(
+                value: Binding(get: { Double(model.rate) }, set: { model.setRate(Float(($0 * 20).rounded() / 20)) }),
+                in: 0.25 ... 3
+            ) {
+                Text("Speed")
+            } minimumValueLabel: {
+                Image(systemName: "tortoise.fill")
+            } maximumValueLabel: {
+                Image(systemName: "hare.fill")
+            }
+            Text("Long-press the video to play at 2× while held.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .padding(.top, 8)
+        .animation(.default, value: model.rate)
+    }
+}
+
+// MARK: - Quality
+
+struct PlayerQualityPanel: View {
+    let model: PlayerModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if !model.qualities.isEmpty {
+                ForEach(model.qualities) { quality in
+                    PlayerChoiceRow(
+                        title: quality.label,
+                        detail: quality.isAuto ? "Adapts to your connection" : bitrate(quality.bandwidth),
+                        selected: model.quality == quality
+                    ) { model.selectQuality(quality) }
+                }
+            } else if model.qualityStreams.count > 1 {
+                ForEach(model.qualityStreams, id: \.url) { stream in
+                    PlayerChoiceRow(
+                        title: stream.quality ?? "Default",
+                        detail: stream.label,
+                        selected: stream == model.activeStream
+                    ) { model.select(stream) }
+                }
+            } else {
+                Text("This stream has a single quality.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.top, 20)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func bitrate(_ bandwidth: Int) -> String {
+        bandwidth >= 1_000_000
+            ? String(format: "%.1f Mbps", Double(bandwidth) / 1_000_000)
+            : "\(bandwidth / 1000) kbps"
+    }
+}
+
+// MARK: - Sources
+
+struct PlayerSourcesPanel: View {
+    let model: PlayerModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if model.availableKinds.count > 1 {
+                PlayerKindPicker(model: model)
+            }
+            PlayerSectionHeader(title: "Streams")
+            ForEach(Array(model.streams.enumerated()), id: \.offset) { _, ranked in
+                let stream = ranked.stream
+                if ranked.supported {
+                    PlayerChoiceRow(
+                        title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
+                        detail: detail(ranked),
+                        selected: stream == model.activeStream
+                    ) { model.select(stream) }
+                } else {
+                    PlayerExternalMenu(model: model, stream: stream) {
+                        PlayerChoiceRow(
+                            title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
+                            detail: detail(ranked) + (ExternalPlayer.canHandOver(stream)
+                                ? " · open in another app" : " · needs headers"),
+                            selected: false
+                        ) {}
+                            .allowsHitTesting(false)
+                    }
+                    .opacity(ExternalPlayer.canHandOver(stream) ? 0.8 : 0.45)
+                }
+            }
+            if model.streams.isEmpty {
+                Text("No streams yet.").foregroundStyle(.white.opacity(0.7)).padding(.top, 20)
+            }
+            if let sourceSwitch = model.session.sourceSwitch {
+                PlayerSectionHeader(title: "Switch source for this show")
+                ForEach(sourceSwitch.choices, id: \.key) { choice in
+                    PlayerChoiceRow(
+                        title: choice.name,
+                        detail: model.switchingSource == choice.key ? "Switching…" : nil,
+                        selected: choice.key == sourceSwitch.current
+                    ) { model.switchSource(choice.key) }
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func detail(_ ranked: RankedStream) -> String {
+        let stream = ranked.stream
+        var parts = [
+            stream.kind == .unknown ? nil : stream.kind.title,
+            stream.quality,
+            stream.container.rawValue.uppercased(),
+        ]
+        if model.triedStreams.contains(stream.url), stream != model.activeStream {
+            parts.append("failed")
+        }
+        if stream == model.activeStream, model.engineKind == .mpv {
+            parts.append("mpv")
+        }
+        if let lang = stream.audioLang {
+            parts.insert(MediaLanguage.displayName(lang), at: 1)
+        }
+        return parts.compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+/// Sub / Dub / Raw, switching at the current position.
+struct PlayerKindPicker: View {
+    let model: PlayerModel
+
+    var body: some View {
+        Picker("Version", selection: Binding(
+            get: { model.currentKind },
+            set: { kind in Task { await model.switchKind(to: kind) } }
+        )) {
+            ForEach(model.availableKinds, id: \.self) { kind in
+                Text(kind.title).tag(kind)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("player.kind")
+    }
+}
+
+/// "Open in VLC / Infuse / Outplayer" for a stream AVPlayer can't play (MKV).
+struct PlayerExternalMenu<Label: View>: View {
+    let model: PlayerModel
+    let stream: MediaStream
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Menu {
+            if ExternalPlayer.canHandOver(stream) {
+                ForEach(ExternalPlayer.allCases) { player in
+                    Button("Open in \(player.title)", systemImage: "arrow.up.forward.app") {
+                        model.openExternally(stream, in: player)
+                    }
+                }
+            } else {
+                Text("This stream needs request headers, which other apps can't send.")
+            }
+        } label: {
+            label()
+        }
+        .accessibilityHint("Opens the stream in another player")
+    }
+}

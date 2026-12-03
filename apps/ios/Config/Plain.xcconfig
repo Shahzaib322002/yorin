@@ -1,0 +1,8 @@
+// The plain Yorin target's base configuration: only the optional, git-ignored build secrets.
+// TMDB_READ_TOKEN reaches Info.plist as TMDBReadToken; without the file the movie and TV pages
+// simply show less (Cinemeta and Trakt only).
+
+#include? "../Secrets.xcconfig"
+
+// The Yorin account backend (both targets).
+#include "Account.xcconfig"

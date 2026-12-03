@@ -1,0 +1,5 @@
+# Fixtures and pinned scripts are compared byte for byte (sha256 pins, golden files): never convert line endings.
+crates/*/tests/** -text
+crates/yorin-js/src/prelude.js -text
+crates/yorin-media-src/src/media-prelude.js -text
+licenses/*.txt -text

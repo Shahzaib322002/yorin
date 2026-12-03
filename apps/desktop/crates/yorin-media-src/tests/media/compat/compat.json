@@ -1,0 +1,8 @@
+{
+  "testmedia.js": {
+    "pkg": "en.testmedia",
+    "version": "1.0.0",
+    "rewrite": { "https://old.media.example.test": "https://media.example.test" },
+    "skip": {}
+  }
+}

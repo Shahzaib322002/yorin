@@ -1,0 +1,34 @@
+{
+  "episodeCount": 4,
+  "byEntry": [
+    { "entry": 1, "expect": { "key": "1", "entryEpisode": 1, "absolute": 13, "tvdbSeason": 1, "tvdbEpisode": 13, "isSpecial": false, "trackerEpisode": 1 } },
+    { "entry": 4, "expect": { "key": "4", "entryEpisode": 4, "absolute": null, "tvdbSeason": 1, "tvdbEpisode": 16, "isSpecial": false, "trackerEpisode": 4 } },
+    { "entry": 9, "expect": null }
+  ],
+  "byAbsolute": [
+    { "absolute": 14, "entryEpisode": 2 },
+    { "absolute": 12, "entryEpisode": null }
+  ],
+  "byTvdb": [
+    { "season": 1, "episode": 15, "expect": { "key": "3", "entryEpisode": 3, "absolute": 15, "tvdbSeason": 1, "tvdbEpisode": 15, "isSpecial": false, "trackerEpisode": 3 } },
+    { "season": 0, "episode": 1, "expect": { "key": "S1", "entryEpisode": null, "absolute": null, "tvdbSeason": 0, "tvdbEpisode": 1, "isSpecial": true, "trackerEpisode": null } },
+    { "season": 2, "episode": 1, "expect": null }
+  ],
+  "specials": ["S1"],
+  "resolveSourceNumber": [
+    { "number": 2, "entryEpisode": 2 },
+    { "number": 4, "entryEpisode": 4 },
+    { "number": 13, "entryEpisode": 1 },
+    { "number": 15, "entryEpisode": 3 },
+    { "number": 99, "entryEpisode": null },
+    { "number": 0, "entryEpisode": null }
+  ],
+  "prequelFallback": [
+    { "number": 14, "prequelCounts": [12], "entryCount": 4, "entryEpisode": 2 },
+    { "number": 3, "prequelCounts": [12], "entryCount": 4, "entryEpisode": 3 },
+    { "number": 30, "prequelCounts": [12], "entryCount": 4, "entryEpisode": null },
+    { "number": 13, "prequelCounts": [], "entryCount": null, "entryEpisode": 13 },
+    { "number": 27, "prequelCounts": [12, 13], "entryCount": null, "entryEpisode": 2 },
+    { "number": 10, "prequelCounts": [12], "entryCount": null, "entryEpisode": null }
+  ]
+}

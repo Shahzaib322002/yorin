@@ -1,0 +1,25 @@
+CREATE TABLE media_external_id(
+    media_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    PRIMARY KEY (media_id, provider),
+    FOREIGN KEY(media_id) REFERENCES media (id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX media_external_id_provider_index ON media_external_id(provider, external_id);
+
+getByMediaIds:
+SELECT *
+FROM media_external_id
+WHERE media_id IN :mediaIds;
+
+getMediaIdByExternalId:
+SELECT media_id
+FROM media_external_id
+WHERE provider = :provider AND external_id = :externalId;
+
+upsert:
+INSERT INTO media_external_id(media_id, provider, external_id)
+VALUES (:mediaId, :provider, :externalId)
+ON CONFLICT(media_id, provider) DO UPDATE SET external_id = excluded.external_id;

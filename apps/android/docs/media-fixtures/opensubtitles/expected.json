@@ -1,0 +1,21 @@
+{
+  "urls": [
+    { "imdbId": "tt0944947", "season": 1, "episode": 2, "url": "https://opensubtitles-v3.strem.io/subtitles/series/tt0944947:1:2.json" },
+    { "imdbId": "tt0111161", "season": null, "episode": null, "url": "https://opensubtitles-v3.strem.io/subtitles/movie/tt0111161.json" },
+    { "imdbId": "tt0111161", "season": 1, "episode": null, "url": "https://opensubtitles-v3.strem.io/subtitles/movie/tt0111161.json" }
+  ],
+  "subtitles": [
+    { "url": "https://subs.example/1.srt", "label": "English", "lang": "eng" },
+    { "url": "https://subs.example/2.srt", "label": "English 2", "lang": "eng" },
+    { "url": "https://subs.example/3.srt", "label": "Portuguese (Brazil)", "lang": "pob" },
+    { "url": "https://subs.example/4.srt", "label": "XYZ", "lang": "xyz" },
+    { "url": "https://subs.example/7.srt", "label": "German", "lang": "ger" },
+    { "url": "https://subs.example/8.srt", "label": "Unknown", "lang": null }
+  ],
+  "languageNames": [
+    ["eng", "English"], ["en", "English"], ["EN-us", "English"], ["pob", "Portuguese (Brazil)"], ["pt-BR", "Portuguese (Brazil)"],
+    ["por", "Portuguese"], ["ger", "German"], ["deu", "German"], ["fre", "French"], ["fra", "French"], ["jpn", "Japanese"],
+    ["ja", "Japanese"], ["spa", "Spanish"], ["spn", "Spanish (Latin America)"], ["chi", "Chinese"], ["zh_Hant", "Chinese"],
+    ["xyz", "XYZ"], ["", "Unknown"]
+  ]
+}

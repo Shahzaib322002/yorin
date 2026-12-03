@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="lock_after_mins">
+        <item quantity="one">After %1$s minute</item>
+        <item quantity="other">After %1$s minutes</item>
+    </plurals>
+
+    <plurals name="relative_time">
+        <item quantity="one">Yesterday</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <plurals name="upcoming_relative_time">
+        <item quantity="one">Tomorrow</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
+
+    <plurals name="num_categories">
+        <item quantity="one">%d category</item>
+        <item quantity="other">%d categories</item>
+    </plurals>
+
+    <plurals name="next_unread_chapters">
+        <item quantity="one">Next unread chapter</item>
+        <item quantity="other">Next %d unread chapters</item>
+    </plurals>
+
+    <plurals name="restore_completed_message">
+        <item quantity="one">Done in %1$s with %2$s error</item>
+        <item quantity="other">Done in %1$s with %2$s errors</item>
+    </plurals>
+
+    <plurals name="download_queue_summary">
+        <item quantity="one">%1$s remaining</item>
+        <item quantity="other">%1$s remaining</item>
+    </plurals>
+
+    <plurals name="day">
+        <item quantity="one">1 day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+
+    <plurals name="pref_pages">
+        <item quantity="one">1 page</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
+
+    <!-- Manga info -->
+    <plurals name="missing_chapters">
+        <item quantity="one">Missing %1$s chapter</item>
+        <item quantity="other">Missing %1$s chapters</item>
+    </plurals>
+
+    <plurals name="manga_num_chapters">
+        <item quantity="one">%1$s chapter</item>
+        <item quantity="other">%1$s chapters</item>
+    </plurals>
+
+    <plurals name="download_amount">
+        <item quantity="one">Next chapter</item>
+        <item quantity="other">Next %d chapters</item>
+    </plurals>
+
+    <plurals name="num_trackers">
+        <item quantity="one">%d tracker</item>
+        <item quantity="other">%d trackers</item>
+    </plurals>
+
+    <plurals name="missing_chapters_warning">
+        <item quantity="one">Skipping %d chapter, either the source is missing it or it has been filtered out</item>
+        <item quantity="other">Skipping %d chapters, either the source is missing them or they have been filtered out</item>
+    </plurals>
+
+    <plurals name="notification_new_chapters_summary">
+        <item quantity="one">For %d entry</item>
+        <item quantity="other">For %d entries</item>
+    </plurals>
+    <plurals name="notification_chapters_generic">
+        <item quantity="one">%1$d new chapter</item>
+        <item quantity="other">%1$d new chapters</item>
+    </plurals>
+
+    <plurals name="notification_chapters_multiple_and_more">
+        <item quantity="one">Chapters %1$s and 1 more</item>
+        <item quantity="other">Chapters %1$s and %2$d more</item>
+    </plurals>
+
+    <!--Extension Updates Notifications-->
+    <plurals name="update_check_notification_ext_updates">
+        <item quantity="one">Extension update available</item>
+        <item quantity="other">%d extension updates available</item>
+    </plurals>
+
+    <plurals name="num_repos">
+        <item quantity="one">%d store</item>
+        <item quantity="other">%d stores</item>
+    </plurals>
+
+    <!--Migration-->
+    <plurals name="migrationListScreen.migrateDialog.migrateTitle">
+        <item quantity="one">Migrate %1$d entry?</item>
+        <item quantity="other">Migrate %1$d entries?</item>
+    </plurals>
+    <plurals name="migrationListScreen.migrateDialog.copyTitle">
+        <item quantity="one">Copy %1$d entry?</item>
+        <item quantity="other">Copy %1$d entries?</item>
+    </plurals>
+    <plurals name="migrationListScreen.migrateDialog.skipText">
+        <item quantity="one">An entry was skipped</item>
+        <item quantity="other">%1$d entries were skipped</item>
+    </plurals>
+
+    <plurals name="notification_update_error">
+        <item quantity="one">%1$d update failed</item>
+        <item quantity="other">%1$d updates failed</item>
+    </plurals>
+
+    <!-- Friends League -->
+    <plurals name="friends_leading_by">
+        <item quantity="one">Leading by %d chapter</item>
+        <item quantity="other">Leading by %d chapters</item>
+    </plurals>
+    <plurals name="friends_behind_by">
+        <item quantity="one">Behind by %d chapter</item>
+        <item quantity="other">Behind by %d chapters</item>
+    </plurals>
+    <plurals name="friends_chapter_word">
+        <item quantity="one">chapter</item>
+        <item quantity="other">chapters</item>
+    </plurals>
+    <plurals name="friends_chapters">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
+    <plurals name="friends_series">
+        <item quantity="one">%d series</item>
+        <item quantity="other">%d series</item>
+    </plurals>
+    <plurals name="friends_members">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+    <plurals name="friends_tug_lead">
+        <item quantity="one">You lead by %d today 🔥</item>
+        <item quantity="other">You lead by %d today 🔥</item>
+    </plurals>
+    <plurals name="friends_tug_behind">
+        <item quantity="one">%2$s is ahead by %1$d — catch up!</item>
+        <item quantity="other">%2$s is ahead by %1$d — catch up!</item>
+    </plurals>
+    <plurals name="friends_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="friends_suggested_to_friends">
+        <item quantity="one">Suggested to %d friend</item>
+        <item quantity="other">Suggested to %d friends</item>
+    </plurals>
+    <plurals name="friends_new_suggestions">
+        <item quantity="one">📬 %d new suggestion</item>
+        <item quantity="other">📬 %d new suggestions</item>
+    </plurals>
+    <plurals name="pref_remove_after_read_days_value">
+        <item quantity="one">%d day after reading</item>
+        <item quantity="other">%d days after reading</item>
+    </plurals>
+    <plurals name="storage_chapters">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
+    <plurals name="top_list_count">
+        <item quantity="one">%d series</item>
+        <item quantity="other">%d series</item>
+    </plurals>
+    <plurals name="source_health_alert_body">
+        <item quantity="one">%d series affected. Tap to check.</item>
+        <item quantity="other">%d series affected. Tap to check.</item>
+    </plurals>
+    <plurals name="source_health_failing">
+        <item quantity="one">Source health, %d failing</item>
+        <item quantity="other">Source health, %d failing</item>
+    </plurals>
+    <plurals name="source_health_library_series">
+        <item quantity="one">%d library series</item>
+        <item quantity="other">%d library series</item>
+    </plurals>
+    <plurals name="recap_chapters_count">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
+    <plurals name="surprise_me_waiting">
+        <item quantity="one">1 chapter waiting</item>
+        <item quantity="other">%d chapters waiting</item>
+    </plurals>
+    <plurals name="surprise_me_stalled">
+        <item quantity="one">You haven\'t read it in 1 day</item>
+        <item quantity="other">You haven\'t read it in %d days</item>
+    </plurals>
+    <plurals name="media_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <plurals name="media_season_count">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
+    <plurals name="media_notification_new_episodes_summary">
+        <item quantity="one">%d new episode</item>
+        <item quantity="other">%d new episodes</item>
+    </plurals>
+    <plurals name="media_notification_episodes">
+        <item quantity="one">%d new episode</item>
+        <item quantity="other">%d new episodes</item>
+    </plurals>
+    <plurals name="stremio_torrents_hidden">
+        <item quantity="one">%d torrent stream hidden</item>
+        <item quantity="other">%d torrent streams hidden</item>
+    </plurals>
+    <plurals name="browse_installed">
+        <item quantity="one">%d installed</item>
+        <item quantity="other">%d installed</item>
+    </plurals>
+</resources>

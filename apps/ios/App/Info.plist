@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The plain Shiori build's Info.plist. The Friends builds use Config/Friends-Info.plist, which is
+	     this file plus the Friends keys: change both (scripts/leak-guard.sh checks they match). -->
+	<!-- Sources serve pages and covers over plain HTTP, as on Android; this is a personal sideloaded app. -->
+	<!-- Best-effort background library updates. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.yorin.ios.libraryUpdate</string>
+		<string>app.yorin.ios.libraryUpdateFull</string>
+		<!-- Overnight downloads for the Up next queue (QueueDownloads). -->
+		<string>app.yorin.ios.queueDownloads</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+		<!-- The player keeps playing audio (and Picture in Picture) in the background. -->
+		<string>audio</string>
+	</array>
+	<!-- Show Documents (automatic backups, the local source) in the Files app. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- "Open in" / share to the app for comic archives, imported into the local source. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Comic Book Archive</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.yorin.reader.cbz</string>
+				<string>public.zip-archive</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.yorin.reader.cbz</string>
+			<key>UTTypeDescription</key>
+			<string>Comic Book Archive</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cbz</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.comicbook+zip</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<!-- Screenshots and share cards from the reader and the details page can be saved to Photos. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the code on your TV to send your library to it, or on another device to approve its Yorin sign-in.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Send your library to Yorin on a TV on this network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save screenshots and share cards to your photo library.</string>
+	<!-- Handoff between devices (and between the two builds): see `Handoff`. -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>app.yorin.reader.manga</string>
+		<string>app.yorin.reader.chapter</string>
+	</array>
+	<!-- The IPA this build installs from a release (AppUpdater): the SHIORI_UPDATE_ASSET build setting in project.yml. -->
+	<key>ShioriUpdateAsset</key>
+	<string>$(SHIORI_UPDATE_ASSET)</string>
+	<!-- The build's name before Yorin (SHIORI_LEGACY_NAME in project.yml): Brand.isShiori. -->
+	<key>ShioriLegacyName</key>
+	<string>$(SHIORI_LEGACY_NAME)</string>
+	<!-- TMDB's read token for the movie and TV pages (TMDB_READ_TOKEN in the git-ignored Secrets.xcconfig; empty without it). -->
+	<key>TMDBReadToken</key>
+	<string>$(TMDB_READ_TOKEN)</string>
+	<!-- The Yorin account backend, both builds (Config/Account.xcconfig; the publishable key is public). -->
+	<key>YorinAccountURL</key>
+	<string>$(YORIN_ACCOUNT_URL)</string>
+	<key>YorinAccountKey</key>
+	<string>$(YORIN_ACCOUNT_KEY)</string>
+	<!-- yorin://auth-callback (sign-in) and yorin://login?code= (approve another device's sign-in). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.yorin</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>yorin</string>
+			</array>
+		</dict>
+	</array>
+	<!-- "Install with SideStore" checks which installer is present. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>sidestore</string>
+		<string>altstore</string>
+	</array>
+	<!-- The launch screen: the brand background and the launch intro's first frame (LaunchIntro.swift). -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<false/>
+	</dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

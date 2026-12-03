@@ -1,0 +1,380 @@
+{
+ "metas": [
+  {
+   "imdb_id": "tt6611324",
+   "name": "The Bodyguard",
+   "popularities": {
+    "trakt": 937,
+    "moviedb": 119.9583,
+    "stremio": 6.055583333333333,
+    "stremio_lib": 0
+   },
+   "type": "movie",
+   "cast": [
+    "Leighton Meester",
+    "Jared Padalecki",
+    "Andie MacDowell"
+   ],
+   "country": "United States",
+   "description": "A skilled bodyguard is assigned to protect a reclusive movie star from a stalker and must pose as his girlfriend to keep the threat hidden. On his family ranch, the assignment blurs lines as proximity complicates the job.",
+   "director": [
+    "Elizabeth Allen Rosenbaum"
+   ],
+   "genre": [
+    "Comedy",
+    "Drama",
+    "Romance"
+   ],
+   "imdbRating": "",
+   "released": null,
+   "slug": "movie/the-bodyguard-6611324",
+   "writer": [
+    "Erin Cardillo",
+    "Katherine Center",
+    "Richard Keith"
+   ],
+   "year": "2026",
+   "moviedb_id": 1551025,
+   "poster": "https://images.metahub.space/poster/small/tt6611324/img",
+   "runtime": "109 min",
+   "trailers": [
+    {
+     "source": "mFvtVPMa5ak",
+     "type": "Trailer"
+    }
+   ],
+   "background": "https://images.metahub.space/background/medium/tt6611324/img",
+   "logo": "https://images.metahub.space/logo/medium/tt6611324/img",
+   "popularity": 6.055583333333333,
+   "id": "tt6611324",
+   "genres": [
+    "Comedy",
+    "Drama",
+    "Romance"
+   ],
+   "releaseInfo": "2026",
+   "trailerStreams": [
+    {
+     "title": "The Bodyguard",
+     "ytId": "mFvtVPMa5ak"
+    }
+   ],
+   "links": [
+    {
+     "name": "The Bodyguard",
+     "category": "share",
+     "url": "https://www.strem.io/s/movie/the-bodyguard-6611324"
+    },
+    {
+     "name": "Comedy",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Comedy"
+    },
+    {
+     "name": "Drama",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Drama"
+    },
+    {
+     "name": "Romance",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Romance"
+    },
+    {
+     "name": "Leighton Meester",
+     "category": "Cast",
+     "url": "stremio:///search?search=Leighton%20Meester"
+    },
+    {
+     "name": "Jared Padalecki",
+     "category": "Cast",
+     "url": "stremio:///search?search=Jared%20Padalecki"
+    },
+    {
+     "name": "Andie MacDowell",
+     "category": "Cast",
+     "url": "stremio:///search?search=Andie%20MacDowell"
+    },
+    {
+     "name": "Erin Cardillo",
+     "category": "Writers",
+     "url": "stremio:///search?search=Erin%20Cardillo"
+    },
+    {
+     "name": "Katherine Center",
+     "category": "Writers",
+     "url": "stremio:///search?search=Katherine%20Center"
+    },
+    {
+     "name": "Richard Keith",
+     "category": "Writers",
+     "url": "stremio:///search?search=Richard%20Keith"
+    },
+    {
+     "name": "Elizabeth Allen Rosenbaum",
+     "category": "Directors",
+     "url": "stremio:///search?search=Elizabeth%20Allen%20Rosenbaum"
+    }
+   ],
+   "behaviorHints": {
+    "defaultVideoId": "tt6611324",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "imdb_id": "tt33764258",
+   "name": "The Odyssey",
+   "type": "movie",
+   "cast": [
+    "Matt Damon",
+    "Tom Holland",
+    "Anne Hathaway"
+   ],
+   "country": "United Kingdom, United States, Canada, New Zealand, Iceland",
+   "description": "After the Trojan War, Odysseus faces a dangerous voyage back to Ithaca, meeting creatures like the Cyclops Polyphemus, Sirens, and Calypso along the way.",
+   "director": [
+    "Christopher Nolan"
+   ],
+   "imdbRating": "8.4",
+   "released": "2026-07-17T00:00:00.000Z",
+   "slug": "movie/the-odyssey-33764258",
+   "writer": [
+    "Christopher Nolan",
+    "Homer"
+   ],
+   "year": "2026",
+   "moviedb_id": 1368337,
+   "popularities": {
+    "moviedb": 446.189,
+    "stremio": 14.872966666666667,
+    "stremio_lib": 0,
+    "trakt": 1963
+   },
+   "poster": "https://images.metahub.space/poster/small/tt33764258/img",
+   "genre": [
+    "Action",
+    "Adventure",
+    "Drama"
+   ],
+   "trailers": [
+    {
+     "source": "AyIZ9tiiN8I",
+     "type": "Trailer"
+    },
+    {
+     "source": "f_bKjZeJBBI",
+     "type": "Trailer"
+    },
+    {
+     "source": "Mzw2ttJD2qQ",
+     "type": "Trailer"
+    }
+   ],
+   "background": "https://images.metahub.space/background/medium/tt33764258/img",
+   "logo": "https://images.metahub.space/logo/medium/tt33764258/img",
+   "runtime": "173 min",
+   "awards": "4 wins total",
+   "popularity": 14.872966666666667,
+   "id": "tt33764258",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama"
+   ],
+   "releaseInfo": "2026",
+   "trailerStreams": [
+    {
+     "title": "The Odyssey",
+     "ytId": "AyIZ9tiiN8I"
+    },
+    {
+     "title": "The Odyssey",
+     "ytId": "f_bKjZeJBBI"
+    },
+    {
+     "title": "The Odyssey",
+     "ytId": "Mzw2ttJD2qQ"
+    }
+   ],
+   "links": [
+    {
+     "name": "8.4",
+     "category": "imdb",
+     "url": "https://imdb.com/title/tt33764258"
+    },
+    {
+     "name": "The Odyssey",
+     "category": "share",
+     "url": "https://www.strem.io/s/movie/the-odyssey-33764258"
+    },
+    {
+     "name": "Action",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Action"
+    },
+    {
+     "name": "Adventure",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Adventure"
+    },
+    {
+     "name": "Drama",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Drama"
+    },
+    {
+     "name": "Matt Damon",
+     "category": "Cast",
+     "url": "stremio:///search?search=Matt%20Damon"
+    },
+    {
+     "name": "Tom Holland",
+     "category": "Cast",
+     "url": "stremio:///search?search=Tom%20Holland"
+    },
+    {
+     "name": "Anne Hathaway",
+     "category": "Cast",
+     "url": "stremio:///search?search=Anne%20Hathaway"
+    },
+    {
+     "name": "Christopher Nolan",
+     "category": "Writers",
+     "url": "stremio:///search?search=Christopher%20Nolan"
+    },
+    {
+     "name": "Homer",
+     "category": "Writers",
+     "url": "stremio:///search?search=Homer"
+    },
+    {
+     "name": "Christopher Nolan",
+     "category": "Directors",
+     "url": "stremio:///search?search=Christopher%20Nolan"
+    }
+   ],
+   "behaviorHints": {
+    "defaultVideoId": "tt33764258",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "imdb_id": "tt45368240",
+   "name": "You Can See Everything",
+   "popularities": {
+    "trakt": 2391,
+    "moviedb": 99.3363,
+    "stremio": 3.31121,
+    "stremio_lib": 0
+   },
+   "type": "movie",
+   "cast": [
+    "Billy Evans",
+    "Nathan Fielder",
+    "Elizabeth Holmes"
+   ],
+   "country": "United States",
+   "description": "Thirty-four days before she's sent to prison, notorious Theranos founder Elizabeth Holmes invites a skeptical film crew to document her every move. What begins as an intimate portrait becomes a mind-bending three-year journey.",
+   "director": [
+    "Nathan Fielder",
+    "Lance Oppenheim"
+   ],
+   "genre": [
+    "Documentary",
+    "Biography"
+   ],
+   "imdbRating": "7.9",
+   "released": "2026-10-16T00:00:00.000Z",
+   "slug": "movie/you-can-see-everything-45368240",
+   "year": "2026",
+   "moviedb_id": 1765072,
+   "poster": "https://images.metahub.space/poster/small/tt45368240/img",
+   "runtime": "174 min",
+   "trailers": [
+    {
+     "source": "IEx8D1Wb__U",
+     "type": "Trailer"
+    },
+    {
+     "source": "HvW_N5p1q44",
+     "type": "Trailer"
+    }
+   ],
+   "writer": [],
+   "background": "https://images.metahub.space/background/medium/tt45368240/img",
+   "logo": "https://images.metahub.space/logo/medium/tt45368240/img",
+   "popularity": 3.31121,
+   "id": "tt45368240",
+   "genres": [
+    "Documentary",
+    "Biography"
+   ],
+   "releaseInfo": "2026",
+   "trailerStreams": [
+    {
+     "title": "You Can See Everything",
+     "ytId": "IEx8D1Wb__U"
+    },
+    {
+     "title": "You Can See Everything",
+     "ytId": "HvW_N5p1q44"
+    }
+   ],
+   "links": [
+    {
+     "name": "7.9",
+     "category": "imdb",
+     "url": "https://imdb.com/title/tt45368240"
+    },
+    {
+     "name": "You Can See Everything",
+     "category": "share",
+     "url": "https://www.strem.io/s/movie/you-can-see-everything-45368240"
+    },
+    {
+     "name": "Documentary",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Documentary"
+    },
+    {
+     "name": "Biography",
+     "category": "Genres",
+     "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Biography"
+    },
+    {
+     "name": "Billy Evans",
+     "category": "Cast",
+     "url": "stremio:///search?search=Billy%20Evans"
+    },
+    {
+     "name": "Nathan Fielder",
+     "category": "Cast",
+     "url": "stremio:///search?search=Nathan%20Fielder"
+    },
+    {
+     "name": "Elizabeth Holmes",
+     "category": "Cast",
+     "url": "stremio:///search?search=Elizabeth%20Holmes"
+    },
+    {
+     "name": "Nathan Fielder",
+     "category": "Directors",
+     "url": "stremio:///search?search=Nathan%20Fielder"
+    },
+    {
+     "name": "Lance Oppenheim",
+     "category": "Directors",
+     "url": "stremio:///search?search=Lance%20Oppenheim"
+    }
+   ],
+   "behaviorHints": {
+    "defaultVideoId": "tt45368240",
+    "hasScheduledVideos": false
+   }
+  }
+ ],
+ "hasMore": true,
+ "cacheMaxAge": 14400,
+ "staleRevalidate": 3600,
+ "staleError": 3600
+}

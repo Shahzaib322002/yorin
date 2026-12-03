@@ -1,0 +1,5 @@
+# Copy to account.local.properties (git-ignored) and fill in your own Supabase project (README, "Yorin account
+# backend"). The key is the project's publishable (anon) key, never the service-role key.
+# -Pyorin.account.url=… / YORIN_ACCOUNT_URL override these.
+yorin.account.url=https://YOUR-PROJECT-REF.supabase.co
+yorin.account.key=sb_publishable_YOUR_KEY

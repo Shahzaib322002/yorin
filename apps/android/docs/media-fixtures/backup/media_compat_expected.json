@@ -1,0 +1,471 @@
+{
+  "media_compat_large" : {
+    "animeCategories" : [
+      {
+        "flags" : 0,
+        "name" : "Watching",
+        "order" : 0
+      },
+      {
+        "flags" : 4,
+        "name" : "Plan to watch",
+        "order" : 1
+      }
+    ],
+    "animeCount" : 400,
+    "animeSources" : [
+      {
+        "id" : "7001001",
+        "name" : "Synthetic Anime"
+      },
+      {
+        "id" : "7001002",
+        "name" : "Synthetic TV"
+      },
+      {
+        "id" : "8425771932667600381",
+        "name" : "Stremio"
+      }
+    ],
+    "chapterCount" : 80,
+    "durationMsTotal" : 13824000000,
+    "episodeCount" : 9600,
+    "extras" : {
+      "appId" : "shiori-ios",
+      "formatVersion" : 1,
+      "mediaSourceRepos" : [
+        {
+          "kind" : "shiori",
+          "name" : "Example",
+          "signingKey" : "abc123",
+          "url" : "https:\/\/example.org\/media.json"
+        },
+        {
+          "kind" : "zangetsu",
+          "name" : "",
+          "signingKey" : null,
+          "url" : "https:\/\/example.org\/zangetsu.json"
+        }
+      ],
+      "settings" : [
+        {
+          "key" : "watching.autoplay",
+          "type" : "bool",
+          "value" : false
+        },
+        {
+          "key" : "watching.watched_percent",
+          "type" : "sint64",
+          "value" : 85
+        },
+        {
+          "key" : "watching.seek_offset",
+          "type" : "sint64",
+          "value" : -10
+        },
+        {
+          "key" : "watching.subtitle_scale",
+          "type" : "double",
+          "value" : 1.25
+        },
+        {
+          "key" : "watching.audio_lang",
+          "type" : "string",
+          "value" : "ja"
+        },
+        {
+          "key" : "watching.sub_langs",
+          "type" : "strings",
+          "value" : [
+            "en",
+            "de"
+          ]
+        }
+      ],
+      "stremioAddons" : [
+        {
+          "addedAt" : 1700000000000,
+          "enabled" : true,
+          "position" : 0,
+          "transportUrl" : "https:\/\/v3-cinemeta.strem.io"
+        },
+        {
+          "addedAt" : 0,
+          "enabled" : false,
+          "position" : 1,
+          "transportUrl" : "https:\/\/example.org\/addon"
+        }
+      ]
+    },
+    "historyCount" : 400,
+    "kinds" : {
+      "0" : 300,
+      "1" : 100
+    },
+    "mangaCount" : 40,
+    "mangaOnlySha256" : "c3cece0b2d917e65d107b4f63dbd7f14b6042b7ecf29ddf7954ded864b5b9b40",
+    "mangaTitles" : [
+      "Synthetic Manga 0",
+      "Synthetic Manga 1",
+      "Synthetic Manga 2"
+    ],
+    "positionMsTotal" : 76800000,
+    "protobufSha256" : "a440d0ed555060249e14a2f3296f950f5c5a580d5c55c1e1e251d337c4ebd864",
+    "seenEpisodes" : 3200,
+    "topLevelFields" : [
+      1,
+      2,
+      101,
+      500,
+      501,
+      502,
+      503,
+      7700
+    ],
+    "tracksBySyncId" : {
+      "2" : 80
+    }
+  },
+  "media_compat_small" : {
+    "anime" : [
+      {
+        "categories" : [
+          0
+        ],
+        "episodes" : [
+          {
+            "bookmark" : false,
+            "durationMs" : 1440000,
+            "episodeNumber" : 1,
+            "filler" : false,
+            "name" : "Episode 1",
+            "positionMs" : 1400000,
+            "seasonNumber" : 1,
+            "seen" : true,
+            "url" : "\/anime\/1\/ep\/1"
+          },
+          {
+            "bookmark" : true,
+            "durationMs" : 1440000,
+            "episodeNumber" : 2,
+            "filler" : false,
+            "name" : "Episode 2",
+            "positionMs" : 751500,
+            "seasonNumber" : 1,
+            "seen" : false,
+            "url" : "\/anime\/1\/ep\/2"
+          }
+        ],
+        "externalIds" : [
+          {
+            "provider" : "anilist",
+            "value" : "154587"
+          },
+          {
+            "provider" : "mal",
+            "value" : "52991"
+          }
+        ],
+        "favorite" : true,
+        "history" : [
+          {
+            "lastRead" : 1700000300000,
+            "readDuration" : 1500000,
+            "url" : "\/anime\/1\/ep\/1"
+          },
+          {
+            "lastRead" : 1700000400000,
+            "readDuration" : 751500,
+            "url" : "\/anime\/1\/ep\/2"
+          }
+        ],
+        "id" : "1",
+        "kind" : 0,
+        "parentId" : null,
+        "seasonNumber" : -1,
+        "source" : "7001001",
+        "stremioRef" : null,
+        "title" : "Synthetic Anime One",
+        "tracking" : [
+          {
+            "lastEpisodeSeen" : 1,
+            "mediaId" : 154587,
+            "score" : 8,
+            "status" : 1,
+            "syncId" : 2,
+            "totalEpisodes" : 28
+          },
+          {
+            "lastEpisodeSeen" : 1,
+            "mediaId" : 52991,
+            "score" : 8,
+            "status" : 1,
+            "syncId" : 1,
+            "totalEpisodes" : 28
+          }
+        ],
+        "url" : "\/anime\/1",
+        "year" : 2023
+      },
+      {
+        "categories" : [
+          0,
+          1
+        ],
+        "episodes" : [
+          {
+            "bookmark" : false,
+            "durationMs" : 0,
+            "episodeNumber" : 5,
+            "filler" : true,
+            "name" : "Episode 5 (filler)",
+            "positionMs" : 0,
+            "seasonNumber" : -1,
+            "seen" : false,
+            "url" : "\/anime\/2\/ep\/5"
+          }
+        ],
+        "externalIds" : [
+
+        ],
+        "favorite" : true,
+        "history" : [
+
+        ],
+        "id" : "2",
+        "kind" : 0,
+        "parentId" : "1",
+        "seasonNumber" : 2,
+        "source" : "7001001",
+        "stremioRef" : null,
+        "title" : "Synthetic Anime Two",
+        "tracking" : [
+
+        ],
+        "url" : "\/anime\/2",
+        "year" : null
+      },
+      {
+        "categories" : [
+
+        ],
+        "episodes" : [
+          {
+            "bookmark" : false,
+            "durationMs" : 2700000,
+            "episodeNumber" : 3,
+            "filler" : false,
+            "name" : "S2E3",
+            "positionMs" : 61000,
+            "seasonNumber" : 2,
+            "seen" : false,
+            "url" : "\/tv\/77\/s2e3"
+          }
+        ],
+        "externalIds" : [
+          {
+            "provider" : "imdb",
+            "value" : "tt0000077"
+          }
+        ],
+        "favorite" : true,
+        "history" : [
+
+        ],
+        "id" : "3",
+        "kind" : 1,
+        "parentId" : null,
+        "seasonNumber" : -1,
+        "source" : "7001002",
+        "stremioRef" : null,
+        "title" : "Synthetic Show",
+        "tracking" : [
+          {
+            "lastEpisodeSeen" : 1,
+            "mediaId" : 77,
+            "score" : 8,
+            "status" : 1,
+            "syncId" : 7701,
+            "totalEpisodes" : 28
+          }
+        ],
+        "url" : "\/tv\/77",
+        "year" : null
+      },
+      {
+        "categories" : [
+
+        ],
+        "episodes" : [
+          {
+            "bookmark" : false,
+            "durationMs" : 8160000,
+            "episodeNumber" : 0,
+            "filler" : false,
+            "name" : "Synthetic Movie",
+            "positionMs" : 0,
+            "seasonNumber" : -1,
+            "seen" : true,
+            "url" : "movie\/tt0000099"
+          }
+        ],
+        "externalIds" : [
+
+        ],
+        "favorite" : true,
+        "history" : [
+
+        ],
+        "id" : "4",
+        "kind" : 2,
+        "parentId" : null,
+        "seasonNumber" : -1,
+        "source" : "8425771932667600381",
+        "stremioRef" : {
+          "id" : "tt0000099",
+          "type" : "movie"
+        },
+        "title" : "Synthetic Movie",
+        "tracking" : [
+          {
+            "lastEpisodeSeen" : 1,
+            "mediaId" : 99,
+            "score" : 8,
+            "status" : 1,
+            "syncId" : 101,
+            "totalEpisodes" : 28
+          }
+        ],
+        "url" : "movie\/tt0000099",
+        "year" : 1999
+      }
+    ],
+    "animeCategories" : [
+      {
+        "flags" : 0,
+        "name" : "Watching",
+        "order" : 0
+      },
+      {
+        "flags" : 4,
+        "name" : "Plan to watch",
+        "order" : 1
+      }
+    ],
+    "animeCount" : 4,
+    "animeSources" : [
+      {
+        "id" : "7001001",
+        "name" : "Synthetic Anime"
+      },
+      {
+        "id" : "7001002",
+        "name" : "Synthetic TV"
+      },
+      {
+        "id" : "8425771932667600381",
+        "name" : "Stremio"
+      }
+    ],
+    "chapterCount" : 2,
+    "durationMsTotal" : 13740000,
+    "episodeCount" : 5,
+    "extras" : {
+      "appId" : "shiori-ios",
+      "formatVersion" : 1,
+      "mediaSourceRepos" : [
+        {
+          "kind" : "shiori",
+          "name" : "Example",
+          "signingKey" : "abc123",
+          "url" : "https:\/\/example.org\/media.json"
+        },
+        {
+          "kind" : "zangetsu",
+          "name" : "",
+          "signingKey" : null,
+          "url" : "https:\/\/example.org\/zangetsu.json"
+        }
+      ],
+      "settings" : [
+        {
+          "key" : "watching.autoplay",
+          "type" : "bool",
+          "value" : false
+        },
+        {
+          "key" : "watching.watched_percent",
+          "type" : "sint64",
+          "value" : 85
+        },
+        {
+          "key" : "watching.seek_offset",
+          "type" : "sint64",
+          "value" : -10
+        },
+        {
+          "key" : "watching.subtitle_scale",
+          "type" : "double",
+          "value" : 1.25
+        },
+        {
+          "key" : "watching.audio_lang",
+          "type" : "string",
+          "value" : "ja"
+        },
+        {
+          "key" : "watching.sub_langs",
+          "type" : "strings",
+          "value" : [
+            "en",
+            "de"
+          ]
+        }
+      ],
+      "stremioAddons" : [
+        {
+          "addedAt" : 1700000000000,
+          "enabled" : true,
+          "position" : 0,
+          "transportUrl" : "https:\/\/v3-cinemeta.strem.io"
+        },
+        {
+          "addedAt" : 0,
+          "enabled" : false,
+          "position" : 1,
+          "transportUrl" : "https:\/\/example.org\/addon"
+        }
+      ]
+    },
+    "historyCount" : 2,
+    "kinds" : {
+      "0" : 2,
+      "1" : 1,
+      "2" : 1
+    },
+    "mangaCount" : 1,
+    "mangaOnlySha256" : "54d9c9c33430391bbc8b0c1ebd6be2cc43effd21a8e12a40bfbd2288eeb48340",
+    "mangaTitles" : [
+      "Synthetic Manga"
+    ],
+    "positionMsTotal" : 2212500,
+    "protobufSha256" : "22faa73a838ef2a6249297f0ff327a1c8f29f44e2e40d771c99b5260325188e1",
+    "seenEpisodes" : 2,
+    "topLevelFields" : [
+      1,
+      2,
+      101,
+      500,
+      501,
+      502,
+      503,
+      7700
+    ],
+    "tracksBySyncId" : {
+      "1" : 1,
+      "2" : 1,
+      "101" : 1,
+      "7701" : 1
+    }
+  }
+}

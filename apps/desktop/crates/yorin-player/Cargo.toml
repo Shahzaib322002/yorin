@@ -1,0 +1,40 @@
+[package]
+name = "yorin-player"
+description = "Yorin's video player core: libmpv loaded at runtime (LGPL, replaceable), events, and the video surface per OS."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+# libmpv is opened with dlopen, never linked: the app starts without it (hls.js fallback) and users can replace it
+# (LGPL §6). Plan §7.4.
+libloading = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+# Windows' trusted roots for mpv's tls-ca-file (its mbedtls has no root store).
+rustls-native-certs = "0.8"
+
+[dev-dependencies]
+# Real-world roots for the mbedtls filter's tests (src/x509.rs).
+webpki-root-certs = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSObject", "NSGeometry", "NSString", "NSValue"] }
+objc2-app-kit = { version = "0.3", features = ["NSView", "NSResponder", "NSWindow", "NSColor", "NSGraphics"] }
+objc2-quartz-core = { version = "0.3", features = [
+  "CALayer",
+  "CAOpenGLLayer",
+  "CAMediaTiming",
+  "objc2-open-gl",
+  "objc2-core-video",
+  "objc2-core-foundation",
+] }
+objc2-open-gl = { version = "0.3", features = ["CGLTypes", "CGLCurrent"] }
+objc2-core-video = { version = "0.3", features = ["CVBase"] }
+objc2-core-foundation = { version = "0.3", features = ["CFDate"] }

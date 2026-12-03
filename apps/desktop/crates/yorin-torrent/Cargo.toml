@@ -1,0 +1,21 @@
+[package]
+name = "yorin-torrent"
+description = "Yorin's opt-in torrent streaming: magnets from Stremio add-on streams, file selection, the VPN check, the cache and a librqbit session that never listens or seeds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+# rqbit (Apache-2.0), pinned exactly. `disable-upload` lets the session download without sending pieces back.
+# TLS for HTTPS trackers comes from the app's reqwest (rustls + ring, yorin-net). SHA-1 goes through aws-lc-rs
+# (`sha1-ring` is rqbit's name for it), so Linux needs no OpenSSL.
+librqbit = { version = "=9.1.0", default-features = false, features = ["disable-upload"] }
+librqbit-core = { version = "=9.1.0", default-features = false, features = ["sha1-ring"] }
+librqbit-sha1-wrapper = { version = "=9.1.0", default-features = false, features = ["sha1-ring"] }
+netdev = { version = "=0.48.1", default-features = false }
+tokio = { version = "1", features = ["sync", "time", "rt", "io-util", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util"] }

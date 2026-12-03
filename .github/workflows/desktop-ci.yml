@@ -1,0 +1,101 @@
+# Yorin Desktop CI (docs/DESKTOP_PLAN.md §7.3): UI checks once, Rust on the three OSes, bindings drift.
+name: Desktop CI
+
+# Manual only (Actions › Desktop CI › Run workflow): a release tag runs desktop-release.yml, which builds everything;
+# day-to-day changes are checked locally.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/desktop
+
+jobs:
+  web:
+    name: UI (svelte-check, eslint, prettier, vitest, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Node first: pnpm's installer needs npm, which self-hosted runners don't have on PATH by default.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: Prettier and ESLint
+        run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    # Self-hosted runners: only in the main repository, never in a fork (docs/SELF_HOSTED_RUNNERS.md).
+    if: github.repository == 'yorinapp/yorin-private'
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-14 runners are gone ("configuration not supported"); macos-15 is Apple silicon.
+        # Linux is paused until the first full release.
+        os: ['["self-hosted", "yorin-mac"]', '["self-hosted", "yorin-win"]']
+    runs-on: ${{ startsWith(matrix.os, '[') && fromJSON(matrix.os) || matrix.os }}
+    timeout-minutes: 90
+    steps:
+      # Test fixtures (HTML, golden sync files, pinned scripts) are compared byte for byte; Windows runners default to
+      # core.autocrlf=true, which would rewrite them on checkout.
+      - name: Keep line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The test build (torrent engine, mpv, Tauri) outgrew the Linux runner's free disk: drop preinstalled SDKs.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: Linux system packages (WebKitGTK 4.1)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop -> target
+      # tauri::generate_context! wants frontendDist to exist; the UI itself is built in the web job.
+      - name: Placeholder frontend
+        run: mkdir -p build && touch build/index.html
+      - name: cargo fmt
+        if: runner.os == 'macOS'
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Also regenerates src/lib/ipc/bindings.ts (the export_bindings test).
+      - name: cargo test
+        run: cargo test --workspace --locked
+        env:
+          # Smaller test binaries (no debug info): the workspace test build otherwise fills the runner's disk.
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+      - name: bindings.ts is up to date
+        if: runner.os == 'macOS'
+        run: git diff --exit-code -- src/lib/ipc/bindings.ts

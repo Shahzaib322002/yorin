@@ -1,0 +1,417 @@
+import MangaData
+import Observation
+import SwiftUI
+
+/// Loads one mode's library: Continue watching, the category tabs and their entries.
+@MainActor
+@Observable
+final class MediaLibraryModel {
+    var continueWatching: [MediaHistoryItem] = []
+    var tabs: [MediaLibraryTab] = []
+    var items: [MediaLibraryItem] = []
+    var loaded = false
+    /// Tracker status dots by media id.
+    var badges: [Int64: MediaTrackBadge] = [:]
+
+    func load(database: AppDatabase, mode: MediaMode) async {
+        do {
+            var categories = try await database.mediaCategories()
+            let missing = MediaLibraryGrouping.missingDefaults(in: categories)
+            // First visit: the five status categories, in order.
+            if !missing.isEmpty, categories.allSatisfy({ MediaStatus(rawValue: $0.name) == nil }) {
+                for status in missing {
+                    _ = try await database.createMediaCategory(named: status.rawValue)
+                }
+                categories = try await database.mediaCategories()
+            }
+            var library = try await database.mediaLibrary(kinds: mode.kinds).map(MediaLibraryItem.init)
+            if mode == .anime, AnimeSeasonGrouping.isOn {
+                let anilistIDs = try await database.externalIDs(provider: MediaExternalProvider.anilist)
+                library = AnimeSeasonGrouping.group(
+                    library,
+                    memberships: AnimeSeasonGrouping.memberships(anilistIDs: anilistIDs)
+                )
+                Task {
+                    if await AnimeSeasonGrouping.fill(anilistIDs: anilistIDs) {
+                        MediaModeStore.shared.libraryChanged()
+                    }
+                }
+            }
+            items = library
+            tabs = MediaLibraryGrouping.tabs(categories: categories, items: library)
+            continueWatching = try await database.continueWatching(limit: 20, kinds: mode.kinds)
+        } catch {
+            items = []
+            tabs = []
+        }
+        loaded = true
+    }
+}
+
+/// The Anime or Movies & TV library: Continue watching, then capsule category tabs over a poster grid. A long press
+/// starts multi-select with a bottom bar (Categories · Watched · Unwatched · Remove); the tune button opens Display.
+struct MediaLibraryView: View {
+    let mode: MediaMode
+
+    @Environment(AppModel.self) private var app
+    @Environment(AppPreferences.self) private var preferences
+    @Environment(\.navigate) private var navigate
+    @Environment(\.palette) private var palette
+    @State private var model = MediaLibraryModel()
+    @State private var selectedTab: Int64 = 0
+    @State private var shelf: MediaShelf = .all
+    @State private var playback: PresentedPlayback?
+    @State private var error: String?
+    @State private var selection: Set<Int64> = []
+    @State private var selecting = false
+    @State private var categorizing: [MediaLibraryItem]?
+    @State private var showingDisplay = false
+    @AppStorage(MediaLibraryDisplayKeys.sort) private var sort = MediaLibrarySort.lastWatched.rawValue
+    @AppStorage(MediaLibraryDisplayKeys.reversed) private var reversed = false
+    @AppStorage(MediaLibraryDisplayKeys.continueWatching) private var showsContinue = true
+    @AppStorage(MediaLibraryDisplayKeys.counts) private var showsCounts = true
+    private var store = MediaModeStore.shared
+
+    init(mode: MediaMode) {
+        self.mode = mode
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if model.loaded, !selecting {
+                    // Recommendations friends sent for this mode (Yorin account); nothing when there are none.
+                    FromFriendsRow(mode: mode)
+                }
+                if model.loaded, model.items.isEmpty {
+                    MediaEmptyState(mode: mode)
+                        .padding(.top, 60)
+                } else {
+                    if !model.continueWatching.isEmpty, showsContinue, !selecting {
+                        continueRow
+                    }
+                    if mode == .moviesTV {
+                        CapsuleTabs(
+                            items: MediaShelf.allCases.map { .init(id: $0, title: $0.rawValue) },
+                            selection: $shelf
+                        )
+                    }
+                    categoryTabs
+                    grid
+                }
+            }
+            .padding(.vertical, 12)
+        }
+        .themedBackground()
+        .refreshable {
+            await MediaUpdateService.shared.refresh(app: app, preferences: preferences, trigger: .manual)
+            await reload()
+        }
+        .task(id: store.libraryVersion) { await reload() }
+        .task(id: app.mediaTracking.revision) { model.badges = await app.mediaTracking.badges() }
+        .mediaPlayback($playback)
+        .toolbar { toolbar }
+        .navigationTitle(selecting ? "\(selection.count) selected" : mode.title)
+        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if selecting {
+                selectionBar.transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.list, value: selecting)
+        .sheet(isPresented: $showingDisplay) {
+            MediaLibraryDisplaySheet(mode: mode)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .formSheetSizing()
+        }
+        .sheet(isPresented: Binding { categorizing != nil } set: {
+            if !$0 {
+                categorizing = nil
+            }
+        }) {
+            MediaCategoriesSheet(items: categorizing ?? []) { checks in
+                applyCategories(checks, to: categorizing ?? [])
+            }
+            .presentationDetents([.medium, .large])
+            .formSheetSizing()
+        }
+        .alert("Couldn't play", isPresented: Binding { error != nil } set: {
+            if !$0 {
+                error = nil
+            }
+        }) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if selecting {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Select all") {
+                    Haptics.play(.selection)
+                    selection.formUnion(currentItems.map(\.id))
+                }
+                Button("Done") { endSelection() }
+                    .fontWeight(.semibold)
+            }
+        } else if !model.items.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Display", systemImage: "slider.horizontal.3") { showingDisplay = true }
+            }
+        }
+    }
+
+    private func reload() async {
+        await model.load(database: app.database, mode: mode)
+        if !model.tabs.contains(where: { $0.id == selectedTab }) {
+            selectedTab = model.tabs.first { !$0.items.isEmpty }?.id ?? model.tabs.first?.id ?? 0
+        }
+        selection.formIntersection(Set(model.items.map(\.id)))
+    }
+
+    private var continueRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MediaSectionHeader(title: "Continue watching", systemImage: "play.circle")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(model.continueWatching) { item in
+                        Button {
+                            resume(item)
+                        } label: {
+                            ContinueWatchingCard(item: item)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Details", systemImage: "info.circle") {
+                                navigate(.mediaDetail(item.target))
+                            }
+                            Button("Remove from Continue watching", systemImage: "xmark", role: .destructive) {
+                                Task {
+                                    try? await app.database.removeMediaHistory(mediaID: item.media.id ?? 0)
+                                    store.libraryChanged()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
+    private var categoryTabs: some View {
+        CapsuleTabs(
+            items: model.tabs.map {
+                .init(id: $0.id, title: $0.name, count: showsCounts ? filtered($0.items).count : nil)
+            },
+            selection: $selectedTab
+        )
+    }
+
+    private func filtered(_ items: [MediaLibraryItem]) -> [MediaLibraryItem] {
+        items.filter { shelf.includes($0.kind) }
+    }
+
+    private var currentItems: [MediaLibraryItem] {
+        // Shown (and sorted) by the title "English titles" picks.
+        let aliases = TitleAliases.shared
+        let items = filtered(model.tabs.first { $0.id == selectedTab }?.items ?? []).map { item in
+            var item = item
+            item.title = aliases.display(item.title, kind: TitleAliases.kind(item.kind))
+            return item
+        }
+        return (MediaLibrarySort(rawValue: sort) ?? .lastWatched).sorted(items, reversed: reversed)
+    }
+
+    @ViewBuilder
+    private var grid: some View {
+        let items = currentItems
+        if items.isEmpty {
+            ContentUnavailableView(
+                "Nothing here yet",
+                systemImage: model.tabs.first { $0.id == selectedTab }?.status?.systemImage ?? "folder",
+                description: Text("Long-press a title to move it to this category.")
+            )
+            .padding(.top, 20)
+        } else {
+            LazyVGrid(columns: gridColumns(size: 1), spacing: 14) {
+                ForEach(items) { item in
+                    MediaPosterCell(
+                        title: item.title,
+                        coverURL: item.coverURL,
+                        progress: item.progress,
+                        newEpisodes: item.newEpisodes,
+                        subtitle: item.seasonBadge ?? (item.total > 0 ? "\(item.seen)/\(item.total) watched" : nil),
+                        trackBadge: model.badges[item.id],
+                        selected: selecting ? selection.contains(item.id) : nil
+                    )
+                    .onTapGesture { tap(item) }
+                    .onLongPressGesture { longPress(item) }
+                    .accessibilityAction(named: selecting ? "Toggle selection" : "Select") { longPress(item) }
+                }
+            }
+            .padding(.horizontal, 16)
+            .animation(Motion.list, value: items.map(\.id))
+        }
+    }
+
+    private func tap(_ item: MediaLibraryItem) {
+        guard selecting else {
+            navigate(.mediaDetail(item.target))
+            return
+        }
+        toggle(item)
+    }
+
+    private func longPress(_ item: MediaLibraryItem) {
+        Haptics.play(.press)
+        if selecting {
+            toggle(item)
+        } else {
+            selecting = true
+            selection = [item.id]
+        }
+    }
+
+    private func toggle(_ item: MediaLibraryItem) {
+        Haptics.play(.selection)
+        if selection.contains(item.id) {
+            selection.remove(item.id)
+        } else {
+            selection.insert(item.id)
+        }
+        if selection.isEmpty {
+            endSelection()
+        }
+    }
+
+    private func endSelection() {
+        selecting = false
+        selection = []
+    }
+
+    private var selectedItems: [MediaLibraryItem] {
+        model.items.filter { selection.contains($0.id) }
+    }
+
+    // MARK: Selection bar
+
+    private var selectionBar: some View {
+        HStack(spacing: 0) {
+            barButton("Categories", systemImage: "folder") { categorizing = selectedItems }
+            barButton("Watched", systemImage: "checkmark.circle") { markSeen(true) }
+            barButton("Unwatched", systemImage: "circle") { markSeen(false) }
+            barButton("Remove", systemImage: "trash", destructive: true) { removeSelected() }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(palette.surface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) {
+            Rectangle().fill(.primary.opacity(0.1)).frame(height: 0.5)
+        }
+    }
+
+    private func barButton(
+        _ title: String,
+        systemImage: String,
+        destructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage).font(.system(size: 19))
+                Text(title).font(.caption2.weight(.medium))
+            }
+            .foregroundStyle(destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func markSeen(_ seen: Bool) {
+        let ids = Array(selection)
+        Task {
+            try? await app.database.setAllSeen(mediaIDs: ids, seen)
+            Haptics.play(.success)
+            endSelection()
+            store.libraryChanged()
+        }
+    }
+
+    private func removeSelected() {
+        let ids = Array(selection)
+        Task {
+            for id in ids {
+                try? await app.database.setMediaFavorite(mediaID: id, false)
+            }
+            Haptics.play(.success)
+            endSelection()
+            store.libraryChanged()
+        }
+    }
+
+    private func applyCategories(_ checks: [Int64: MediaCategoryCheck], to items: [MediaLibraryItem]) {
+        let changes = MediaCategorySelection.apply(checks, to: items)
+        Task {
+            for (id, categories) in changes {
+                try? await app.database.setMediaCategories(mediaID: id, categories)
+            }
+            endSelection()
+            store.libraryChanged()
+        }
+    }
+
+    private func resume(_ item: MediaHistoryItem) {
+        Task {
+            do {
+                playback = try await MediaPlaybackBuilder.resume(item, app: app, incognito: preferences.incognitoMode)
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// The empty library: what the mode is for and where to start.
+struct MediaEmptyState: View {
+    let mode: MediaMode
+
+    @Environment(\.navigate) private var navigate
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(mode == .anime ? "No anime yet" : "No shows or movies yet", systemImage: mode.libraryTabImage)
+        } description: {
+            Text(mode == .anime
+                ? "Find a series in Browse and add it to your library. It shows up here with your progress."
+                : "Find movies and shows in Browse › Discover. Titles you add show up here.")
+        } actions: {
+            if mode == .anime {
+                Button("Browse sources") { MediaTabSwitch.request(.browse) }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+            }
+        }
+    }
+}
+
+/// Lets a page ask the shell for another tab (the empty library's "Browse sources").
+@MainActor
+@Observable
+final class MediaTabSwitch {
+    static let shared = MediaTabSwitch()
+    var requested: RootView.Tab?
+    /// A page to push on the current tab.
+    var requestedRoute: Route?
+
+    static func request(_ tab: RootView.Tab) {
+        shared.requested = tab
+    }
+}

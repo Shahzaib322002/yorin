@@ -1,0 +1,47 @@
+{
+  "data": [
+    {
+      "id": "321557",
+      "type": "mappings",
+      "links": {
+        "self": "https://kitsu.io/api/edge/mappings/321557"
+      },
+      "attributes": {
+        "externalSite": "anilist/anime",
+        "externalId": "154587"
+      },
+      "relationships": {
+        "item": {
+          "links": {
+            "self": "https://kitsu.io/api/edge/mappings/321557/relationships/item",
+            "related": "https://kitsu.io/api/edge/mappings/321557/item"
+          },
+          "data": {
+            "type": "anime",
+            "id": "46474"
+          }
+        }
+      }
+    }
+  ],
+  "included": [
+    {
+      "id": "46474",
+      "type": "anime",
+      "links": {
+        "self": "https://kitsu.io/api/edge/anime/46474"
+      },
+      "attributes": {
+        "subtype": "TV",
+        "episodeCount": 28
+      }
+    }
+  ],
+  "meta": {
+    "count": 1
+  },
+  "links": {
+    "first": "https://kitsu.io/api/edge/mappings?fields%5Banime%5D=subtype%2CepisodeCount&fields%5Bmappings%5D=externalSite%2CexternalId%2Citem&filter%5BexternalId%5D=154587&filter%5BexternalSite%5D=anilist%2Fanime&include=item&page%5Blimit%5D=10&page%5Boffset%5D=0",
+    "last": "https://kitsu.io/api/edge/mappings?fields%5Banime%5D=subtype%2CepisodeCount&fields%5Bmappings%5D=externalSite%2CexternalId%2Citem&filter%5BexternalId%5D=154587&filter%5BexternalSite%5D=anilist%2Fanime&include=item&page%5Blimit%5D=10&page%5Boffset%5D=0"
+  }
+}

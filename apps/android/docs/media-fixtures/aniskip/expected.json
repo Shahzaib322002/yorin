@@ -1,0 +1,22 @@
+{
+  "request": {
+    "malId": 21,
+    "episode": 5,
+    "durationMs": 1420500,
+    "url": "https://api.aniskip.com/v2/skip-times/21/5?types=op&types=ed&types=mixed-op&types=mixed-ed&types=recap&episodeLength=1420",
+    "cacheKey": "aniskip:21:5",
+    "cacheTtlMs": 604800000
+  },
+  "responses": {
+    "found.json": {
+      "status": 200,
+      "segments": [
+        { "type": "recap", "startMs": 0, "endMs": 40500 },
+        { "type": "op", "startMs": 85123, "endMs": 175000 },
+        { "type": "ed", "startMs": 1300400, "endMs": 1390900 },
+        { "type": "mixed-ed", "startMs": 1395000, "endMs": 1420500 }
+      ]
+    },
+    "not-found.json": { "status": 404, "segments": [] }
+  }
+}

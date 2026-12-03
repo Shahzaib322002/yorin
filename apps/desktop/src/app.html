@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.svg" />
+    <title>Yorin</title>
+    <!-- First paint, before app.css: the launch intro's background, so the window never flashes white. -->
+    <style>
+      html {
+        background: #0f1030;
+      }
+      @media (prefers-color-scheme: light) {
+        html {
+          background: #f6f1e6;
+        }
+      }
+    </style>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="off">
+    <div id="app" style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

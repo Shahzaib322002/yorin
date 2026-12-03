@@ -1,0 +1,163 @@
+{
+  "sniff": [
+    { "url": "https://a.example/x/index.m3u8?token=1", "container": "hls" },
+    { "url": "https://a.example/video.MP4", "container": "mp4" },
+    { "url": "https://a.example/v.m4v#t=5", "container": "mp4" },
+    { "url": "https://a.example/clip.mov", "container": "mp4" },
+    { "url": "https://a.example/movie.mkv?x=.m3u8", "container": "mkv" },
+    { "url": "https://a.example/playlist.m3u8/segment", "container": "hls" },
+    { "url": "https://a.example/stream", "container": "unknown" },
+    { "url": "https://a.example.m3u8", "container": "unknown" },
+    { "url": "not a url", "container": "unknown" },
+    { "url": "https://a.example/file.webm", "container": "unknown" }
+  ],
+  "skipClassify": [
+    ["op", "op"], ["OP", "op"], ["opening", "op"], ["intro", "op"], ["ed", "ed"], ["ending", "ed"], ["outro", "ed"],
+    ["credits", "ed"], ["mixed-op", "mixed-op"], ["Mixed-ED", "mixed-ed"], ["recap", "recap"], [" recap ", "recap"],
+    ["preview", null], ["", null]
+  ],
+  "skipLabels": [
+    { "type": "op", "label": "Skip Opening", "isEnding": false },
+    { "type": "mixed-op", "label": "Skip Opening", "isEnding": false },
+    { "type": "ed", "label": "Skip Ending", "isEnding": true },
+    { "type": "mixed-ed", "label": "Skip Ending", "isEnding": true },
+    { "type": "recap", "label": "Skip Recap", "isEnding": false }
+  ],
+  "skipSegments": [
+    { "type": "recap", "startMs": 0, "endMs": 40000 },
+    { "type": "op", "startMs": 85000, "endMs": 175000 },
+    { "type": "mixed-ed", "startMs": 1300000, "endMs": 1390000 }
+  ],
+  "autoSkip": [
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": 85000 },
+    { "posMs": 84999, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 173999, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": 85000 },
+    { "posMs": 174000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [85000], "resumePending": false, "expectStart": null },
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": true, "expectStart": null },
+    { "posMs": 90000, "op": false, "ed": true, "recap": true, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 10000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 10000, "op": false, "ed": false, "recap": true, "fired": [], "resumePending": false, "expectStart": 0 },
+    { "posMs": 1300000, "op": false, "ed": true, "recap": false, "fired": [], "resumePending": false, "expectStart": 1300000 },
+    { "posMs": 1300000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null }
+  ],
+  "pill": [
+    { "posMs": 90000, "op": false, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": 85000 },
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [85000], "resumePending": false, "expectStart": 85000 },
+    { "posMs": 90000, "op": true, "ed": false, "recap": false, "fired": [], "resumePending": true, "expectStart": 85000 },
+    { "posMs": 174500, "op": false, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 200000, "op": false, "ed": false, "recap": false, "fired": [], "resumePending": false, "expectStart": null },
+    { "posMs": 1350000, "op": true, "ed": false, "recap": true, "fired": [], "resumePending": false, "expectStart": 1300000 }
+  ],
+  "watched": [
+    { "posMs": 1260000, "durMs": 1400000, "edStartMs": null, "threshold": null, "expect": true },
+    { "posMs": 1259999, "durMs": 1400000, "edStartMs": null, "threshold": null, "expect": false },
+    { "posMs": 1000, "durMs": 0, "edStartMs": null, "threshold": null, "expect": false },
+    { "posMs": 1200000, "durMs": 1400000, "edStartMs": 1150000, "threshold": null, "expect": true },
+    { "posMs": 1150000, "durMs": 1400000, "edStartMs": 1150000, "threshold": null, "expect": true },
+    { "posMs": 1149999, "durMs": 1400000, "edStartMs": 1150000, "threshold": null, "expect": false },
+    { "posMs": 900000, "durMs": 1400000, "edStartMs": 800000, "threshold": null, "expect": false },
+    { "posMs": 980000, "durMs": 1400000, "edStartMs": 980000, "threshold": null, "expect": true },
+    { "posMs": 1190000, "durMs": 1400000, "edStartMs": null, "threshold": 0.85, "expect": true },
+    { "posMs": 1189999, "durMs": 1400000, "edStartMs": null, "threshold": 0.85, "expect": false }
+  ],
+  "persist": [
+    { "posMs": 30000, "lastGoodMs": 20000, "elapsedMs": 10000, "durMs": 1400000, "userSeek": false, "expect": true },
+    { "posMs": 200000, "lastGoodMs": 20000, "elapsedMs": 10000, "durMs": 1400000, "userSeek": false, "expect": false },
+    { "posMs": 200000, "lastGoodMs": 20000, "elapsedMs": 10000, "durMs": 1400000, "userSeek": true, "expect": true },
+    { "posMs": 70000, "lastGoodMs": 20000, "elapsedMs": 10000, "durMs": 1400000, "userSeek": false, "expect": true },
+    { "posMs": 70001, "lastGoodMs": 20000, "elapsedMs": 10000, "durMs": 1400000, "userSeek": false, "expect": false },
+    { "posMs": 1405000, "lastGoodMs": 1400000, "elapsedMs": 1000, "durMs": 1400000, "userSeek": true, "expect": true },
+    { "posMs": 1405001, "lastGoodMs": 1400000, "elapsedMs": 1000, "durMs": 1400000, "userSeek": true, "expect": false },
+    { "posMs": 10000, "lastGoodMs": 500000, "elapsedMs": 1000, "durMs": 1400000, "userSeek": false, "expect": true },
+    { "posMs": 5000000, "lastGoodMs": 4990000, "elapsedMs": 10000, "durMs": 0, "userSeek": false, "expect": true },
+    { "posMs": -1, "lastGoodMs": 0, "elapsedMs": 1000, "durMs": 1400000, "userSeek": false, "expect": false }
+  ],
+  "resume": [
+    { "savedMs": 30000, "durMs": 1400000, "edStartMs": null, "expect": 0 },
+    { "savedMs": 30001, "durMs": 1400000, "edStartMs": null, "expect": 30001 },
+    { "savedMs": 1300000, "durMs": 1400000, "edStartMs": null, "expect": 0 },
+    { "savedMs": 600000, "durMs": 0, "edStartMs": null, "expect": 600000 },
+    { "savedMs": 1200000, "durMs": 1400000, "edStartMs": 1150000, "expect": 0 },
+    { "savedMs": 1200000, "durMs": 1400000, "edStartMs": null, "expect": 1200000 }
+  ],
+  "nextEpisode": [
+    {
+      "episodes": [
+        { "id": "e1", "number": 1, "playable": true, "filler": false },
+        { "id": "e2", "number": 2, "playable": true, "filler": true },
+        { "id": "e3", "number": 3, "playable": false, "filler": false },
+        { "id": "e5", "number": 5, "playable": true, "filler": false },
+        { "id": "e4", "number": 4, "playable": true, "filler": true },
+        { "id": "e4.5", "number": 4.5, "playable": true, "filler": false }
+      ],
+      "cases": [
+        { "current": "e1", "skipFiller": false, "expect": "e2" },
+        { "current": "e1", "skipFiller": true, "expect": "e4.5" },
+        { "current": "e2", "skipFiller": false, "expect": "e4" },
+        { "current": "e4.5", "skipFiller": true, "expect": "e5" },
+        { "current": "e5", "skipFiller": false, "expect": null },
+        { "current": "missing", "skipFiller": false, "expect": null }
+      ]
+    },
+    {
+      "episodes": [
+        { "id": "a1", "number": 1, "playable": true, "filler": false },
+        { "id": "a2", "number": 2, "playable": true, "filler": true },
+        { "id": "a3", "number": 3, "playable": true, "filler": true }
+      ],
+      "cases": [
+        { "current": "a1", "skipFiller": true, "expect": "a2" },
+        { "current": "a2", "skipFiller": true, "expect": "a3" }
+      ]
+    }
+  ],
+  "quality": [
+    ["1080p", 1080, false], ["720", 720, false], ["4K", 2160, false], ["2160p HDR", 2160, false], ["auto", null, true],
+    ["Auto (HLS)", null, true], ["HD", null, false], [null, null, false]
+  ],
+  "ranker": {
+    "streams": [
+      { "label": "HD-1 Sub", "url": "https://s.example/1.m3u8", "quality": "auto", "kind": "sub", "audioLang": "ja" },
+      { "label": "HD-1 Dub", "url": "https://s.example/2.m3u8", "quality": "auto", "kind": "dub", "audioLang": "en" },
+      { "label": "MKV 1080", "url": "https://s.example/3.mkv", "quality": "1080p", "kind": "sub", "audioLang": "jpn" },
+      { "label": "MP4 720", "url": "https://s.example/4.mp4", "quality": "720p", "kind": "sub", "audioLang": "ja" },
+      { "label": "MP4 1080", "url": "https://s.example/5.mp4", "quality": "1080p", "kind": "sub", "audioLang": "ja" },
+      { "label": "Raw 480", "url": "https://s.example/6", "quality": "480", "kind": "raw", "audioLang": null },
+      { "label": "Dub 360", "url": "https://s.example/7.mp4", "quality": "360p", "kind": "dub", "audioLang": "en" }
+    ],
+    "cases": [
+      {
+        "name": "sub, no MKV engine",
+        "prefs": { "kind": "sub", "audioLang": null, "rememberedLabel": null, "quality": null, "supportsMKV": false },
+        "order": ["HD-1 Sub", "MP4 1080", "MP4 720", "HD-1 Dub", "Raw 480", "Dub 360", "MKV 1080"],
+        "unsupported": ["MKV 1080"]
+      },
+      {
+        "name": "sub, MKV engine",
+        "prefs": { "kind": "sub", "audioLang": null, "rememberedLabel": null, "quality": null, "supportsMKV": true },
+        "order": ["HD-1 Sub", "MP4 1080", "MKV 1080", "MP4 720", "HD-1 Dub", "Raw 480", "Dub 360"],
+        "unsupported": []
+      },
+      {
+        "name": "dub, English, 360p",
+        "prefs": { "kind": "dub", "audioLang": "eng", "rememberedLabel": null, "quality": 360, "supportsMKV": false },
+        "order": ["Dub 360", "HD-1 Dub", "HD-1 Sub", "Raw 480", "MP4 720", "MP4 1080", "MKV 1080"],
+        "unsupported": ["MKV 1080"]
+      },
+      {
+        "name": "remembered label wins",
+        "prefs": { "kind": "sub", "audioLang": null, "rememberedLabel": "MP4 720", "quality": null, "supportsMKV": false },
+        "order": ["MP4 720", "HD-1 Sub", "MP4 1080", "HD-1 Dub", "Raw 480", "Dub 360", "MKV 1080"],
+        "unsupported": ["MKV 1080"]
+      },
+      {
+        "name": "Japanese audio matches jpn",
+        "prefs": { "kind": null, "audioLang": "ja", "rememberedLabel": null, "quality": null, "supportsMKV": true },
+        "order": ["HD-1 Sub", "MP4 1080", "MKV 1080", "MP4 720", "HD-1 Dub", "Raw 480", "Dub 360"],
+        "unsupported": []
+      }
+    ]
+  }
+}

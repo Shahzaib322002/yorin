@@ -1,0 +1,30 @@
+import kotlin.Boolean;
+
+CREATE TABLE stremio_addon(
+    transport_url TEXT NOT NULL PRIMARY KEY,
+    manifest_json TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER AS Boolean NOT NULL DEFAULT 1,
+    added_at INTEGER NOT NULL DEFAULT 0
+);
+
+getAll:
+SELECT *
+FROM stremio_addon
+ORDER BY position, added_at;
+
+upsert:
+INSERT INTO stremio_addon(transport_url, manifest_json, position, enabled, added_at)
+VALUES (:transportUrl, :manifestJson, :position, :enabled, :addedAt)
+ON CONFLICT(transport_url) DO UPDATE SET
+    manifest_json = excluded.manifest_json,
+    position = excluded.position,
+    enabled = excluded.enabled;
+
+insertIfAbsent:
+INSERT OR IGNORE INTO stremio_addon(transport_url, manifest_json, position, enabled, added_at)
+VALUES (:transportUrl, :manifestJson, :position, :enabled, :addedAt);
+
+delete:
+DELETE FROM stremio_addon
+WHERE transport_url = :transportUrl;

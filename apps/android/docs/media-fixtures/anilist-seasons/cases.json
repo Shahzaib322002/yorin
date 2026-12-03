@@ -1,0 +1,80 @@
+{
+  "about": "Expected anime season rows (docs/anime-seasons.md). Each fixture is {current, responses}: the AniList rounds the walk made, saved by hand on 2026-11-30. 'current' here may differ from the fixture's: the walk must give the same row from any member.",
+  "walks": [
+    {
+      "fixture": "jjk.json",
+      "current": 113415,
+      "rounds": 3,
+      "seasons": [[113415, "S1"], [145064, "S2"], [172463, "S3"]],
+      "extras": [[131573, "Movie 1"], [192809, "Movie 2"], [204066, "Movie 3"]],
+      "header": "Season 1 of 3"
+    },
+    {
+      "fixture": "jjk.json",
+      "current": 145064,
+      "seasons": [[113415, "S1"], [145064, "S2"], [172463, "S3"]],
+      "extras": [[131573, "Movie 1"], [192809, "Movie 2"], [204066, "Movie 3"]],
+      "header": "Season 2 of 3"
+    },
+    {
+      "fixture": "aot.json",
+      "current": 16498,
+      "rounds": 4,
+      "seasons": [[16498, "S1"], [20958, "S2"], [99147, "S3"], [104578, "S3 P2"], [110277, "S4"], [131681, "S4 P2"]],
+      "extras": [[20811, "OVA"], [146984, "Special 1"], [162314, "Special 2"]],
+      "header": "Season 1 of 4"
+    },
+    {
+      "fixture": "aot.json",
+      "current": 104578,
+      "seasons": [[16498, "S1"], [20958, "S2"], [99147, "S3"], [104578, "S3 P2"], [110277, "S4"], [131681, "S4 P2"]],
+      "extras": [[20811, "OVA"], [146984, "Special 1"], [162314, "Special 2"]],
+      "header": "Season 3 of 4 · Part 2"
+    },
+    {
+      "fixture": "mob.json",
+      "current": 101338,
+      "rounds": 1,
+      "seasons": [[21507, "S1"], [101338, "S2"], [140439, "S3"]],
+      "extras": [],
+      "header": "Season 2 of 3"
+    },
+    {
+      "fixture": "kny.json",
+      "current": 101922,
+      "rounds": 4,
+      "seasons": [[101922, "S1"], [129874, "S2"], [142329, "S3"], [145139, "S4"], [166240, "S5"]],
+      "extras": [[112151, "Movie 1"], [178788, "Movie 2"]],
+      "header": "Season 1 of 5"
+    },
+    {
+      "fixture": "kny.json",
+      "current": 112151,
+      "seasons": [[101922, "S1"], [129874, "S2"], [142329, "S3"], [145139, "S4"], [166240, "S5"]],
+      "extras": [[112151, "Movie 1"], [178788, "Movie 2"]],
+      "header": null
+    }
+  ],
+  "renumbering": [
+    {"about": "continuous numbering, prior seasons known", "numbers": [25, 26, 27, 47], "count": 23, "prior": 24, "offset": 24},
+    {"about": "season numbering already", "numbers": [1, 2, 3, 23], "count": 23, "prior": 24, "offset": 0},
+    {"about": "a part numbered on from its first half", "numbers": [13, 14, 22], "count": 10, "prior": 49, "offset": 12},
+    {"about": "airing, count unknown, continuous", "numbers": [25, 26], "count": null, "prior": 24, "offset": 24},
+    {"about": "unknown counts, nothing to go on", "numbers": [25, 26], "count": null, "prior": null, "offset": 0},
+    {"about": "span bigger than the season: leave it", "numbers": [5, 40], "count": 12, "prior": 24, "offset": 0},
+    {"about": "recap 0 and half episodes ignored", "numbers": [0, 12.5, 13, 14, 24], "count": 12, "prior": 12, "offset": 12},
+    {"about": "empty", "numbers": [], "count": 12, "prior": 12, "offset": 0}
+  ],
+  "titles": [
+    {"title": "Jujutsu Kaisen 2nd Season", "season": 2, "part": null},
+    {"title": "JUJUTSU KAISEN Season 3: The Culling Game Part 1", "season": 3, "part": 1},
+    {"title": "Shingeki no Kyojin Season 3 Part 2", "season": 3, "part": 2},
+    {"title": "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen", "season": null, "part": 2},
+    {"title": "Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2", "season": 2, "part": 2},
+    {"title": "Spy x Family Cour 2", "season": null, "part": 2},
+    {"title": "Vinland Saga Season 2", "season": 2, "part": null},
+    {"title": "Kaguya-sama wa Kokurasetai: Ultra Romantic Third Season", "season": 3, "part": null},
+    {"title": "Mob Psycho 100 III", "season": null, "part": null},
+    {"title": "86 2nd Cour", "season": null, "part": 2}
+  ]
+}

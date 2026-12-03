@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Requests to add or bundle specific sources, sites or extension repositories are closed: Yorin ships none.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Apps
+      multiple: true
+      options:
+        - iOS
+        - Android
+        - Desktop
+        - Website
+        - All
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. Mockups or screenshots of similar apps are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues.
+          required: true

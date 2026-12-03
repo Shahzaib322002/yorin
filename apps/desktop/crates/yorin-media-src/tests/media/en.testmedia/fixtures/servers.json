@@ -1,0 +1,21 @@
+{
+  "servers": [
+    {
+      "name": "Alpha",
+      "url": "https://cdn.media.example.test/v/101/master.m3u8"
+    },
+    {
+      "name": "Beta",
+      "keyHex": "2b7e151628aed2a6abf7158809cf4f3c",
+      "ivHex": "000102030405060708090a0b0c0d0e0f",
+      "data": "dkmrrIEZskbO6Y6bEukZfQ=="
+    }
+  ],
+  "subtitles": [
+    {
+      "url": "https://cdn.media.example.test/subs/101.en.vtt",
+      "lang": "en",
+      "label": "English"
+    }
+  ]
+}

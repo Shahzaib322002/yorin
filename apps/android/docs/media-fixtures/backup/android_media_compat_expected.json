@@ -1,0 +1,481 @@
+{
+    "android_media_compat_manga_and_media": {
+        "animeCategories": [
+            {
+                "flags": 0,
+                "name": "Watching",
+                "order": 0
+            }
+        ],
+        "animeCount": 3,
+        "animeSources": [
+            {
+                "id": "4200000000000000001",
+                "name": "Fixture Anime"
+            },
+            {
+                "id": "8425771932667600381",
+                "name": "Stremio"
+            }
+        ],
+        "chapterCount": 2,
+        "durationMsTotal": 5700000,
+        "episodeCount": 3,
+        "extras": {
+            "appId": "shiori-android",
+            "formatVersion": 1,
+            "mediaSourceRepos": [
+                {
+                    "kind": "shiori",
+                    "name": "Fixture Repo",
+                    "signingKey": "abc123",
+                    "url": "https://example.invalid/media.json"
+                }
+            ],
+            "settings": [
+                {
+                    "key": "watched_percent",
+                    "type": "sint64",
+                    "value": 90
+                },
+                {
+                    "key": "autoplay",
+                    "type": "bool",
+                    "value": true
+                },
+                {
+                    "key": "subtitle_scale",
+                    "type": "double",
+                    "value": 1.25
+                },
+                {
+                    "key": "preferred_audio",
+                    "type": "string",
+                    "value": "ja"
+                },
+                {
+                    "key": "subtitle_langs",
+                    "type": "strings",
+                    "value": [
+                        "en",
+                        "pl"
+                    ]
+                },
+                {
+                    "key": "skip_delay",
+                    "type": "sint64",
+                    "value": -5
+                }
+            ],
+            "stremioAddons": [
+                {
+                    "addedAt": 1700000000000,
+                    "enabled": true,
+                    "position": 0,
+                    "transportUrl": "https://v3-cinemeta.strem.io/manifest.json"
+                }
+            ]
+        },
+        "historyCount": 1,
+        "kinds": {
+            "0": 2,
+            "1": 1
+        },
+        "mangaCount": 1,
+        "mangaOnlySha256": "7e35a50266a222313c77ac944dbd16ffb48c7a4e26914eb0df2e0377f8ed35e1",
+        "mangaTitles": [
+            "Fixture Manga"
+        ],
+        "positionMsTotal": 2252500,
+        "protobufSha256": "354dc577f280b171e9679a0d07d0c6dc550b3285754799a6888bb34ba8899df9",
+        "seenEpisodes": 1,
+        "topLevelFields": [
+            1,
+            2,
+            101,
+            500,
+            501,
+            502,
+            503,
+            7700
+        ],
+        "tracksBySyncId": {
+            "2": 1
+        },
+        "anime": [
+            {
+                "categories": [
+                    0
+                ],
+                "episodes": [
+                    {
+                        "bookmark": false,
+                        "durationMs": 1440000,
+                        "episodeNumber": 1.0,
+                        "filler": false,
+                        "name": "Episode 1",
+                        "positionMs": 1440000,
+                        "seasonNumber": 1.0,
+                        "seen": true,
+                        "url": "/anime/frieren/ep-1"
+                    },
+                    {
+                        "bookmark": true,
+                        "durationMs": 1440000,
+                        "episodeNumber": 2.0,
+                        "filler": true,
+                        "name": "Episode 2",
+                        "positionMs": 751000,
+                        "seasonNumber": 1.0,
+                        "seen": false,
+                        "url": "/anime/frieren/ep-2"
+                    }
+                ],
+                "externalIds": [
+                    {
+                        "provider": "anilist",
+                        "value": "154587"
+                    },
+                    {
+                        "provider": "mal",
+                        "value": "52991"
+                    }
+                ],
+                "favorite": true,
+                "history": [
+                    {
+                        "lastRead": 1700000200000,
+                        "readDuration": 751000,
+                        "url": "/anime/frieren/ep-2"
+                    }
+                ],
+                "id": "1",
+                "kind": 0,
+                "parentId": null,
+                "seasonNumber": -1.0,
+                "source": "4200000000000000001",
+                "stremioRef": null,
+                "title": "Frieren: Beyond Journey's End",
+                "tracking": [
+                    {
+                        "lastEpisodeSeen": 1.0,
+                        "mediaId": 154587,
+                        "score": 9.0,
+                        "status": 1,
+                        "syncId": 2,
+                        "totalEpisodes": 28
+                    }
+                ],
+                "url": "/anime/frieren",
+                "year": 2023
+            },
+            {
+                "categories": [],
+                "episodes": [
+                    {
+                        "bookmark": false,
+                        "durationMs": 2820000,
+                        "episodeNumber": 3.0,
+                        "filler": false,
+                        "name": "Bit by a Dead Bee",
+                        "positionMs": 61500,
+                        "seasonNumber": 2.0,
+                        "seen": false,
+                        "url": "series/tt0903747/2/3"
+                    }
+                ],
+                "externalIds": [
+                    {
+                        "provider": "imdb",
+                        "value": "tt0903747"
+                    }
+                ],
+                "favorite": true,
+                "history": [],
+                "id": "2",
+                "kind": 1,
+                "parentId": null,
+                "seasonNumber": 2.0,
+                "source": "8425771932667600381",
+                "stremioRef": {
+                    "id": "tt0903747",
+                    "type": "series"
+                },
+                "title": "Breaking Bad",
+                "tracking": [],
+                "url": "series/tt0903747",
+                "year": 2008
+            },
+            {
+                "categories": [],
+                "episodes": [],
+                "externalIds": [],
+                "favorite": false,
+                "history": [],
+                "id": "3",
+                "kind": 0,
+                "parentId": "1",
+                "seasonNumber": 0.0,
+                "source": "4200000000000000001",
+                "stremioRef": null,
+                "title": "Frieren Specials",
+                "tracking": [],
+                "url": "/anime/frieren-specials",
+                "year": null
+            }
+        ]
+    },
+    "android_media_compat_media_only": {
+        "animeCategories": [
+            {
+                "flags": 0,
+                "name": "Watching",
+                "order": 0
+            }
+        ],
+        "animeCount": 3,
+        "animeSources": [
+            {
+                "id": "4200000000000000001",
+                "name": "Fixture Anime"
+            },
+            {
+                "id": "8425771932667600381",
+                "name": "Stremio"
+            }
+        ],
+        "chapterCount": 0,
+        "durationMsTotal": 5700000,
+        "episodeCount": 3,
+        "extras": {
+            "appId": "shiori-android",
+            "formatVersion": 1,
+            "mediaSourceRepos": [
+                {
+                    "kind": "shiori",
+                    "name": "Fixture Repo",
+                    "signingKey": "abc123",
+                    "url": "https://example.invalid/media.json"
+                }
+            ],
+            "settings": [
+                {
+                    "key": "watched_percent",
+                    "type": "sint64",
+                    "value": 90
+                },
+                {
+                    "key": "autoplay",
+                    "type": "bool",
+                    "value": true
+                },
+                {
+                    "key": "subtitle_scale",
+                    "type": "double",
+                    "value": 1.25
+                },
+                {
+                    "key": "preferred_audio",
+                    "type": "string",
+                    "value": "ja"
+                },
+                {
+                    "key": "subtitle_langs",
+                    "type": "strings",
+                    "value": [
+                        "en",
+                        "pl"
+                    ]
+                },
+                {
+                    "key": "skip_delay",
+                    "type": "sint64",
+                    "value": -5
+                }
+            ],
+            "stremioAddons": [
+                {
+                    "addedAt": 1700000000000,
+                    "enabled": true,
+                    "position": 0,
+                    "transportUrl": "https://v3-cinemeta.strem.io/manifest.json"
+                }
+            ]
+        },
+        "historyCount": 1,
+        "kinds": {
+            "0": 2,
+            "1": 1
+        },
+        "mangaCount": 0,
+        "mangaOnlySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "mangaTitles": [],
+        "positionMsTotal": 2252500,
+        "protobufSha256": "3cada619c86f5d6c1d90e6950e4f154573d66d452536090f70955661b1abb513",
+        "seenEpisodes": 1,
+        "topLevelFields": [
+            500,
+            501,
+            502,
+            503,
+            7700
+        ],
+        "tracksBySyncId": {
+            "2": 1
+        },
+        "anime": [
+            {
+                "categories": [
+                    0
+                ],
+                "episodes": [
+                    {
+                        "bookmark": false,
+                        "durationMs": 1440000,
+                        "episodeNumber": 1.0,
+                        "filler": false,
+                        "name": "Episode 1",
+                        "positionMs": 1440000,
+                        "seasonNumber": 1.0,
+                        "seen": true,
+                        "url": "/anime/frieren/ep-1"
+                    },
+                    {
+                        "bookmark": true,
+                        "durationMs": 1440000,
+                        "episodeNumber": 2.0,
+                        "filler": true,
+                        "name": "Episode 2",
+                        "positionMs": 751000,
+                        "seasonNumber": 1.0,
+                        "seen": false,
+                        "url": "/anime/frieren/ep-2"
+                    }
+                ],
+                "externalIds": [
+                    {
+                        "provider": "anilist",
+                        "value": "154587"
+                    },
+                    {
+                        "provider": "mal",
+                        "value": "52991"
+                    }
+                ],
+                "favorite": true,
+                "history": [
+                    {
+                        "lastRead": 1700000200000,
+                        "readDuration": 751000,
+                        "url": "/anime/frieren/ep-2"
+                    }
+                ],
+                "id": "1",
+                "kind": 0,
+                "parentId": null,
+                "seasonNumber": -1.0,
+                "source": "4200000000000000001",
+                "stremioRef": null,
+                "title": "Frieren: Beyond Journey's End",
+                "tracking": [
+                    {
+                        "lastEpisodeSeen": 1.0,
+                        "mediaId": 154587,
+                        "score": 9.0,
+                        "status": 1,
+                        "syncId": 2,
+                        "totalEpisodes": 28
+                    }
+                ],
+                "url": "/anime/frieren",
+                "year": 2023
+            },
+            {
+                "categories": [],
+                "episodes": [
+                    {
+                        "bookmark": false,
+                        "durationMs": 2820000,
+                        "episodeNumber": 3.0,
+                        "filler": false,
+                        "name": "Bit by a Dead Bee",
+                        "positionMs": 61500,
+                        "seasonNumber": 2.0,
+                        "seen": false,
+                        "url": "series/tt0903747/2/3"
+                    }
+                ],
+                "externalIds": [
+                    {
+                        "provider": "imdb",
+                        "value": "tt0903747"
+                    }
+                ],
+                "favorite": true,
+                "history": [],
+                "id": "2",
+                "kind": 1,
+                "parentId": null,
+                "seasonNumber": 2.0,
+                "source": "8425771932667600381",
+                "stremioRef": {
+                    "id": "tt0903747",
+                    "type": "series"
+                },
+                "title": "Breaking Bad",
+                "tracking": [],
+                "url": "series/tt0903747",
+                "year": 2008
+            },
+            {
+                "categories": [],
+                "episodes": [],
+                "externalIds": [],
+                "favorite": false,
+                "history": [],
+                "id": "3",
+                "kind": 0,
+                "parentId": "1",
+                "seasonNumber": 0.0,
+                "source": "4200000000000000001",
+                "stremioRef": null,
+                "title": "Frieren Specials",
+                "tracking": [],
+                "url": "/anime/frieren-specials",
+                "year": null
+            }
+        ]
+    },
+    "android_media_compat_manga_only": {
+        "animeCategories": [],
+        "animeCount": 0,
+        "animeSources": [],
+        "chapterCount": 2,
+        "durationMsTotal": 0,
+        "episodeCount": 0,
+        "extras": {
+            "appId": "",
+            "formatVersion": 0,
+            "mediaSourceRepos": [],
+            "settings": [],
+            "stremioAddons": []
+        },
+        "historyCount": 0,
+        "kinds": {},
+        "mangaCount": 1,
+        "mangaOnlySha256": "7e35a50266a222313c77ac944dbd16ffb48c7a4e26914eb0df2e0377f8ed35e1",
+        "mangaTitles": [
+            "Fixture Manga"
+        ],
+        "positionMsTotal": 0,
+        "protobufSha256": "7e35a50266a222313c77ac944dbd16ffb48c7a4e26914eb0df2e0377f8ed35e1",
+        "seenEpisodes": 0,
+        "topLevelFields": [
+            1,
+            2,
+            101
+        ],
+        "tracksBySyncId": {},
+        "anime": []
+    }
+}

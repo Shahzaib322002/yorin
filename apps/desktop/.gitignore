@@ -1,0 +1,15 @@
+node_modules/
+.svelte-kit/
+build/
+target/
+src-tauri/gen/schemas/
+*.log
+.DS_Store
+
+# Tracker client ids for browser logins (see README, "Tracker clients")
+trackers.local.json
+# The Yorin account backend this build talks to (see README, "Yorin account backend")
+account.local.json
+
+# LGPL libmpv fetched for macOS release builds (scripts/fetch-libmpv.sh)
+src-tauri/libmpv/

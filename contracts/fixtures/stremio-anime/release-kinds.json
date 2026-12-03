@@ -1,0 +1,19 @@
+{
+  "_comment": "Sub/Dub for Stremio anime streams (docs/stremio-anime.md). kind: sub, dub or both. text = the stream's name, title and filename joined by newlines; title = the show title (its words never count). All names are synthetic.",
+  "cases": [
+    { "text": "Example Streams\n1080p\n[GroupA] Example Show - 01 (1080p) [ABCD1234].mkv\n👤 120 💾 1.4 GB ⚙️ ExampleSite", "title": "Example Show", "kind": "sub" },
+    { "text": "Example Streams\n4k\n[GroupB] Example Show - 01 [2160p H.265].mkv\n👤 3 💾 1.17 GB ⚙️ ExampleSite\n🇬🇧 / 🇨🇳 / 🇮🇩 / 🇹🇭", "title": "Example Show", "kind": "sub" },
+    { "text": "Example Streams\n1080p\n[GroupC] Example Show - 01 [1080p][Multiple Subtitle] [ENG][POR-BR][SPA-LA]", "title": "Example Show", "kind": "sub" },
+    { "text": "[XY+] Example Streams\n1080p\n[GroupD] Example Show (Season 1) [BD][1080p][HEVC 10bit x265][Dual Audio]\n💾 22 GB", "title": "Example Show", "kind": "both" },
+    { "text": "Sample Addon | XY ⚡\n1080p\nExample.Show.S01E01.1080p.WEB-DL.MULTi.AUDIO.x265-GroupE", "title": "Example Show", "kind": "both" },
+    { "text": "[XY⚡] Sample Addon 1080p\nExample Show The Long Road S01E01 1080p WEB-DL DUAL AAC2.0 H 264-GroupF", "title": "Example Show The Long Road", "kind": "both" },
+    { "text": "Sample Addon\n1080p\nSample Series S02E01 English Dub 1080p WEB-DL", "title": "Sample Series", "kind": "dub" },
+    { "text": "Example Streams\n720p\n[GroupG] Sample Series S2 - 01 [Dubbed][720p]", "title": "Sample Series", "kind": "dub" },
+    { "text": "Example Streams\n1080p\nSample Series 2nd Season - 01 [EngDub] 1080p", "title": "Sample Series", "kind": "dub" },
+    { "text": "Example Streams\n1080p\nSample Series S02E01 1080p Dublado PT-BR", "title": "Sample Series", "kind": "dub" },
+    { "text": "Example Streams\n1080p\n[GroupH] Sample Series S2 - 01 (English Audio) [1080p HEVC]", "title": "Sample Series", "kind": "dub" },
+    { "text": "Sample Addon\n1080p\nExample Show - 01 VOSTFR 1080p", "title": "Example Show", "kind": "sub" },
+    { "text": "Example Streams\n1080p\n[GroupA] Dubai Detective - 01 (1080p)", "title": "Dubai Detective", "kind": "sub" },
+    { "text": "Sample Addon\n720p\n[GroupI] Example Show S01E01 720p WEB-DL x264 (Multi-Subs)", "title": "Example Show", "kind": "sub" }
+  ]
+}

@@ -1,0 +1,13 @@
+// Local override for the YorinFriends target's Friends League backend. Copy this file to
+// apps/ios/Config/Friends.local.xcconfig (git-ignored). Config/Friends.xcconfig includes it with
+// `#include?` after its own values, so whatever you set here wins, and a clean clone builds without it.
+//
+// Forks and contributors: point these at your own Supabase project (backend/README.md), never at the
+// upstream project. Leave both empty to build with the League switched off ("League not configured").
+//
+// `//` starts a comment in xcconfig files, so write the URL without the scheme (abcdefgh.supabase.co;
+// the app adds https://) or as https:/$()/abcdefgh.supabase.co.
+// The key is the project's publishable (anon) key, never the service_role key.
+
+FRIENDS_SUPABASE_URL =
+FRIENDS_SUPABASE_KEY =

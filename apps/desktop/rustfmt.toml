@@ -1,0 +1,2 @@
+# The desktop Rust code is written to 120 columns; CI runs `cargo fmt --check` with this.
+max_width = 120

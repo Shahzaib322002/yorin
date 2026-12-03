@@ -1,0 +1,16 @@
+{
+  "id": "test.example.streams",
+  "version": "1.0.0",
+  "name": "Example Streams",
+  "description": "Synthetic stream add-on manifest: resource-level idPrefixes for IMDb and Kitsu ids.",
+  "catalogs": [],
+  "resources": [
+    {
+      "name": "stream",
+      "types": ["movie", "series", "anime"],
+      "idPrefixes": ["tt", "kitsu"]
+    }
+  ],
+  "types": ["movie", "series", "anime", "other"],
+  "behaviorHints": { "configurable": true, "configurationRequired": false }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: the animated launch intro (splash_icon_animated, 860 ms, at most 1000 ms allowed) -->
+    <style name="Theme.Tachiyomi.SplashScreen" parent="Base.Theme.Tachiyomi.SplashScreen">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_animated</item>
+        <item name="windowSplashScreenAnimationDuration">860</item>
+    </style>
+</resources>

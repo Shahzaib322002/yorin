@@ -1,0 +1,14 @@
+--swiftversion 6.0
+--exclude .build,DerivedData
+
+--indent 4
+--maxwidth 120
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--closingparen balanced
+--trimwhitespace always
+--stripunusedargs closure-only
+--self remove
+--importgrouping testable-bottom
+--disable wrapMultilineStatementBraces

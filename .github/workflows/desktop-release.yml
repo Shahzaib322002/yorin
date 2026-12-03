@@ -1,0 +1,358 @@
+# Yorin Desktop release (docs/RELEASING-DESKTOP.md, plan §7): macOS arm64 + x64 (.dmg, updater .app.tar.gz; Developer
+# ID signed and notarized when the Apple secrets exist, ad-hoc signed otherwise), Windows x64 (NSIS -setup.exe, .msi)
+# and Linux x64 (AppImage, .deb; GitHub-hosted, only when the repo is public or vars.YORIN_LINUX_BUILD == 'true'),
+# each updater bundle with its minisign .sig, and latest.json, uploaded to a DRAFT
+# release `v<version>` on yorinapp/yorin-desktop. Publishing that draft (not as a prerelease) is what installed apps see.
+#
+# Trigger: push a tag `desktop-v<version>` (it must equal apps/desktop/src-tauri/tauri.conf.json "version"), or run it
+# from the Actions tab (uses that version). Secrets (user-set, never printed; see docs/RELEASING-DESKTOP.md):
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   updater key (required)
+#   YORIN_DESKTOP_RELEASE_TOKEN                                     PAT, Contents read/write on yorinapp/yorin-desktop
+#                                                                   (fine-grained, resource owner yorinapp)
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY       Developer ID Application (optional)
+#   APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_API_PRIVATE_KEY                   notarization, App Store Connect key
+#     or APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID                 notarization, Apple ID (optional)
+# Variables (vars.*, public values): YORIN_ACCOUNT_URL, YORIN_ACCOUNT_KEY   the Yorin account backend (required here)
+#   YORIN_LINUX_BUILD = 'true'   build Linux while the repo is still private (GitHub-hosted minutes; public repos always do)
+name: Desktop release
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_REPO: yorinapp/yorin-desktop
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/desktop
+
+jobs:
+  prepare:
+    name: Draft release
+    if: github.repository == 'yorinapp/yorin-private'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Version
+        id: version
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          pkg=$(jq -r .version package.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ "$version" != "$pkg" || "$version" != "$cargo" ]]; then
+            echo "::error::versions differ: tauri.conf.json $version, package.json $pkg, Cargo.toml $cargo (scripts/set-version.sh)"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "desktop-v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the app version $version (expected desktop-v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Required secrets
+        env:
+          UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RELEASE_TOKEN: ${{ secrets.YORIN_DESKTOP_RELEASE_TOKEN }}
+          ACCOUNT_URL: ${{ vars.YORIN_ACCOUNT_URL }}
+          ACCOUNT_KEY: ${{ vars.YORIN_ACCOUNT_KEY }}
+        run: |
+          missing=()
+          [[ -n "$UPDATER_KEY" ]] || missing+=(TAURI_SIGNING_PRIVATE_KEY)
+          [[ -n "$RELEASE_TOKEN" ]] || missing+=(YORIN_DESKTOP_RELEASE_TOKEN)
+          if (( ${#missing[@]} )); then
+            echo "::error::missing repository secrets: ${missing[*]} (docs/RELEASING-DESKTOP.md)"
+            exit 1
+          fi
+          # The account backend (apps/desktop/README.md, "Yorin account backend"): required for official releases,
+          # optional elsewhere (a build without it has the account feature off).
+          if [[ -z "$ACCOUNT_URL" || -z "$ACCOUNT_KEY" ]]; then
+            if [[ "$GITHUB_REPOSITORY" == yorinapp/yorin-private ]]; then
+              echo "::error::missing repository variables YORIN_ACCOUNT_URL / YORIN_ACCOUNT_KEY"
+              exit 1
+            fi
+            echo "::warning::no YORIN_ACCOUNT_URL / YORIN_ACCOUNT_KEY variables: this build has no Yorin account"
+          fi
+      - name: Release notes
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          VERSION: ${{ steps.version.outputs.version }}
+          # Same gate as the build-linux job.
+          LINUX: ${{ !github.event.repository.private || vars.YORIN_LINUX_BUILD == 'true' }}
+        run: |
+          platforms="macOS and Windows" linux=""
+          if [[ "$LINUX" == true ]]; then
+            platforms="macOS, Windows and Linux"
+            linux="- **Linux** x64: \`Yorin_${VERSION}_linux_x64.AppImage\` (chmod +x, then run; updates itself) or \`Yorin_${VERSION}_linux_x64.deb\` (\`sudo apt install ./Yorin_${VERSION}_linux_x64.deb\`). Video plays through the webview (HLS) on Linux."
+          fi
+          if [[ -n "$APPLE_CERTIFICATE" ]]; then
+            mac="- **macOS** 12 or later (Apple silicon: \`macos_arm64\`, Intel: \`macos_x64\`): open the .dmg and drag Yorin to Applications. Signed with a Developer ID."
+          else
+            mac="- **macOS** 12 or later (Apple silicon: \`macos_arm64\`, Intel: \`macos_x64\`): open the .dmg and drag Yorin to Applications. This build is not signed by Apple yet, so macOS blocks the first launch: right-click Yorin › Open (macOS 14 and earlier), or try to open it once, then System Settings › Privacy & Security › Open Anyway (macOS 15+). Terminal: \`xattr -dr com.apple.quarantine /Applications/Yorin.app\`. Updates install without this."
+          fi
+          # "What's new" comes from apps/desktop/RELEASE_NOTES.md (this job runs in apps/desktop; bullets for this release); the app's update sheet shows only it.
+          whatsnew=$(cat RELEASE_NOTES.md 2>/dev/null || echo "- Fixes and improvements.")
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Yorin $VERSION for $platforms.
+
+          ## What's new
+
+          $whatsnew
+
+          ## Install
+
+          $mac
+          - **Windows** 10/11 x64: run \`Yorin_${VERSION}_windows_x64-setup.exe\` (per-user, no admin). The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": More info › Run anyway.
+          $linux
+
+          Installed apps update themselves from here. Video plays through the built-in player on macOS and Windows (LGPL libmpv, see NOTICE in the app's licenses folder).
+          EOF
+      - name: Find or create the draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_DESKTOP_RELEASE_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          id=$(RELEASE_NOTES_FILE="$RUNNER_TEMP/notes.md" node scripts/release.mjs prepare)
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    # Self-hosted runners: only in the main repository, never in a fork (docs/SELF_HOSTED_RUNNERS.md).
+    if: github.repository == 'yorinapp/yorin-private'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: '["self-hosted", "yorin-mac"]'
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+            libmpv: arm64
+          - name: macOS x64
+            os: '["self-hosted", "yorin-mac"]'
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+            libmpv: amd64
+          - name: Windows x64
+            os: '["self-hosted", "yorin-win"]'
+            target: x86_64-pc-windows-msvc
+            # NSIS only: WiX's MSI validation (ICE) can't run under the self-hosted runner's service account.
+            bundles: nsis
+            libmpv: windows-x64
+          # Linux x64 is its own GitHub-hosted job (build-linux below), gated on private-repo minutes.
+    # macOS and Windows build on the owner's machines (docs/SELF_HOSTED_RUNNERS.md).
+    runs-on: ${{ startsWith(matrix.os, '[') && fromJSON(matrix.os) || matrix.os }}
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      # The Yorin account backend, compiled in (repository variables, not secrets: the key is publishable).
+      YORIN_ACCOUNT_URL: ${{ vars.YORIN_ACCOUNT_URL }}
+      YORIN_ACCOUNT_KEY: ${{ vars.YORIN_ACCOUNT_KEY }}
+    steps:
+      # Test fixtures are compared byte for byte; never let Git rewrite line endings.
+      - name: Keep line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Node first: pnpm's installer needs npm, which self-hosted runners don't have on PATH by default.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop -> target
+          key: release-${{ matrix.target }}
+      - name: Install UI dependencies
+        run: pnpm install --frozen-lockfile
+
+      # macOS and Windows ship media-kit's LGPL libmpv (pinned, sha256-checked): in Contents/Frameworks, and as
+      # libmpv-2.dll next to Yorin.exe.
+      - name: LGPL libmpv
+        run: scripts/fetch-libmpv.sh ${{ matrix.libmpv }}
+
+      # Exports the Apple variables only when their secrets are set: Tauri treats an empty APPLE_CERTIFICATE as "import
+      # this certificate" and fails. Without a certificate the app is signed ad hoc ("-").
+      - name: Apple signing and notarization (when configured)
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          put() { { echo "$1<<__YORIN_EOF__"; echo "$2"; echo "__YORIN_EOF__"; } >> "$GITHUB_ENV"; }
+          if [[ -z "$CERT" ]]; then
+            put APPLE_SIGNING_IDENTITY "-"
+            echo "::notice::No APPLE_CERTIFICATE secret: ad-hoc signing, no notarization (docs/RELEASING-DESKTOP.md §7)."
+            exit 0
+          fi
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_SIGNING_IDENTITY is not (e.g. 'Developer ID Application: Name (TEAMID)')"
+            exit 1
+          fi
+          put APPLE_CERTIFICATE "$CERT"
+          put APPLE_CERTIFICATE_PASSWORD "$CERT_PASSWORD"
+          put APPLE_SIGNING_IDENTITY "$IDENTITY"
+          put KEYCHAIN_PASSWORD "$(openssl rand -hex 24)"
+          if [[ -n "$API_KEY_ID" && -n "$API_ISSUER" && -n "$API_PRIVATE_KEY" ]]; then
+            key="$RUNNER_TEMP/AuthKey_$API_KEY_ID.p8"
+            printf '%s\n' "$API_PRIVATE_KEY" > "$key"
+            put APPLE_API_KEY "$API_KEY_ID"
+            put APPLE_API_ISSUER "$API_ISSUER"
+            put APPLE_API_KEY_PATH "$key"
+            echo "Developer ID signing, notarization with the App Store Connect API key."
+          elif [[ -n "$ID" && -n "$PASSWORD" && -n "$TEAM_ID" ]]; then
+            put APPLE_ID "$ID"
+            put APPLE_PASSWORD "$PASSWORD"
+            put APPLE_TEAM_ID "$TEAM_ID"
+            echo "Developer ID signing, notarization with the Apple ID."
+          else
+            echo "::warning::Developer ID signing without notarization (no APPLE_API_* or APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID secrets)."
+          fi
+
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          args=(--target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --ci)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args+=(--config src-tauri/tauri.libmpv.conf.json)
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            args+=(--config src-tauri/tauri.libmpv-windows.conf.json)
+          fi
+          pnpm tauri build "${args[@]}"
+
+      - name: Check the macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          app=$(ls -d target/${{ matrix.target }}/release/bundle/macos/*.app)
+          ls "$app/Contents/Frameworks/libmpv.dylib" "$app/Contents/Resources/licenses/NOTICE.md"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Signature)=" || true
+          if [[ -n "${APPLE_API_KEY:-}${APPLE_ID:-}" ]]; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          fi
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_DESKTOP_RELEASE_TOKEN }}
+        run: |
+          node scripts/release.mjs collect ${{ matrix.target }} release-out
+          node scripts/release.mjs upload release-out/*
+
+  # Linux x64 on a GitHub-hosted runner (AppImage + .deb). Costs Actions minutes while the repo is private, so it runs
+  # only when the repo is public or the repo variable YORIN_LINUX_BUILD is 'true'. No libmpv: Linux plays through hls.js.
+  build-linux:
+    name: Linux x64
+    needs: prepare
+    if: ${{ !github.event.repository.private || vars.YORIN_LINUX_BUILD == 'true' }}
+    # ubuntu-22.04: the AppImage links the oldest glibc we support.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      YORIN_ACCOUNT_URL: ${{ vars.YORIN_ACCOUNT_URL }}
+      YORIN_ACCOUNT_KEY: ${{ vars.YORIN_ACCOUNT_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages (WebKitGTK 4.1)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop -> target
+          key: release-x86_64-unknown-linux-gnu
+      - name: Install UI dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --target x86_64-unknown-linux-gnu --bundles appimage,deb --ci
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_DESKTOP_RELEASE_TOKEN }}
+        run: |
+          node scripts/release.mjs collect x86_64-unknown-linux-gnu release-out
+          node scripts/release.mjs upload release-out/*
+
+  updater-json:
+    name: latest.json
+    needs: [prepare, build, build-linux]
+    # Runs when macOS/Windows succeeded and Linux either succeeded or was skipped by its gate.
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build-linux.result) }}
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      # latest.json must then carry linux-x86_64 too.
+      YORIN_LINUX: ${{ needs.build-linux.result == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Build and upload latest.json
+        env:
+          GH_TOKEN: ${{ secrets.YORIN_DESKTOP_RELEASE_TOKEN }}
+        run: node scripts/release.mjs latest-json
+      - name: Summary
+        run: |
+          {
+            echo "### Yorin $VERSION"
+            echo "Draft release on [$RELEASE_REPO](https://github.com/$RELEASE_REPO/releases) with latest.json."
+            echo "Publish it (not as a prerelease) to ship the update."
+          } >> "$GITHUB_STEP_SUMMARY"

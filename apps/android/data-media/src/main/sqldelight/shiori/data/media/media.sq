@@ -1,0 +1,130 @@
+import kotlin.Boolean;
+
+CREATE TABLE media(
+    id INTEGER NOT NULL PRIMARY KEY,
+    kind INTEGER NOT NULL DEFAULT 0,
+    source_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    genre TEXT,
+    status INTEGER NOT NULL DEFAULT 0,
+    thumbnail_url TEXT,
+    background_url TEXT,
+    year INTEGER,
+    favorite INTEGER AS Boolean NOT NULL DEFAULT 0,
+    date_added INTEGER NOT NULL DEFAULT 0,
+    episode_flags INTEGER NOT NULL DEFAULT 0,
+    viewer_flags INTEGER NOT NULL DEFAULT 0,
+    update_strategy INTEGER NOT NULL DEFAULT 0,
+    initialized INTEGER AS Boolean NOT NULL DEFAULT 0,
+    last_update INTEGER NOT NULL DEFAULT 0,
+    parent_id INTEGER,
+    season_number REAL NOT NULL DEFAULT -1,
+    fetch_type INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (source_id, url),
+    FOREIGN KEY(parent_id) REFERENCES media (id)
+    ON DELETE SET NULL
+);
+
+CREATE INDEX media_favorite_index ON media(favorite) WHERE favorite = 1;
+CREATE INDEX media_parent_id_index ON media(parent_id);
+
+getById:
+SELECT *
+FROM media
+WHERE id = :id;
+
+getByUrlAndSourceId:
+SELECT *
+FROM media
+WHERE url = :url AND source_id = :sourceId;
+
+getFavorites:
+SELECT *
+FROM media
+WHERE favorite = 1
+ORDER BY title;
+
+getWatchedNotInLibrary:
+SELECT M.*
+FROM media M
+WHERE M.favorite = 0
+AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0);
+
+getFavoritesPage:
+SELECT *
+FROM media
+WHERE favorite = 1
+AND (title > :afterTitle OR (title = :afterTitle AND id > :afterId))
+ORDER BY title, id
+LIMIT :limit;
+
+getFavoriteIds:
+SELECT id
+FROM media
+WHERE favorite = 1;
+
+getWatchedNotInLibraryPage:
+SELECT M.*
+FROM media M
+WHERE M.favorite = 0
+AND M.id > :afterId
+AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0)
+ORDER BY M.id
+LIMIT :limit;
+
+getWatchedNotInLibraryIds:
+SELECT M.id
+FROM media M
+WHERE M.favorite = 0
+AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0);
+
+insert:
+INSERT INTO media(
+    kind, source_id, url, title, description, genre, status, thumbnail_url, background_url, year, favorite,
+    date_added, episode_flags, viewer_flags, update_strategy, initialized, last_update, parent_id, season_number,
+    fetch_type, notes
+)
+VALUES (
+    :kind, :sourceId, :url, :title, :description, :genre, :status, :thumbnailUrl, :backgroundUrl, :year, :favorite,
+    :dateAdded, :episodeFlags, :viewerFlags, :updateStrategy, :initialized, :lastUpdate, :parentId, :seasonNumber,
+    :fetchType, :notes
+)
+RETURNING id;
+
+update:
+UPDATE media SET
+    kind = :kind,
+    title = :title,
+    description = :description,
+    genre = :genre,
+    status = :status,
+    thumbnail_url = :thumbnailUrl,
+    background_url = :backgroundUrl,
+    year = :year,
+    favorite = :favorite,
+    date_added = :dateAdded,
+    episode_flags = :episodeFlags,
+    viewer_flags = :viewerFlags,
+    update_strategy = :updateStrategy,
+    initialized = :initialized,
+    last_update = :lastUpdate,
+    parent_id = :parentId,
+    season_number = :seasonNumber,
+    fetch_type = :fetchType,
+    notes = :notes
+WHERE id = :id;
+
+moveSource:
+UPDATE media SET source_id = :sourceId, url = :url
+WHERE id = :id;
+
+setParent:
+UPDATE media SET parent_id = :parentId
+WHERE id = :id;
+
+delete:
+DELETE FROM media
+WHERE id = :id;

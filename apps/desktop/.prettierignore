@@ -1,0 +1,21 @@
+.svelte-kit/
+build/
+node_modules/
+src-tauri/target/
+target/
+src-tauri/gen/
+pnpm-lock.yaml
+src/lib/ipc/bindings.ts
+static/fonts/
+src/lib/ds/tokens/tokens.css
+*.md
+src-tauri/icons/
+src-tauri/capabilities/
+crates/*/tools/*/.build/
+crates/*/migrations/
+crates/yorin-js/tests/extensions/
+crates/yorin-js/src/prelude.js
+crates/yorin-media-src/tests/media/
+crates/yorin-media-src/src/media-prelude.js
+# Golden sync files: their exact bytes are compared.
+crates/yorin-sync/tests/fixtures/

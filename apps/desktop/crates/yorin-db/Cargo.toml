@@ -1,0 +1,14 @@
+[package]
+name = "yorin-db"
+description = "Yorin's SQLite database: the iOS schema (J2K v20 + media_* + sync), migrations and repositories."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+thiserror.workspace = true
+serde.workspace = true
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+yorin-core = { path = "../yorin-core" }

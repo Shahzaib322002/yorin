@@ -1,0 +1,118 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "MangaKit",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "MangaCore", targets: ["MangaCore"]),
+        .library(name: "SourceRuntime", targets: ["SourceRuntime"]),
+        .library(name: "ExtensionRuntime", targets: ["ExtensionRuntime"]),
+        .library(name: "MangaData", targets: ["MangaData"]),
+        .library(name: "AixRuntime", targets: ["AixRuntime"]),
+        .library(name: "MangaSync", targets: ["MangaSync"]),
+        .library(name: "MediaCore", targets: ["MediaCore"]),
+        .library(name: "MediaRuntime", targets: ["MediaRuntime"]),
+        .library(name: "YorinAccount", targets: ["YorinAccount"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.14.3"),
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0"),
+        // WebAssembly interpreter for Aidoku sources. 0.2.x is the last line that supports iOS 17;
+        // newer releases need iOS 18.
+        .package(url: "https://github.com/swiftwasm/WasmKit.git", .upToNextMinor(from: "0.2.1")),
+        // WasmKit 0.2 does not build against swift-system 1.6+ (its `Stat` type clashes), so the
+        // resolution is held below that.
+        .package(url: "https://github.com/apple/swift-system.git", "1.5.0" ..< "1.6.0"),
+    ],
+    targets: [
+        // Models, the `Source` protocol and source-ID generation.
+        .target(name: "MangaCore"),
+
+        // HTTP, HTML, JavaScript, WebView and image-transform services that sources run on.
+        .target(
+            name: "SourceRuntime",
+            dependencies: ["MangaCore", "SwiftSoup"]
+        ),
+
+        // Downloadable JavaScript extensions: the JavaScriptCore host API, the `Source` adapter,
+        // and the extension repository client. See the extension repo's README for the contract.
+        .target(
+            name: "ExtensionRuntime",
+            dependencies: ["MangaCore", "SourceRuntime", "SwiftSoup"]
+        ),
+
+        // Aidoku sources (`.aix` packages): a WebAssembly host implementing the aidoku-rs ABI, the
+        // `Source` adapter, and the source-list client. See README "Aidoku sources".
+        .target(
+            name: "AixRuntime",
+            dependencies: [
+                "MangaCore",
+                "SourceRuntime",
+                "SwiftSoup",
+                "WasmKit",
+                .product(name: "SystemPackage", package: "swift-system"),
+            ]
+        ),
+
+        // GRDB schema, migrations and repositories.
+        .target(
+            name: "MangaData",
+            dependencies: ["MangaCore", .product(name: "GRDB", package: "GRDB.swift")]
+        ),
+
+        // Folder sync between devices: each install writes its own file in a shared folder
+        // (iCloud Drive works without entitlements) and merges everyone else's. The merge and
+        // change tracking live in MangaData (`Sync/`).
+        .target(name: "MangaSync", dependencies: ["MangaData"]),
+
+        // Player logic shared with the Android app: subtitle and HLS parsing, skip and progress rules, stream
+        // ranking, episode mapping, AniSkip and OpenSubtitles. Foundation only. Tests read the shared fixtures in
+        // contracts/fixtures (monorepo root).
+        .target(name: "MediaCore"),
+
+        // Media (anime) sources: one JavaScriptCore context per source running the extension repo's
+        // media prelude (docs/MEDIA-HOST.md there), the `__mediaHost` bridge, and the media repo client.
+        // See docs/media-runtime.md.
+        .target(
+            name: "MediaRuntime",
+            dependencies: ["MediaCore", "SourceRuntime", "MangaData"],
+            resources: [.copy("Resources/media-prelude.js"), .copy("Resources/media-prelude.sha256")]
+        ),
+
+        // Optional Yorin accounts (both app builds): sign-in (OAuth PKCE, QR sign-in), the session in the Keychain,
+        // profile and devices, cloud sync of library, progress and categories, friends, recommendations and the
+        // feed. The contract is contracts/fixtures/sync/README.md; the row mapping and merge live in MangaData
+        // (`Cloud/`).
+        .target(name: "YorinAccount", dependencies: ["MangaData"]),
+
+        // Test helpers shared by the test targets (a URLProtocol stub). Not shipped in the app.
+        .target(name: "TestSupport"),
+
+        .testTarget(name: "MangaCoreTests", dependencies: ["MangaCore"]),
+        .testTarget(name: "SourceRuntimeTests", dependencies: ["SourceRuntime", "TestSupport"]),
+        .testTarget(
+            name: "ExtensionRuntimeTests",
+            dependencies: ["ExtensionRuntime", "TestSupport"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(name: "MangaDataTests", dependencies: ["MangaData"]),
+        .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore"]),
+        .testTarget(
+            name: "MediaRuntimeTests",
+            dependencies: ["MediaRuntime", "MediaCore", "MangaData", "TestSupport"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(name: "MangaSyncTests", dependencies: ["MangaSync", "MangaData"]),
+        .testTarget(
+            name: "YorinAccountTests",
+            dependencies: ["YorinAccount", "MangaData", "MangaCore", "TestSupport", .product(name: "GRDB", package: "GRDB.swift")]
+        ),
+        .testTarget(
+            name: "AixRuntimeTests",
+            dependencies: ["AixRuntime", "TestSupport"],
+            resources: [.copy("Fixtures")]
+        ),
+    ],
+    swiftLanguageModes: [.v6]
+)

@@ -1,0 +1,53 @@
+{
+  "master.m3u8": {
+    "baseUrl": "https://media.example.com/show/ep1/master.m3u8",
+    "isMaster": true,
+    "variants": [
+      {
+        "url": "https://media.example.com/show/ep1/1080/index.m3u8",
+        "bandwidth": 5000000, "averageBandwidth": 4500000, "width": 1920, "height": 1080,
+        "codecs": "avc1.640028,mp4a.40.2", "frameRate": 23.976, "audioGroup": "aud", "subtitleGroup": "subs",
+        "qualityLabel": "1080p"
+      },
+      {
+        "url": "https://media.example.com/abs/720.m3u8?token=a,b",
+        "bandwidth": 2800000, "averageBandwidth": null, "width": 1280, "height": 720,
+        "codecs": "avc1.4d401f,mp4a.40.2", "frameRate": null, "audioGroup": "aud", "subtitleGroup": "subs",
+        "qualityLabel": "720p"
+      },
+      {
+        "url": "https://other.example.net/360.m3u8",
+        "bandwidth": 800000, "averageBandwidth": null, "width": null, "height": null,
+        "codecs": null, "frameRate": null, "audioGroup": null, "subtitleGroup": null,
+        "qualityLabel": "800 kbps"
+      }
+    ],
+    "audio": [
+      {
+        "groupId": "aud", "name": "Japanese", "language": "ja", "isDefault": true, "autoselect": true, "channels": 2,
+        "url": "https://media.example.com/show/ep1/audio/ja/index.m3u8"
+      },
+      {
+        "groupId": "aud", "name": "English, 5.1", "language": "en", "isDefault": false, "autoselect": true, "channels": 6,
+        "url": "https://media.example.com/show/shared/audio-en.m3u8"
+      }
+    ],
+    "subtitles": [
+      {
+        "groupId": "subs", "name": "English", "language": "en", "isDefault": true, "autoselect": true, "channels": null,
+        "url": "https://media.example.com/show/ep1/subs/en.m3u8"
+      },
+      {
+        "groupId": "subs", "name": "Español", "language": "es", "isDefault": false, "autoselect": false, "channels": null,
+        "url": "https://cdn.example.org/subs/es.m3u8"
+      }
+    ]
+  },
+  "media.m3u8": {
+    "baseUrl": "https://media.example.com/show/ep1/1080/index.m3u8",
+    "isMaster": false,
+    "variants": [],
+    "audio": [],
+    "subtitles": []
+  }
+}

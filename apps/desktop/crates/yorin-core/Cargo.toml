@@ -1,0 +1,12 @@
+[package]
+name = "yorin-core"
+description = "Yorin core models and ids, shared by every other crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+fancy-regex = "0.14"
+unicode-normalization = "0.1"

@@ -1,0 +1,182 @@
+{
+  "_comment": "Synthetic extension for the host runtime tests; manga.example.test is not a real site.",
+  "routes": [
+    {
+      "url": "https://manga.example.test/browse?sort=popular&page=1",
+      "file": "fixtures/popular.html"
+    },
+    {
+      "url": "https://manga.example.test/api/latest?page=1",
+      "file": "fixtures/latest.json"
+    },
+    {
+      "url": "https://manga.example.test/search?q=test%20manga&sort=popular&status=any&page=1",
+      "file": "fixtures/search.html"
+    },
+    {
+      "url": "https://manga.example.test/search?q=&sort=newest&status=completed&page=1",
+      "file": "fixtures/search-completed.html"
+    },
+    {
+      "url": "https://manga.example.test/manga/test-manga-1",
+      "file": "fixtures/manga.html"
+    },
+    {
+      "url": "https://manga.example.test/chapter/test-manga-1/2",
+      "file": "fixtures/chapter.html"
+    },
+    {
+      "url": "https://manga.example.test/chapter/test-manga-1/1/page/",
+      "match": "prefix",
+      "file": "fixtures/page.html"
+    },
+    {
+      "url": "https://manga.example.test/chapter/test-manga-1/1",
+      "file": "fixtures/chapter-paged.html"
+    }
+  ],
+  "cases": [
+    {
+      "name": "popular parses cards, absolute covers and the next link",
+      "call": "popular",
+      "args": [
+        1
+      ],
+      "expect": {
+        "mangas.length": 3,
+        "mangas.0.title": "Test Manga 1",
+        "mangas.0.url": "/manga/test-manga-1",
+        "mangas.0.thumbnail_url": "https://manga.example.test/covers/1.png",
+        "mangas.2.thumbnail_url": "https://img.manga.example.test/covers/3.png",
+        "hasNextPage": true
+      }
+    },
+    {
+      "name": "latest reads a JSON API",
+      "call": "latest",
+      "args": [
+        1
+      ],
+      "expect": {
+        "mangas.length": 2,
+        "mangas.0.title": "Test Manga 2",
+        "mangas.0.url": "/manga/test-manga-2",
+        "hasNextPage": false
+      }
+    },
+    {
+      "name": "search encodes the query and sends the default filters",
+      "call": "search",
+      "args": [
+        1,
+        "test manga"
+      ],
+      "expect": {
+        "mangas.length": 1,
+        "mangas.0.title": "Test Manga 1",
+        "hasNextPage": false
+      }
+    },
+    {
+      "name": "details read every field",
+      "call": "details",
+      "args": [
+        {
+          "url": "/manga/test-manga-1",
+          "title": "Test Manga 1"
+        }
+      ],
+      "expect": {
+        "title": "Test Manga 1",
+        "author": "Test Author",
+        "artist": "Test Artist",
+        "status": 1,
+        "genre": "Action, Comedy",
+        "description": "A placeholder story & nothing more.",
+        "thumbnail_url": "https://manga.example.test/covers/1.png",
+        "initialized": true
+      }
+    },
+    {
+      "name": "chapters carry numbers, dates and scanlators",
+      "call": "chapters",
+      "args": [
+        {
+          "url": "/manga/test-manga-1",
+          "title": "Test Manga 1"
+        }
+      ],
+      "expect": {
+        "length": 3,
+        "0.name": "Chapter 2",
+        "0.url": "/chapter/test-manga-1/2",
+        "0.chapter_number": 2,
+        "0.scanlator": "Test Group",
+        "0.date_upload": {
+          "localDate": "2024-01-15"
+        },
+        "1.chapter_number": 1.5,
+        "2.url": "/chapter/test-manga-1/1"
+      }
+    },
+    {
+      "name": "mangaUpdate returns details and chapters together",
+      "call": "mangaUpdate",
+      "args": [
+        {
+          "url": "/manga/test-manga-1",
+          "title": "Test Manga 1"
+        }
+      ],
+      "expect": {
+        "manga.title": "Test Manga 1",
+        "manga.status": 1,
+        "chapters.length": 3
+      }
+    },
+    {
+      "name": "pages resolve lazy image URLs",
+      "call": "pages",
+      "args": [
+        {
+          "url": "/chapter/test-manga-1/2",
+          "name": "Chapter 2"
+        }
+      ],
+      "expect": {
+        "length": 3,
+        "0.index": 0,
+        "0.imageUrl": "https://manga.example.test/pages/1/2/001.png",
+        "2.imageUrl": "https://img.manga.example.test/pages/1/2/003.png"
+      }
+    },
+    {
+      "name": "paged chapters list page URLs",
+      "call": "pages",
+      "args": [
+        {
+          "url": "/chapter/test-manga-1/1",
+          "name": "Chapter 1"
+        }
+      ],
+      "expect": {
+        "length": 2,
+        "1.index": 1,
+        "1.url": "/chapter/test-manga-1/1/page/2"
+      }
+    },
+    {
+      "name": "imageURL fetches the page to find the image",
+      "call": "imageURL",
+      "args": [
+        {
+          "index": 0,
+          "url": "/chapter/test-manga-1/1/page/1"
+        }
+      ],
+      "expect": {
+        "": "https://manga.example.test/pages/1/1/001.png"
+      }
+    }
+  ]
+}

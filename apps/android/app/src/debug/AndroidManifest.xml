@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Debug only: Shiori Cards v1.2 preview from synthetic art (no sign-in) -->
+        <activity
+            android:name="mihon.feature.friends.cards.CardsPreviewActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Debug only: the media player on a bundled clip -->
+        <activity
+            android:name="eu.kanade.tachiyomi.ui.player.PlayerDebugActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+
+</manifest>

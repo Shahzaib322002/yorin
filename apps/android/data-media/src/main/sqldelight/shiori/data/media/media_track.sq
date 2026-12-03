@@ -1,0 +1,57 @@
+import kotlin.Boolean;
+
+CREATE TABLE media_track(
+    id INTEGER NOT NULL PRIMARY KEY,
+    media_id INTEGER NOT NULL,
+    tracker_id INTEGER NOT NULL,
+    remote_id INTEGER NOT NULL,
+    library_id INTEGER,
+    title TEXT NOT NULL,
+    last_episode_seen REAL NOT NULL DEFAULT 0,
+    total_episodes INTEGER NOT NULL DEFAULT 0,
+    status INTEGER NOT NULL DEFAULT 0,
+    score REAL NOT NULL DEFAULT 0,
+    remote_url TEXT NOT NULL,
+    start_date INTEGER NOT NULL DEFAULT 0,
+    finish_date INTEGER NOT NULL DEFAULT 0,
+    private INTEGER AS Boolean NOT NULL DEFAULT 0,
+    UNIQUE (media_id, tracker_id),
+    FOREIGN KEY(media_id) REFERENCES media (id)
+    ON DELETE CASCADE
+);
+
+getByMediaId:
+SELECT *
+FROM media_track
+WHERE media_id = :mediaId;
+
+getByMediaIds:
+SELECT *
+FROM media_track
+WHERE media_id IN :mediaIds;
+
+upsert:
+INSERT INTO media_track(
+    media_id, tracker_id, remote_id, library_id, title, last_episode_seen, total_episodes, status, score,
+    remote_url, start_date, finish_date, private
+)
+VALUES (
+    :mediaId, :trackerId, :remoteId, :libraryId, :title, :lastEpisodeSeen, :totalEpisodes, :status, :score,
+    :remoteUrl, :startDate, :finishDate, :private
+)
+ON CONFLICT(media_id, tracker_id) DO UPDATE SET
+    remote_id = excluded.remote_id,
+    library_id = excluded.library_id,
+    title = excluded.title,
+    last_episode_seen = excluded.last_episode_seen,
+    total_episodes = excluded.total_episodes,
+    status = excluded.status,
+    score = excluded.score,
+    remote_url = excluded.remote_url,
+    start_date = excluded.start_date,
+    finish_date = excluded.finish_date,
+    private = excluded.private;
+
+delete:
+DELETE FROM media_track
+WHERE media_id = :mediaId AND tracker_id = :trackerId;

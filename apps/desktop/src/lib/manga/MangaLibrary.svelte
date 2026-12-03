@@ -1,0 +1,597 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { api, errorText } from '$lib/api';
+  import type { LibraryEntry } from '$lib/api/types';
+  import Button from '$lib/ds/components/Button.svelte';
+  import EmptyState from '$lib/ds/components/EmptyState.svelte';
+  import Icon from '$lib/ds/components/Icon.svelte';
+  import IconButton from '$lib/ds/components/IconButton.svelte';
+  import ProgressBar from '$lib/ds/components/ProgressBar.svelte';
+  import SearchField from '$lib/ds/components/SearchField.svelte';
+  import Skeleton from '$lib/ds/components/Skeleton.svelte';
+  import Tabs from '$lib/ds/components/Tabs.svelte';
+  import { contextMenu, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
+  import { gridNav } from '$lib/ds/components/gridnav';
+  import Page from '$lib/components/Page.svelte';
+  import { keys } from '$lib/keys/scopes.svelte';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { englishMatches, libraryTitle } from '$lib/tracking/titles';
+  import CategoriesSheet from './CategoriesSheet.svelte';
+  import CategoryPicker from './CategoryPicker.svelte';
+  import Cover from './Cover.svelte';
+  import LibraryOptionsSheet from './LibraryOptionsSheet.svelte';
+  import MangaCard from './MangaCard.svelte';
+  import SelectionBar from './SelectionBar.svelte';
+  import VirtualGrid from './VirtualGrid.svelte';
+  import { nextToRead } from './chapters';
+  import { ago, plural, shortDate } from './format';
+  import {
+    activeFilterCount,
+    filterEntries,
+    inCategory,
+    inSearchOrder,
+    libraryDefaults,
+    range,
+    sortEntries,
+    visibleCategories,
+  } from './library';
+  import {
+    backupUi,
+    library,
+    libraryPrefs,
+    mangaHref,
+    readerHref,
+    setLibraryPrefs,
+    updateJob,
+  } from './stores.svelte';
+
+  /** The manga library: category tabs, filters/sort/display, FTS search and multi-select. */
+  const prefs = $derived(libraryPrefs());
+  const tabs = $derived(visibleCategories(library.categories, library.entries));
+  const fromUrl = page.url.searchParams.get('category');
+  let category = $state<number>(
+    fromUrl !== null && fromUrl !== '' ? Number(fromUrl) : libraryPrefs().category,
+  );
+  // The sidebar's category links (`/library?category=<id>`) also switch the tab while the library is open.
+  const urlCategory = $derived(page.url.searchParams.get('category'));
+  $effect(() => {
+    if (urlCategory !== null && urlCategory !== '' && !Number.isNaN(Number(urlCategory))) {
+      category = Number(urlCategory);
+    }
+  });
+  let query = $state('');
+  let searchIds = $state<number[] | null>(null);
+  let searchEl = $state<HTMLInputElement>();
+  let optionsOpen = $state(false);
+  let optionsTab = $state<'filter' | 'sort' | 'display'>('filter');
+  let categoriesOpen = $state(false);
+  let moveOpen = $state(false);
+  let selected = $state<number[]>([]);
+  let anchor = $state<number | null>(null);
+
+  // Keep the tab valid as categories change; remember it.
+  $effect(() => {
+    if (!library.loaded || !tabs.length) return;
+    // First visit: the first of your own categories (Default only when it is all there is).
+    if (!tabs.some((t) => t.id === category)) category = (tabs.find((t) => t.id !== 0) ?? tabs[0]!).id;
+  });
+  $effect(() => {
+    if (library.loaded && category !== libraryPrefs().category && tabs.some((t) => t.id === category)) {
+      setLibraryPrefs({ category });
+    }
+  });
+
+  // Instant FTS search; results keep the order the core returns.
+  $effect(() => {
+    const q = query.trim();
+    if (!q) {
+      searchIds = null;
+      return;
+    }
+    const t = setTimeout(() => {
+      void api
+        .searchLibrary(q)
+        .then((ids) => {
+          if (q === query.trim()) searchIds = ids;
+        })
+        .catch(() => (searchIds = []));
+    }, 90);
+    return () => clearTimeout(t);
+  });
+
+  const searching = $derived(query.trim().length > 0);
+  const items = $derived.by(() => {
+    if (searching) {
+      const q = query.trim();
+      return filterEntries(
+        inSearchOrder(library.entries, searchIds ?? [], (e) => englishMatches(e.title, 'manga', q)),
+        prefs.filters,
+      );
+    }
+    return sortEntries(
+      filterEntries(inCategory(library.entries, category), prefs.filters),
+      prefs.sort,
+      prefs.ascending,
+      (e) => libraryTitle(e.title, 'manga'),
+    );
+  });
+  const filtersOn = $derived(activeFilterCount(prefs.filters));
+  const selectedSet = $derived(new Set(selected));
+  const sources = $derived.by(() => {
+    const m: Record<string, string> = {};
+    for (const e of library.entries) m[e.sourceId] = e.sourceName;
+    return Object.entries(m).sort((a, b) => a[1].localeCompare(b[1]));
+  });
+  const currentName = $derived(tabs.find((t) => t.id === category)?.name ?? 'this category');
+
+  function subtitle(e: LibraryEntry): string {
+    switch (prefs.sort) {
+      case 'lastRead':
+        return e.lastRead ? `Read ${ago(e.lastRead)} ago`.replace('now ago', 'just now') : 'Not started';
+      case 'lastUpdated':
+        return e.latestFetch ? `Updated ${ago(e.latestFetch)} ago`.replace('now ago', 'just now') : '—';
+      case 'dateAdded':
+        return `Added ${shortDate(e.dateAdded)}`;
+      default:
+        return e.total ? `${e.readCount} of ${e.total} read` : 'No chapters';
+    }
+  }
+
+  // ── Selection ──
+  function onselect(e: MouseEvent, entry: LibraryEntry, index: number): boolean {
+    if (e.shiftKey && anchor !== null) {
+      const ids = range(anchor, index)
+        .map((i) => items[i]?.id)
+        .filter((x): x is number => x !== undefined);
+      selected = [...new Set([...selected, ...ids])];
+    } else {
+      selected = selectedSet.has(entry.id) ? selected.filter((s) => s !== entry.id) : [...selected, entry.id];
+      anchor = index;
+    }
+    return true;
+  }
+  const clear = () => {
+    selected = [];
+    anchor = null;
+  };
+
+  $effect(() =>
+    keys.push('library', [
+      ...(selected.length ? [{ combo: 'Escape', run: clear, label: 'Clear selection' }] : []),
+      { combo: 'Mod+A', run: () => (selected = items.map((e) => e.id)), label: 'Select all' },
+      { combo: 'Mod+F', run: () => searchEl?.focus(), inInputs: true, label: 'Search the library' },
+      {
+        combo: 'Mod+L',
+        run: () => {
+          optionsTab = 'filter';
+          optionsOpen = true;
+        },
+        label: 'Filter and sort',
+      },
+    ]),
+  );
+
+  // ── Actions ──
+  async function markAll(ids: number[], read: boolean) {
+    try {
+      const lists = await Promise.all(ids.map((id) => api.chapters(id)));
+      const chapterIds = lists
+        .flat()
+        .filter((c) => c.read !== read)
+        .map((c) => c.id);
+      if (chapterIds.length) await api.setChaptersRead(chapterIds, read);
+      ui.toast({
+        title: `Marked ${plural(ids.length, 'title')} ${read ? 'read' : 'unread'}`,
+        tone: 'success',
+        action: chapterIds.length
+          ? {
+              label: 'Undo',
+              run: () => void api.setChaptersRead(chapterIds, !read).then(() => library.load()),
+            }
+          : undefined,
+      });
+      await library.load();
+    } catch (e) {
+      ui.toast({ title: 'Could not save', detail: errorText(e), tone: 'danger' });
+    }
+  }
+
+  async function remove(ids: number[]) {
+    const back = library.entries.filter((e) => ids.includes(e.id)).map((e) => [e.id, e.categoryIds] as const);
+    try {
+      await api.removeFromLibrary(ids);
+      ui.toast({
+        title: ids.length === 1 ? 'Removed from library' : `Removed ${plural(ids.length, 'title')}`,
+        detail: ids.length === 1 ? libraryTitle(library.byId(ids[0]!)?.title ?? '', 'manga') : undefined,
+        action: {
+          label: 'Undo',
+          run: () =>
+            void Promise.all(back.map(([id, cats]) => api.setFavorite(id, true, [...cats]))).then(() =>
+              library.load(),
+            ),
+        },
+      });
+      await library.load();
+    } catch (e) {
+      ui.toast({ title: 'Could not remove', detail: errorText(e), tone: 'danger' });
+    }
+  }
+
+  async function move(ids: number[], cats: number[]) {
+    try {
+      await api.setMangaCategories(ids, cats);
+      await library.load();
+      ui.toast({ title: `Moved ${plural(ids.length, 'title')}`, tone: 'success' });
+    } catch (e) {
+      ui.toast({ title: 'Could not move', detail: errorText(e), tone: 'danger' });
+    }
+  }
+
+  async function continueReading(e: LibraryEntry) {
+    try {
+      const next = nextToRead(await api.chapters(e.id));
+      if (next) void goto(readerHref(e.id, next.chapter.id));
+      else void goto(mangaHref(e.id));
+    } catch {
+      void goto(mangaHref(e.id));
+    }
+  }
+
+  let moveIds = $state<number[]>([]);
+  const moveInitial = $derived.by(() => {
+    const es = library.entries.filter((e) => moveIds.includes(e.id));
+    if (!es.length) return [];
+    return es[0]!.categoryIds.filter((c) => es.every((e) => e.categoryIds.includes(c)));
+  });
+
+  function menu(e: LibraryEntry): MenuItem[] {
+    const ids = selectedSet.has(e.id) ? selected : [e.id];
+    return [
+      { label: 'Open', icon: 'forward', run: () => void goto(mangaHref(e.id)) },
+      { label: 'Continue reading', icon: 'manga', run: () => void continueReading(e) },
+      { separator: true },
+      {
+        label: 'Set categories…',
+        icon: 'tag',
+        run: () => {
+          moveIds = ids;
+          moveOpen = true;
+        },
+      },
+      { label: 'Mark read', icon: 'check-circle', run: () => void markAll(ids, true) },
+      { label: 'Mark unread', icon: 'circle-x', run: () => void markAll(ids, false) },
+      { separator: true },
+      {
+        label: selected.length && selectedSet.has(e.id) ? 'Select none' : 'Select',
+        icon: 'square-check',
+        run: () => (selectedSet.has(e.id) ? clear() : (selected = [...selected, e.id])),
+      },
+      { label: 'Remove from library', icon: 'trash', danger: true, run: () => void remove(ids) },
+    ];
+  }
+
+  const compact = $derived(prefs.display === 'compact');
+</script>
+
+<Page title="Library" eyebrow="Manga">
+  {#snippet actions()}
+    <div class="search">
+      <SearchField bind:value={query} bind:el={searchEl} placeholder="Titles, authors, genres…" />
+    </div>
+    <IconButton
+      icon="sliders"
+      label="Filter, sort and display"
+      shortcut="Mod+L"
+      active={filtersOn > 0}
+      badge={filtersOn || undefined}
+      onclick={() => {
+        optionsTab = filtersOn ? 'filter' : 'sort';
+        optionsOpen = true;
+      }}
+    />
+    <IconButton
+      icon="refresh"
+      label={updateJob.running ? 'Updating…' : `Update ${currentName}`}
+      shortcut="Mod+R"
+      class={updateJob.running ? 'spinning' : ''}
+      onclick={() => void updateJob.start(searching ? null : category)}
+    />
+  {/snippet}
+
+  {#if !searching && tabs.length > 1}
+    <div class="tabs">
+      <Tabs
+        label="Categories"
+        value={String(category)}
+        onchange={(v) => (category = Number(v))}
+        tabs={tabs.map((c) => ({
+          value: String(c.id),
+          label: c.name,
+          count: inCategory(library.entries, c.id).length,
+        }))}
+      />
+      <IconButton icon="pencil" label="Edit categories" size="sm" onclick={() => (categoriesOpen = true)} />
+    </div>
+  {:else if searching}
+    <p class="t-2 found">
+      {searchIds === null ? 'Searching…' : `${plural(items.length, 'title')} in your library`}
+    </p>
+  {/if}
+
+  {#if !library.loaded}
+    <div class="sk" style:--cover="{prefs.coverSize}px">
+      {#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
+        <div class="skc"><Skeleton ratio="2 / 3" radius="var(--radius-md)" /><Skeleton width="70%" /></div>
+      {/each}
+    </div>
+  {:else if library.error && !library.entries.length}
+    <EmptyState icon="alert" title="The library didn't load" message={library.error}>
+      {#snippet actions()}<Button variant="primary" onclick={() => library.load()}>
+          Try again
+        </Button>{/snippet}
+    </EmptyState>
+  {:else if !library.entries.length}
+    <EmptyState
+      icon="library"
+      title="Your library is empty"
+      message="Add titles from your sources, or bring your library over from a backup. You can also drop a .tachibk on the window."
+    >
+      {#snippet actions()}
+        <Button variant="primary" icon="puzzle" onclick={() => goto('/sources')}>Browse sources</Button>
+        <Button variant="secondary" icon="upload" onclick={() => backupUi.openRestore()}>
+          Restore a backup
+        </Button>
+      {/snippet}
+    </EmptyState>
+  {:else if !items.length}
+    <EmptyState
+      icon={searching ? 'search' : filtersOn ? 'filter' : 'library'}
+      title={searching
+        ? `Nothing matches “${query.trim()}”`
+        : filtersOn
+          ? 'No titles match the filters'
+          : `Nothing in ${currentName} yet`}
+      message={searching
+        ? 'Library search looks at titles, authors, artists, genres and descriptions.'
+        : filtersOn
+          ? 'Loosen a filter to see more.'
+          : 'Move titles here with right-click › Set categories, or select a few and use Move.'}
+    >
+      {#snippet actions()}
+        {#if filtersOn}
+          <Button
+            variant="primary"
+            onclick={() => setLibraryPrefs({ filters: structuredClone(libraryDefaults.filters) })}
+          >
+            Clear filters
+          </Button>
+        {/if}
+      {/snippet}
+    </EmptyState>
+  {:else if prefs.display === 'list'}
+    <div class="list" use:gridNav>
+      <VirtualGrid {items} key={(e) => e.id} minWidth={600} columns={1} rowHeight={() => 62} gap={[0, 0]}>
+        {#snippet item(e, i)}
+          {@const sel = selectedSet.has(e.id)}
+          <a
+            class="row"
+            class:sel
+            href={mangaHref(e.id)}
+            data-grid-item
+            onclick={(ev) => {
+              if (selected.length || ev.metaKey || ev.ctrlKey || ev.shiftKey) {
+                ev.preventDefault();
+                onselect(ev, e, i);
+              }
+            }}
+            use:contextMenu={() => menu(e)}
+          >
+            <span class="thumb">
+              <Cover src={e.thumbnailUrl} seed={String(e.id)} title={libraryTitle(e.title, 'manga')} />
+            </span>
+            <span class="main">
+              <span class="name">{libraryTitle(e.title, 'manga')}</span>
+              <span class="by">{[e.author, e.sourceName].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span class="prog">
+              <span class="t-footnote t-2">{subtitle(e)}</span>
+              <ProgressBar value={e.total ? e.readCount / e.total : 0} height={3} />
+            </span>
+            {#if prefs.unreadBadge && e.unread}<span class="unread tabular">{e.unread}</span>{:else}<span
+                class="nob"
+              ></span>{/if}
+            {#if selected.length}
+              <span class="tick" class:on={sel}><Icon name="check" size={12} stroke={3} /></span>
+            {:else}
+              <Icon name="forward" size={16} class="chev" />
+            {/if}
+          </a>
+        {/snippet}
+      </VirtualGrid>
+    </div>
+  {:else}
+    <div use:gridNav>
+      <VirtualGrid
+        {items}
+        key={(e) => e.id}
+        minWidth={prefs.coverSize}
+        rowHeight={(w) => w * 1.5 + (compact ? 0 : 66)}
+        gap={compact ? [14, 14] : [26, 22]}
+      >
+        {#snippet item(e, i)}
+          <MangaCard
+            id={e.id}
+            title={libraryTitle(e.title, 'manga')}
+            thumbnailUrl={e.thumbnailUrl}
+            href={mangaHref(e.id)}
+            subtitle={subtitle(e)}
+            unread={prefs.unreadBadge ? e.unread : 0}
+            source={prefs.sourceBadge ? e.sourceName : undefined}
+            {compact}
+            selected={selectedSet.has(e.id)}
+            selecting={selected.length > 0}
+            menu={() => menu(e)}
+            onselect={(ev) => onselect(ev, e, i)}
+          />
+        {/snippet}
+      </VirtualGrid>
+    </div>
+  {/if}
+</Page>
+
+<SelectionBar count={selected.length} onclear={clear}>
+  <Button
+    size="sm"
+    variant="ghost"
+    icon="tag"
+    onclick={() => {
+      moveIds = [...selected];
+      moveOpen = true;
+    }}
+  >
+    Move to…
+  </Button>
+  <Button
+    size="sm"
+    variant="ghost"
+    icon="check-circle"
+    onclick={() => (markAll([...selected], true), clear())}
+  >
+    Mark read
+  </Button>
+  <Button size="sm" variant="ghost" icon="circle-x" onclick={() => (markAll([...selected], false), clear())}>
+    Mark unread
+  </Button>
+  <Button size="sm" variant="ghost" icon="trash" onclick={() => (remove([...selected]), clear())}>
+    Remove
+  </Button>
+</SelectionBar>
+
+<LibraryOptionsSheet bind:open={optionsOpen} bind:tab={optionsTab} {sources} />
+<CategoriesSheet bind:open={categoriesOpen} />
+<CategoryPicker
+  bind:open={moveOpen}
+  title={moveIds.length > 1 ? `Move ${moveIds.length} titles` : 'Set categories'}
+  action="Move"
+  initial={moveInitial}
+  onsave={(cats) => {
+    void move([...moveIds], cats);
+    clear();
+  }}
+/>
+
+<style>
+  .search {
+    width: 280px;
+  }
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: -6px;
+  }
+  .tabs :global(> :first-child) {
+    min-width: 0;
+  }
+  .found {
+    margin-top: -12px;
+  }
+  .sk {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--cover), 1fr));
+    gap: 26px 22px;
+  }
+  .skc {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  :global(.spinning .yorin-icon) {
+    animation: lib-spin 0.9s linear infinite;
+  }
+  @keyframes lib-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .list {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: 0 0 0 0.5px var(--color-hairline);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 36px 1fr 220px 40px 22px;
+    align-items: center;
+    gap: 16px;
+    height: 62px;
+    padding: 0 16px;
+    border-bottom: 0.5px solid var(--color-separator);
+    transition: background var(--dur-fast);
+  }
+  .row:hover {
+    background: var(--color-hover);
+  }
+  .row.sel {
+    background: color-mix(in srgb, var(--mode-accent, var(--color-primary)) 14%, transparent);
+  }
+  .thumb {
+    width: 36px;
+    --art-radius: 6px;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .name {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .by {
+    font-size: 12.5px;
+    color: var(--color-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prog {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .unread {
+    justify-self: end;
+    height: 20px;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--mode-accent, var(--color-primary));
+    color: var(--mode-on, #fff);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+  }
+  .row :global(.chev) {
+    color: var(--color-text-3);
+  }
+  .tick {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--color-text-3);
+  }
+  .tick.on {
+    background: var(--mode-accent, var(--color-primary));
+    color: var(--mode-on, #fff);
+    box-shadow: none;
+  }
+</style>

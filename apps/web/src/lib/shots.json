@@ -1,0 +1,86 @@
+{
+  "android-library-manga": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: the manga library with Pepper&Carrot and Little Nemo in Slumberland"
+  },
+  "android-library-movies": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: the Movies & TV library with Continue watching and Blender open movies"
+  },
+  "android-manga": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: the Pepper&Carrot series page with chapters"
+  },
+  "android-reader-strip": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: reading Pepper&Carrot episode 2 in long-strip mode"
+  },
+  "android-reader-paged": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: the paged reader with its page slider and tools"
+  },
+  "android-movie": {
+    "width": 1080,
+    "height": 2400,
+    "widths": [360, 720],
+    "alt": "Yorin on Android: the movie page for Sintel with Play, tracking and details"
+  },
+  "android-player": {
+    "width": 2400,
+    "height": 1080,
+    "widths": [640, 1280],
+    "alt": "Yorin’s player on Android playing Big Buck Bunny with subtitles"
+  },
+  "android-tracking": {
+    "width": 1080,
+    "height": 1200,
+    "widths": [480, 960],
+    "alt": "Tracking on a movie page: sign in to Trakt or Simkl to track it"
+  },
+  "android-addons": {
+    "width": 1080,
+    "height": 850,
+    "widths": [480, 960],
+    "alt": "Stremio add-ons in Yorin: Cinemeta, OpenSubtitles and a test add-on, each with a switch"
+  },
+  "android-backups": {
+    "width": 1080,
+    "height": 900,
+    "widths": [480, 960],
+    "alt": "Backup and restore in Yorin’s settings, with automatic backups"
+  },
+  "desktop-home": {
+    "width": 2880,
+    "height": 1800,
+    "widths": [800, 1600],
+    "alt": "Yorin for desktop (in development): Home with Spring and a Continue row across modes"
+  },
+  "desktop-continue": {
+    "width": 2340,
+    "height": 560,
+    "widths": [640, 1280],
+    "alt": "Continue across all modes: Spring, Little Nemo in Slumberland, Caminandes and Sprite Fright"
+  },
+  "desktop-anime": {
+    "width": 2408,
+    "height": 1000,
+    "widths": [480, 960],
+    "alt": "Anime mode on desktop: Spring, a Blender open movie, ready to resume"
+  },
+  "desktop-manga": {
+    "width": 2880,
+    "height": 1800,
+    "widths": [800, 1600],
+    "alt": "Yorin for desktop (in development): the Pepper&Carrot page in the light theme"
+  }
+}

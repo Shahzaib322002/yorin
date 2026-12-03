@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch splash (docs/brand-launch-animation.md in the monorepo): Yorin light cream; values-night has the night sky -->
+    <color name="splash">#F6F1E6</color>
+    <color name="splash_moon">#1E1F55</color>
+    <!-- The ring's faint track before the crescent sweeps in: splash_moon at 10 % -->
+    <color name="splash_ghost">#1A1E1F55</color>
+    <color name="splash_star">#F2A54E</color>
+    <!-- The bloom around the ring (20 %, 6 %, 0 %) and the star's flare (55 %, 0 %) -->
+    <color name="splash_glow">#333436A0</color>
+    <color name="splash_glow_edge">#0F3436A0</color>
+    <color name="splash_glow_none">#003436A0</color>
+    <color name="splash_flare">#8CF2A54E</color>
+    <color name="splash_flare_none">#00F2A54E</color>
+
+    <color name="accent_blue">#7EBBED</color>
+    <color name="icon_background">#2E3943</color>
+</resources>

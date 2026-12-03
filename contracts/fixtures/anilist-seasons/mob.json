@@ -1,0 +1,652 @@
+{
+ "current": 101338,
+ "responses": [
+  {
+   "data": {
+    "Page": {
+     "media": [
+      {
+       "id": 101338,
+       "idMal": 37510,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 13,
+       "seasonYear": 2019,
+       "startDate": {
+        "year": 2019,
+        "month": 1,
+        "day": 7
+       },
+       "title": {
+        "romaji": "Mob Psycho 100 II",
+        "english": "Mob Psycho 100 II"
+       },
+       "synonyms": [
+        "Mob Psycho Hyaku",
+        "ม็อบไซโค 100 คนพลังจิต ภาค 2",
+        "Моб Психо 100 II"
+       ],
+       "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx101338-rokVscjRYzdP.jpg"
+       },
+       "relations": {
+        "edges": [
+         {
+          "relationType": "PREQUEL",
+          "node": {
+           "id": 21507,
+           "idMal": 32182,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "FINISHED",
+           "episodes": 12,
+           "seasonYear": 2016,
+           "startDate": {
+            "year": 2016,
+            "month": 7,
+            "day": 12
+           },
+           "title": {
+            "romaji": "Mob Psycho 100",
+            "english": "Mob Psycho 100"
+           },
+           "synonyms": [
+            "מוב פסיכו 100",
+            "ม็อบไซโค 100 คนพลังจิต",
+            "Моб Психо 100"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21507-6YUSbh2m0N1p.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 85189,
+               "idMal": 60783,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2012,
+                "month": 4,
+                "day": 18
+               },
+               "title": {
+                "romaji": "Mob Psycho 100",
+                "english": "Mob Psycho 100"
+               },
+               "synonyms": [
+                "One Hundred Mob Psycho",
+                "Mob Psycho One Hundred",
+                "100 Mob Psycho",
+                "ม็อบไซโค 100 คนพลังจิต",
+                "Моб Психо 100",
+                "Mob Psycho Hyaku"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/nx85189-06aXUBq5jwce.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 101338,
+               "idMal": 37510,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 13,
+               "seasonYear": 2019,
+               "startDate": {
+                "year": 2019,
+                "month": 1,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 II",
+                "english": "Mob Psycho 100 II"
+               },
+               "synonyms": [
+                "Mob Psycho Hyaku",
+                "ม็อบไซโค 100 คนพลังจิต ภาค 2",
+                "Моб Психо 100 II"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx101338-rokVscjRYzdP.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 102449,
+               "idMal": 37504,
+               "type": "ANIME",
+               "format": "SPECIAL",
+               "status": "FINISHED",
+               "episodes": 6,
+               "seasonYear": 2016,
+               "startDate": {
+                "year": 2016,
+                "month": 9,
+                "day": 28
+               },
+               "title": {
+                "romaji": "Mob Psycho mini",
+                "english": null
+               },
+               "synonyms": [],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx102449-P13Qyzq9MczC.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SUMMARY",
+              "node": {
+               "id": 100353,
+               "idMal": 36616,
+               "type": "ANIME",
+               "format": "OVA",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2018,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 18
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 REIGEN: Shirarezaru Kiseki Reinouryokusha",
+                "english": "Mob Psycho 100 REIGEN The Miraculous Unknown Psychic"
+               },
+               "synonyms": [
+                "Моб Психо 100: Рейген — таинственный чудесный экстрасенс"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx100353-6dM62JCho2Yg.png"
+               }
+              }
+             },
+             {
+              "relationType": "OTHER",
+              "node": {
+               "id": 214031,
+               "idMal": 64597,
+               "type": "ANIME",
+               "format": "SPECIAL",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 7,
+                "day": 12
+               },
+               "title": {
+                "romaji": "Mob Psycho 100: 10 Shuunen Kinen Tokubetsu Eizou",
+                "english": "Mob Psycho 100 10th Anniversary Special Movie"
+               },
+               "synonyms": [],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx214031-VjZ9YM1NsmJd.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SOURCE",
+          "node": {
+           "id": 85189,
+           "idMal": 60783,
+           "type": "MANGA",
+           "format": "MANGA",
+           "status": "FINISHED",
+           "episodes": null,
+           "seasonYear": null,
+           "startDate": {
+            "year": 2012,
+            "month": 4,
+            "day": 18
+           },
+           "title": {
+            "romaji": "Mob Psycho 100",
+            "english": "Mob Psycho 100"
+           },
+           "synonyms": [
+            "One Hundred Mob Psycho",
+            "Mob Psycho One Hundred",
+            "100 Mob Psycho",
+            "ม็อบไซโค 100 คนพลังจิต",
+            "Моб Психо 100",
+            "Mob Psycho Hyaku"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/nx85189-06aXUBq5jwce.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 21507,
+               "idMal": 32182,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2016,
+               "startDate": {
+                "year": 2016,
+                "month": 7,
+                "day": 12
+               },
+               "title": {
+                "romaji": "Mob Psycho 100",
+                "english": "Mob Psycho 100"
+               },
+               "synonyms": [
+                "מוב פסיכו 100",
+                "ม็อบไซโค 100 คนพลังจิต",
+                "Моб Психо 100"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21507-6YUSbh2m0N1p.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 100353,
+               "idMal": 36616,
+               "type": "ANIME",
+               "format": "OVA",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2018,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 18
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 REIGEN: Shirarezaru Kiseki Reinouryokusha",
+                "english": "Mob Psycho 100 REIGEN The Miraculous Unknown Psychic"
+               },
+               "synonyms": [
+                "Моб Психо 100: Рейген — таинственный чудесный экстрасенс"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx100353-6dM62JCho2Yg.png"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 101338,
+               "idMal": 37510,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 13,
+               "seasonYear": 2019,
+               "startDate": {
+                "year": 2019,
+                "month": 1,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 II",
+                "english": "Mob Psycho 100 II"
+               },
+               "synonyms": [
+                "Mob Psycho Hyaku",
+                "ม็อบไซโค 100 คนพลังจิต ภาค 2",
+                "Моб Психо 100 II"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx101338-rokVscjRYzdP.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SPIN_OFF",
+              "node": {
+               "id": 103180,
+               "idMal": 113360,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 19
+               },
+               "title": {
+                "romaji": "REIGEN: Reikyuuchi MAX 131 no Otoko",
+                "english": "Mob Psycho 100: Reigen"
+               },
+               "synonyms": [
+                "REIGEN หมอผีพลังMAX 131",
+                "REIGEN 레이겐-영급치 MAX131의 남자",
+                "MobPsycho 100 REIGEN Das größte Medium des 21. Jahrhunderts",
+                "Reigen O Homem com Poder Espiritual Máximo de 131"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx103180-aTMoIJks2To5.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SPIN_OFF",
+              "node": {
+               "id": 107357,
+               "idMal": null,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "RELEASING",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2016,
+                "month": 3,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Mob Psycho Koushiki Anthology",
+                "english": null
+               },
+               "synonyms": [
+                "Mob Psycho 100 Anthology"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/n107357-By5FqGzDLqvZ.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 140439,
+               "idMal": 50172,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2022,
+               "startDate": {
+                "year": 2022,
+                "month": 10,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 III",
+                "english": "Mob Psycho 100 III"
+               },
+               "synonyms": [
+                "モブサイコ100 III",
+                "ม็อบไซโค 100 คนพลังจิต ภาค 3",
+                "Моб Психо 100 III"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx140439-bPKmhe1wNxc9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "CHARACTER",
+              "node": {
+               "id": 137777,
+               "idMal": null,
+               "type": "MANGA",
+               "format": "ONE_SHOT",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2014,
+                "month": 5,
+                "day": 16
+               },
+               "title": {
+                "romaji": "Sekai Oni×Mob Psycho 100",
+                "english": null
+               },
+               "synonyms": [
+                "Sekai Oni Mob Psycho 100"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/b137777-wtBc2D8MWaci.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "CHARACTER",
+              "node": {
+               "id": 155509,
+               "idMal": null,
+               "type": "MANGA",
+               "format": "ONE_SHOT",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2014,
+                "month": 5,
+                "day": 16
+               },
+               "title": {
+                "romaji": "Mob Psycho 100×Hito Kui",
+                "english": null
+               },
+               "synonyms": [],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx155509-JRy4EnYfAeDb.png"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SIDE_STORY",
+          "node": {
+           "id": 109819,
+           "idMal": 39651,
+           "type": "ANIME",
+           "format": "OVA",
+           "status": "FINISHED",
+           "episodes": 1,
+           "seasonYear": 2019,
+           "startDate": {
+            "year": 2019,
+            "month": 9,
+            "day": 25
+           },
+           "title": {
+            "romaji": "Mob Psycho 100: Daiikkai Rei toka Soudansho Ian Ryokou - Kokoro Mitasu Iyashi no Tabi",
+            "english": "Mob Psycho 100 II: The First Spirits and Such Company Trip ~A Journey that Mends the Heart and Heals the Soul~"
+           },
+           "synonyms": [
+            "Mob Psycho 100: The First Spirits and Such Field Trip - A Journey that Mends the Heart and Heals the Soul."
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx109819-71ZeBjJuU3da.png"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PARENT",
+              "node": {
+               "id": 101338,
+               "idMal": 37510,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 13,
+               "seasonYear": 2019,
+               "startDate": {
+                "year": 2019,
+                "month": 1,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 II",
+                "english": "Mob Psycho 100 II"
+               },
+               "synonyms": [
+                "Mob Psycho Hyaku",
+                "ม็อบไซโค 100 คนพลังจิต ภาค 2",
+                "Моб Психо 100 II"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx101338-rokVscjRYzdP.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SEQUEL",
+          "node": {
+           "id": 140439,
+           "idMal": 50172,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "FINISHED",
+           "episodes": 12,
+           "seasonYear": 2022,
+           "startDate": {
+            "year": 2022,
+            "month": 10,
+            "day": 6
+           },
+           "title": {
+            "romaji": "Mob Psycho 100 III",
+            "english": "Mob Psycho 100 III"
+           },
+           "synonyms": [
+            "モブサイコ100 III",
+            "ม็อบไซโค 100 คนพลังจิต ภาค 3",
+            "Моб Психо 100 III"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx140439-bPKmhe1wNxc9.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 101338,
+               "idMal": 37510,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 13,
+               "seasonYear": 2019,
+               "startDate": {
+                "year": 2019,
+                "month": 1,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Mob Psycho 100 II",
+                "english": "Mob Psycho 100 II"
+               },
+               "synonyms": [
+                "Mob Psycho Hyaku",
+                "ม็อบไซโค 100 คนพลังจิต ภาค 2",
+                "Моб Психо 100 II"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx101338-rokVscjRYzdP.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 85189,
+               "idMal": 60783,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2012,
+                "month": 4,
+                "day": 18
+               },
+               "title": {
+                "romaji": "Mob Psycho 100",
+                "english": "Mob Psycho 100"
+               },
+               "synonyms": [
+                "One Hundred Mob Psycho",
+                "Mob Psycho One Hundred",
+                "100 Mob Psycho",
+                "ม็อบไซโค 100 คนพลังจิต",
+                "Моб Психо 100",
+                "Mob Psycho Hyaku"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/nx85189-06aXUBq5jwce.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 214031,
+               "idMal": 64597,
+               "type": "ANIME",
+               "format": "SPECIAL",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 7,
+                "day": 12
+               },
+               "title": {
+                "romaji": "Mob Psycho 100: 10 Shuunen Kinen Tokubetsu Eizou",
+                "english": "Mob Psycho 100 10th Anniversary Special Movie"
+               },
+               "synonyms": [],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx214031-VjZ9YM1NsmJd.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

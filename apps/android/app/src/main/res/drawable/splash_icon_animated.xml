@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The launch intro on Android 12+ (docs/brand-launch-animation.md in the monorepo; the same motion as the iOS
+    and desktop apps): the crescent sweeps around a faint ring from its thin top-right tip, closes at the star,
+    the star pops in with a flare and a soft bloom rings the mark. 860 ms; MainActivity plays the exit.
+
+    A vector can't mask, so the sweep is a stroke in the splash colour ("cover") lying over the ring and
+    retracting from its start (trimPathStart), with the faint track ("ghost") drawn on top of both. The glow is
+    drawn over the ring: it is the ring's own colour, so it looks the same as a glow behind it.
+    The mark is the 100-unit Crescent O (CrescentO.svelte), scaled to 0.636 and centred on its bounding box. The
+    splash shows only the middle of an icon without a background (a 160 dp view of the 288 dp drawable: about
+    ±30 units around the centre, and the safe 192 dp circle is ±36), so everything drawn stays within 28 units
+    of the centre: the star's tips at 25.6, the bloom (r 36, transparent at its edge) at 26.7 and the flare
+    (r 10, at most 100 %, transparent at its edge) at 28. Nothing non-transparent can reach a clipping edge.
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group
+                android:scaleX="0.636"
+                android:scaleY="0.636"
+                android:translateX="21.31"
+                android:translateY="23.09">
+                <group
+                    android:name="mark"
+                    android:pivotX="48.2"
+                    android:pivotY="51.8"
+                    android:rotation="-28"
+                    android:scaleX="0.94"
+                    android:scaleY="0.94">
+                    <path
+                        android:fillColor="@color/splash_moon"
+                        android:fillType="evenOdd"
+                        android:pathData="M19.2,51.8a29,29 0 1,0 58,0a29,29 0 1,0 -58,0ZM32,47.2a20.8,20.8 0 1,0 41.6,0a20.8,20.8 0 1,0 -41.6,0Z" />
+                    <path
+                        android:name="cover"
+                        android:pathData="M63.403,36.597A21.5,21.5 0 0,1 63.403,67.003A21.5,21.5 0 0,1 32.997,67.003A21.5,21.5 0 0,1 32.997,36.597A21.5,21.5 0 0,1 63.403,36.597A21.5,21.5 0 0,1 65.812,39.468"
+                        android:strokeWidth="17"
+                        android:strokeColor="@color/splash"
+                        android:trimPathStart="0" />
+                    <path
+                        android:fillColor="@color/splash_ghost"
+                        android:fillType="evenOdd"
+                        android:pathData="M19.2,51.8a29,29 0 1,0 58,0a29,29 0 1,0 -58,0ZM32,47.2a20.8,20.8 0 1,0 41.6,0a20.8,20.8 0 1,0 -41.6,0Z" />
+                </group>
+                <group
+                    android:name="glow"
+                    android:pivotX="48.2"
+                    android:pivotY="51.8"
+                    android:scaleX="0.75"
+                    android:scaleY="0.75">
+                    <path
+                        android:name="glowFill"
+                        android:fillAlpha="0"
+                        android:pathData="M12.2,51.8a36,36 0 1,0 72,0a36,36 0 1,0 -72,0Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:centerX="48.2"
+                                android:centerY="51.8"
+                                android:gradientRadius="36"
+                                android:type="radial">
+                                <item
+                                    android:color="@color/splash_glow_none"
+                                    android:offset="0.5" />
+                                <item
+                                    android:color="@color/splash_glow"
+                                    android:offset="0.78" />
+                                <item
+                                    android:color="@color/splash_glow_edge"
+                                    android:offset="0.9" />
+                                <item
+                                    android:color="@color/splash_glow_none"
+                                    android:offset="1" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group
+                    android:name="flare"
+                    android:pivotX="75.42"
+                    android:pivotY="24.58"
+                    android:scaleX="0.4"
+                    android:scaleY="0.4">
+                    <path
+                        android:name="flareFill"
+                        android:fillAlpha="0"
+                        android:pathData="M65.42,24.58a10,10 0 1,0 20,0a10,10 0 1,0 -20,0Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:centerX="75.42"
+                                android:centerY="24.58"
+                                android:endColor="@color/splash_flare_none"
+                                android:gradientRadius="10"
+                                android:startColor="@color/splash_flare"
+                                android:type="radial" />
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group
+                    android:name="star"
+                    android:pivotX="75.42"
+                    android:pivotY="24.58"
+                    android:rotation="-90"
+                    android:scaleX="0"
+                    android:scaleY="0">
+                    <path
+                        android:name="starFill"
+                        android:fillAlpha="0"
+                        android:fillColor="@color/splash_star"
+                        android:pathData="M75.42,16.38C76.74,23.26 76.74,23.26 83.62,24.58C76.74,25.89 76.74,25.89 75.42,32.78C74.11,25.89 74.11,25.89 67.22,24.58C74.11,23.26 74.11,23.26 75.42,16.38Z" />
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- The mark turns -28° into place and grows from 94 %: 0-700 ms -->
+    <target android:name="mark">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="700"
+                    android:interpolator="@interpolator/splash_turn"
+                    android:propertyName="rotation"
+                    android:valueFrom="-28"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="700"
+                    android:interpolator="@interpolator/splash_turn"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.94"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="700"
+                    android:interpolator="@interpolator/splash_turn"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.94"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- The crescent sweeps around: 60-580 ms -->
+    <target android:name="cover">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="520"
+                android:interpolator="@interpolator/splash_sweep"
+                android:propertyName="trimPathStart"
+                android:startOffset="60"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <!-- The bloom: 0 → 1 (360-624 ms) → 0.6 (624-840 ms), growing 75 % → 100 % → 104 % -->
+    <target android:name="glowFill">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="264"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="360"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="216"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="624"
+                    android:valueFrom="1"
+                    android:valueTo="0.6"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="glow">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="264"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleX"
+                    android:startOffset="360"
+                    android:valueFrom="0.75"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="264"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleY"
+                    android:startOffset="360"
+                    android:valueFrom="0.75"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="216"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleX"
+                    android:startOffset="624"
+                    android:valueFrom="1"
+                    android:valueTo="1.04"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="216"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleY"
+                    android:startOffset="624"
+                    android:valueFrom="1"
+                    android:valueTo="1.04"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- The star's flare: 480-900 ms, 40 % → 160 %, fading in then out -->
+    <target android:name="flareFill">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="147"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="480"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="273"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="627"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="flare">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="420"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleX"
+                    android:startOffset="480"
+                    android:valueFrom="0.4"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="420"
+                    android:interpolator="@interpolator/splash_ease_out"
+                    android:propertyName="scaleY"
+                    android:startOffset="480"
+                    android:valueFrom="0.4"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- The star pops in: 440-668 ms to 120 % at -8°, then settles by 820 ms -->
+    <target android:name="starFill">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="228"
+                android:interpolator="@interpolator/splash_pop"
+                android:propertyName="fillAlpha"
+                android:startOffset="440"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="star">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="228"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="scaleX"
+                    android:startOffset="440"
+                    android:valueFrom="0"
+                    android:valueTo="1.2"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="228"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="scaleY"
+                    android:startOffset="440"
+                    android:valueFrom="0"
+                    android:valueTo="1.2"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="228"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="rotation"
+                    android:startOffset="440"
+                    android:valueFrom="-90"
+                    android:valueTo="-8"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="152"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="scaleX"
+                    android:startOffset="668"
+                    android:valueFrom="1.2"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="152"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="scaleY"
+                    android:startOffset="668"
+                    android:valueFrom="1.2"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="152"
+                    android:interpolator="@interpolator/splash_pop"
+                    android:propertyName="rotation"
+                    android:startOffset="668"
+                    android:valueFrom="-8"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

@@ -1,0 +1,2691 @@
+{
+ "current": 113415,
+ "responses": [
+  {
+   "data": {
+    "Page": {
+     "media": [
+      {
+       "id": 113415,
+       "idMal": 40748,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 24,
+       "seasonYear": 2020,
+       "startDate": {
+        "year": 2020,
+        "month": 10,
+        "day": 3
+       },
+       "title": {
+        "romaji": "Jujutsu Kaisen",
+        "english": "JUJUTSU KAISEN"
+       },
+       "synonyms": [
+        "JJK",
+        "Sorcery Fight",
+        "咒术回战",
+        "주술회전",
+        "มหาเวทย์ผนึกมาร",
+        "جوجوتسو كايسن",
+        "Магическая битва",
+        "咒術迴戰",
+        "Chú Thuật Hồi Chiến"
+       ],
+       "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+       },
+       "relations": {
+        "edges": [
+         {
+          "relationType": "SOURCE",
+          "node": {
+           "id": 101517,
+           "idMal": 113138,
+           "type": "MANGA",
+           "format": "MANGA",
+           "status": "FINISHED",
+           "episodes": null,
+           "seasonYear": null,
+           "startDate": {
+            "year": 2018,
+            "month": 3,
+            "day": 5
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen",
+            "english": "Jujutsu Kaisen"
+           },
+           "synonyms": [
+            "Sorcery Fight",
+            "주술회전",
+            "咒术回战",
+            "Guerra de Hechiceros",
+            "Batalha de Feiticeiros",
+            "JJK",
+            "มหาเวทย์ผนึกมาร",
+            "Chú thuật hồi chiến",
+            "Магическая битва",
+            "La guerra màgica",
+            "Prokleté války",
+            "咒術迴戰",
+            "Contiendas de Brujería",
+            "Lanet Savaşları"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 105469,
+               "idMal": 115710,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2017,
+                "month": 4,
+                "day": 28
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 0: Tokyo Toritsu Jujutsu Koutou Senmon Gakkou",
+                "english": "Jujutsu Kaisen 0"
+               },
+               "synonyms": [
+                "Tokyo Metropolitan Magic Technical School",
+                "Jujutsu Kaisen vol.0: Tokyo Metropolitan Magic Technical School",
+                "Tokyo Metropolitan Magic Technical College",
+                "東京都立咒術高等專門學校",
+                "东京都立咒术高等专门学校",
+                "JJK 0",
+                "주술회전. 0(외전): 눈부신 어둠 : 도쿄 도립 주술 고등전문학교",
+                "มหาเวทย์ผนึกมาร โรงเรียนเฉพาะทางไสยศาสตร์นครโตเกียว ",
+                "มหาเวทย์ผนึกมาร 0",
+                "東京都立呪術高等専門学校",
+                "Tokyo Toritsu Jujutsu Kodo Senmon Gakko",
+                "Chú thuật hồi chiến - Trường chuyên chú thuật Tokyo",
+                "جوجوتسو كايسن 0",
+                "Jujutsu Kaisen tom 0 - Technikum Jujutsu w Tokio ",
+                "주술회전0 도쿄 도립 주술 고등전문학교"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105469-IvLF5yIf6LBC.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117024,
+               "idMal": 133048,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2020,
+                "month": 1,
+                "day": 4
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Yoake no Ibara Michi",
+                "english": "Jujutsu Kaisen: Thorny Road at Dawn"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: Thorn Road at Dawn",
+                "มหาเวทย์ผนึกมาร: ขวากหนามยามอรุณรุ่ง",
+                " Jujutsu Kaisen: Ciernista droga o świcie ",
+                "Jujutsu Kaisen - Light Novel: Der dornige Pfad der Dämmerung ",
+                "주술회전 소설 - 새벽의 가시밭길"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117024-B5pfzB56ztF5.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117042,
+               "idMal": 133047,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2019,
+                "month": 5,
+                "day": 1
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Iku Natsu to Kaeru Aki",
+                "english": "Jujutsu Kaisen: Summer of Ashes, Autumn of Dust"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: The Passing Summer and The Returning Autumn",
+                "มหาเวทย์ผนึกมาร: คิมหันต์ผันผ่าน สารทหวนคืน",
+                "Jujutsu Kaisen LN - Odchodzące lato, powracająca jesień",
+                "Jujutsu Kaisen - Light Novel: Der Sommer ist vorbei",
+                "주술회전 소설 - 떠나가는 여름과 돌아오는 가을"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117042-tt5usueAlKQ0.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 142781,
+               "idMal": 146643,
+               "type": "MANGA",
+               "format": "ONE_SHOT",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2021,
+                "month": 12,
+                "day": 13
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Bangai-hen",
+                "english": "Jujutsu Kaisen: Bonus Manga"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen Chapter 168.5",
+                "Jujutsu Kaisen 0.5"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx142781-S9MDqdoubJ6X.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 145064,
+               "idMal": 51009,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 23,
+               "seasonYear": 2023,
+               "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 2nd Season",
+                "english": "JUJUTSU KAISEN Season 2"
+               },
+               "synonyms": [
+                "呪術廻戦 懐玉・玉折／渋谷事変 ",
+                "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+                "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+                "JJK2",
+                "咒術迴戰  第二季",
+                "มหาเวทย์ผนึกมาร ภาค 2 ",
+                "咒术回战 2",
+                "2جوجوتسو كايسن ",
+                "Jujutsu Kaisen: Shibuya Incident"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 147463,
+               "idMal": 38777,
+               "type": "ANIME",
+               "format": "ONA",
+               "status": "FINISHED",
+               "episodes": 3,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 12,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen PV",
+                "english": null
+               },
+               "synonyms": [
+                "JJK PV",
+                "Sorcery Fight PV"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b147463-LmoLwL9DbYAn.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SPIN_OFF",
+              "node": {
+               "id": 198372,
+               "idMal": 186597,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2025,
+                "month": 9,
+                "day": 8
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Modulo",
+                "english": "Jujutsu Kaisen Modulo"
+               },
+               "synonyms": [
+                "呪術廻戦 モジュロ",
+                "Jujutsu Kaisen Mojuro",
+                "มหาเวทย์ผนึกมาร : MODULO",
+                "มหาเวทย์ผนึกมาร : โมดูโล"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx198372-uSHMdqSTQ3xo.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 209895,
+               "idMal": 63824,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "NOT_YET_RELEASED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": null,
+                "month": null,
+                "day": null
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen",
+                "english": null
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 4th Season",
+                "呪術廻戦 第4期",
+                "JUJUTSU KAISEN Season 4: The Culling Game Part 2"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx209895-vTRv4YqkdAbX.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "PREQUEL",
+          "node": {
+           "id": 131573,
+           "idMal": 48561,
+           "type": "ANIME",
+           "format": "MOVIE",
+           "status": "FINISHED",
+           "episodes": 1,
+           "seasonYear": 2021,
+           "startDate": {
+            "year": 2021,
+            "month": 12,
+            "day": 24
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen 0",
+            "english": "JUJUTSU KAISEN 0"
+           },
+           "synonyms": [
+            "JJK 0",
+            "咒术回战0",
+            "มหาเวทย์ผนึกมาร : ซีโร่",
+            "‎جوجوتسو كايسن 0",
+            "Jujutsu Kaisen Movie",
+            "Магическая битва 0"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx131573-rpl82vDEDRm6.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 105469,
+               "idMal": 115710,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2017,
+                "month": 4,
+                "day": 28
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 0: Tokyo Toritsu Jujutsu Koutou Senmon Gakkou",
+                "english": "Jujutsu Kaisen 0"
+               },
+               "synonyms": [
+                "Tokyo Metropolitan Magic Technical School",
+                "Jujutsu Kaisen vol.0: Tokyo Metropolitan Magic Technical School",
+                "Tokyo Metropolitan Magic Technical College",
+                "東京都立咒術高等專門學校",
+                "东京都立咒术高等专门学校",
+                "JJK 0",
+                "주술회전. 0(외전): 눈부신 어둠 : 도쿄 도립 주술 고등전문학교",
+                "มหาเวทย์ผนึกมาร โรงเรียนเฉพาะทางไสยศาสตร์นครโตเกียว ",
+                "มหาเวทย์ผนึกมาร 0",
+                "東京都立呪術高等専門学校",
+                "Tokyo Toritsu Jujutsu Kodo Senmon Gakko",
+                "Chú thuật hồi chiến - Trường chuyên chú thuật Tokyo",
+                "جوجوتسو كايسن 0",
+                "Jujutsu Kaisen tom 0 - Technikum Jujutsu w Tokio ",
+                "주술회전0 도쿄 도립 주술 고등전문학교"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105469-IvLF5yIf6LBC.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SEQUEL",
+          "node": {
+           "id": 145064,
+           "idMal": 51009,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "FINISHED",
+           "episodes": 23,
+           "seasonYear": 2023,
+           "startDate": {
+            "year": 2023,
+            "month": 7,
+            "day": 6
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen 2nd Season",
+            "english": "JUJUTSU KAISEN Season 2"
+           },
+           "synonyms": [
+            "呪術廻戦 懐玉・玉折／渋谷事変 ",
+            "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+            "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+            "JJK2",
+            "咒術迴戰  第二季",
+            "มหาเวทย์ผนึกมาร ภาค 2 ",
+            "咒术回战 2",
+            "2جوجوتسو كايسن ",
+            "Jujutsu Kaisen: Shibuya Incident"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ALTERNATIVE",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SUMMARY",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "OTHER",
+          "node": {
+           "id": 147463,
+           "idMal": 38777,
+           "type": "ANIME",
+           "format": "ONA",
+           "status": "FINISHED",
+           "episodes": 3,
+           "seasonYear": null,
+           "startDate": {
+            "year": 2018,
+            "month": 12,
+            "day": 3
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen PV",
+            "english": null
+           },
+           "synonyms": [
+            "JJK PV",
+            "Sorcery Fight PV"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b147463-LmoLwL9DbYAn.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "OTHER",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "data": {
+    "Page": {
+     "media": [
+      {
+       "id": 172463,
+       "idMal": 57658,
+       "type": "ANIME",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "seasonYear": 2026,
+       "startDate": {
+        "year": 2026,
+        "month": 1,
+        "day": 9
+       },
+       "title": {
+        "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+        "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+       },
+       "synonyms": [
+        "Jujutsu Kaisen 3rd Season",
+        "呪術廻戦 第3期",
+        "JJK3",
+        "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+       ],
+       "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+       },
+       "relations": {
+        "edges": [
+         {
+          "relationType": "SOURCE",
+          "node": {
+           "id": 101517,
+           "idMal": 113138,
+           "type": "MANGA",
+           "format": "MANGA",
+           "status": "FINISHED",
+           "episodes": null,
+           "seasonYear": null,
+           "startDate": {
+            "year": 2018,
+            "month": 3,
+            "day": 5
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen",
+            "english": "Jujutsu Kaisen"
+           },
+           "synonyms": [
+            "Sorcery Fight",
+            "주술회전",
+            "咒术回战",
+            "Guerra de Hechiceros",
+            "Batalha de Feiticeiros",
+            "JJK",
+            "มหาเวทย์ผนึกมาร",
+            "Chú thuật hồi chiến",
+            "Магическая битва",
+            "La guerra màgica",
+            "Prokleté války",
+            "咒術迴戰",
+            "Contiendas de Brujería",
+            "Lanet Savaşları"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 105469,
+               "idMal": 115710,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2017,
+                "month": 4,
+                "day": 28
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 0: Tokyo Toritsu Jujutsu Koutou Senmon Gakkou",
+                "english": "Jujutsu Kaisen 0"
+               },
+               "synonyms": [
+                "Tokyo Metropolitan Magic Technical School",
+                "Jujutsu Kaisen vol.0: Tokyo Metropolitan Magic Technical School",
+                "Tokyo Metropolitan Magic Technical College",
+                "東京都立咒術高等專門學校",
+                "东京都立咒术高等专门学校",
+                "JJK 0",
+                "주술회전. 0(외전): 눈부신 어둠 : 도쿄 도립 주술 고등전문학교",
+                "มหาเวทย์ผนึกมาร โรงเรียนเฉพาะทางไสยศาสตร์นครโตเกียว ",
+                "มหาเวทย์ผนึกมาร 0",
+                "東京都立呪術高等専門学校",
+                "Tokyo Toritsu Jujutsu Kodo Senmon Gakko",
+                "Chú thuật hồi chiến - Trường chuyên chú thuật Tokyo",
+                "جوجوتسو كايسن 0",
+                "Jujutsu Kaisen tom 0 - Technikum Jujutsu w Tokio ",
+                "주술회전0 도쿄 도립 주술 고등전문학교"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105469-IvLF5yIf6LBC.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117024,
+               "idMal": 133048,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2020,
+                "month": 1,
+                "day": 4
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Yoake no Ibara Michi",
+                "english": "Jujutsu Kaisen: Thorny Road at Dawn"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: Thorn Road at Dawn",
+                "มหาเวทย์ผนึกมาร: ขวากหนามยามอรุณรุ่ง",
+                " Jujutsu Kaisen: Ciernista droga o świcie ",
+                "Jujutsu Kaisen - Light Novel: Der dornige Pfad der Dämmerung ",
+                "주술회전 소설 - 새벽의 가시밭길"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117024-B5pfzB56ztF5.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117042,
+               "idMal": 133047,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2019,
+                "month": 5,
+                "day": 1
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Iku Natsu to Kaeru Aki",
+                "english": "Jujutsu Kaisen: Summer of Ashes, Autumn of Dust"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: The Passing Summer and The Returning Autumn",
+                "มหาเวทย์ผนึกมาร: คิมหันต์ผันผ่าน สารทหวนคืน",
+                "Jujutsu Kaisen LN - Odchodzące lato, powracająca jesień",
+                "Jujutsu Kaisen - Light Novel: Der Sommer ist vorbei",
+                "주술회전 소설 - 떠나가는 여름과 돌아오는 가을"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117042-tt5usueAlKQ0.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 142781,
+               "idMal": 146643,
+               "type": "MANGA",
+               "format": "ONE_SHOT",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2021,
+                "month": 12,
+                "day": 13
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Bangai-hen",
+                "english": "Jujutsu Kaisen: Bonus Manga"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen Chapter 168.5",
+                "Jujutsu Kaisen 0.5"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx142781-S9MDqdoubJ6X.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 145064,
+               "idMal": 51009,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 23,
+               "seasonYear": 2023,
+               "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 2nd Season",
+                "english": "JUJUTSU KAISEN Season 2"
+               },
+               "synonyms": [
+                "呪術廻戦 懐玉・玉折／渋谷事変 ",
+                "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+                "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+                "JJK2",
+                "咒術迴戰  第二季",
+                "มหาเวทย์ผนึกมาร ภาค 2 ",
+                "咒术回战 2",
+                "2جوجوتسو كايسن ",
+                "Jujutsu Kaisen: Shibuya Incident"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 147463,
+               "idMal": 38777,
+               "type": "ANIME",
+               "format": "ONA",
+               "status": "FINISHED",
+               "episodes": 3,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 12,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen PV",
+                "english": null
+               },
+               "synonyms": [
+                "JJK PV",
+                "Sorcery Fight PV"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b147463-LmoLwL9DbYAn.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SPIN_OFF",
+              "node": {
+               "id": 198372,
+               "idMal": 186597,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2025,
+                "month": 9,
+                "day": 8
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Modulo",
+                "english": "Jujutsu Kaisen Modulo"
+               },
+               "synonyms": [
+                "呪術廻戦 モジュロ",
+                "Jujutsu Kaisen Mojuro",
+                "มหาเวทย์ผนึกมาร : MODULO",
+                "มหาเวทย์ผนึกมาร : โมดูโล"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx198372-uSHMdqSTQ3xo.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 209895,
+               "idMal": 63824,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "NOT_YET_RELEASED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": null,
+                "month": null,
+                "day": null
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen",
+                "english": null
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 4th Season",
+                "呪術廻戦 第4期",
+                "JUJUTSU KAISEN Season 4: The Culling Game Part 2"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx209895-vTRv4YqkdAbX.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "PREQUEL",
+          "node": {
+           "id": 145064,
+           "idMal": 51009,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "FINISHED",
+           "episodes": 23,
+           "seasonYear": 2023,
+           "startDate": {
+            "year": 2023,
+            "month": 7,
+            "day": 6
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen 2nd Season",
+            "english": "JUJUTSU KAISEN Season 2"
+           },
+           "synonyms": [
+            "呪術廻戦 懐玉・玉折／渋谷事変 ",
+            "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+            "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+            "JJK2",
+            "咒術迴戰  第二季",
+            "มหาเวทย์ผนึกมาร ภาค 2 ",
+            "咒术回战 2",
+            "2جوجوتسو كايسن ",
+            "Jujutsu Kaisen: Shibuya Incident"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ALTERNATIVE",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SUMMARY",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "PREQUEL",
+          "node": {
+           "id": 204066,
+           "idMal": 62392,
+           "type": "ANIME",
+           "format": "MOVIE",
+           "status": "FINISHED",
+           "episodes": 1,
+           "seasonYear": 2025,
+           "startDate": {
+            "year": 2025,
+            "month": 11,
+            "day": 7
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+            "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+           },
+           "synonyms": [
+            "JJK Movie",
+            "JUJUTSU KAISEN: Execution"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "PARENT",
+              "node": {
+               "id": 145064,
+               "idMal": 51009,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 23,
+               "seasonYear": 2023,
+               "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 2nd Season",
+                "english": "JUJUTSU KAISEN Season 2"
+               },
+               "synonyms": [
+                "呪術廻戦 懐玉・玉折／渋谷事変 ",
+                "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+                "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+                "JJK2",
+                "咒術迴戰  第二季",
+                "มหาเวทย์ผนึกมาร ภาค 2 ",
+                "咒术回战 2",
+                "2جوجوتسو كايسن ",
+                "Jujutsu Kaisen: Shibuya Incident"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SEQUEL",
+          "node": {
+           "id": 209895,
+           "idMal": 63824,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "NOT_YET_RELEASED",
+           "episodes": null,
+           "seasonYear": null,
+           "startDate": {
+            "year": null,
+            "month": null,
+            "day": null
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen",
+            "english": null
+           },
+           "synonyms": [
+            "Jujutsu Kaisen 4th Season",
+            "呪術廻戦 第4期",
+            "JUJUTSU KAISEN Season 4: The Culling Game Part 2"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx209895-vTRv4YqkdAbX.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "data": {
+    "Page": {
+     "media": [
+      {
+       "id": 192809,
+       "idMal": 59654,
+       "type": "ANIME",
+       "format": "MOVIE",
+       "status": "FINISHED",
+       "episodes": 1,
+       "seasonYear": 2025,
+       "startDate": {
+        "year": 2025,
+        "month": 5,
+        "day": 30
+       },
+       "title": {
+        "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+        "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+       },
+       "synonyms": [
+        "JJK Movie",
+        "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+       ],
+       "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+       },
+       "relations": {
+        "edges": [
+         {
+          "relationType": "SOURCE",
+          "node": {
+           "id": 101517,
+           "idMal": 113138,
+           "type": "MANGA",
+           "format": "MANGA",
+           "status": "FINISHED",
+           "episodes": null,
+           "seasonYear": null,
+           "startDate": {
+            "year": 2018,
+            "month": 3,
+            "day": 5
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen",
+            "english": "Jujutsu Kaisen"
+           },
+           "synonyms": [
+            "Sorcery Fight",
+            "주술회전",
+            "咒术回战",
+            "Guerra de Hechiceros",
+            "Batalha de Feiticeiros",
+            "JJK",
+            "มหาเวทย์ผนึกมาร",
+            "Chú thuật hồi chiến",
+            "Магическая битва",
+            "La guerra màgica",
+            "Prokleté války",
+            "咒術迴戰",
+            "Contiendas de Brujería",
+            "Lanet Savaşları"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 105469,
+               "idMal": 115710,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2017,
+                "month": 4,
+                "day": 28
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 0: Tokyo Toritsu Jujutsu Koutou Senmon Gakkou",
+                "english": "Jujutsu Kaisen 0"
+               },
+               "synonyms": [
+                "Tokyo Metropolitan Magic Technical School",
+                "Jujutsu Kaisen vol.0: Tokyo Metropolitan Magic Technical School",
+                "Tokyo Metropolitan Magic Technical College",
+                "東京都立咒術高等專門學校",
+                "东京都立咒术高等专门学校",
+                "JJK 0",
+                "주술회전. 0(외전): 눈부신 어둠 : 도쿄 도립 주술 고등전문학교",
+                "มหาเวทย์ผนึกมาร โรงเรียนเฉพาะทางไสยศาสตร์นครโตเกียว ",
+                "มหาเวทย์ผนึกมาร 0",
+                "東京都立呪術高等専門学校",
+                "Tokyo Toritsu Jujutsu Kodo Senmon Gakko",
+                "Chú thuật hồi chiến - Trường chuyên chú thuật Tokyo",
+                "جوجوتسو كايسن 0",
+                "Jujutsu Kaisen tom 0 - Technikum Jujutsu w Tokio ",
+                "주술회전0 도쿄 도립 주술 고등전문학교"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105469-IvLF5yIf6LBC.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117024,
+               "idMal": 133048,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2020,
+                "month": 1,
+                "day": 4
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Yoake no Ibara Michi",
+                "english": "Jujutsu Kaisen: Thorny Road at Dawn"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: Thorn Road at Dawn",
+                "มหาเวทย์ผนึกมาร: ขวากหนามยามอรุณรุ่ง",
+                " Jujutsu Kaisen: Ciernista droga o świcie ",
+                "Jujutsu Kaisen - Light Novel: Der dornige Pfad der Dämmerung ",
+                "주술회전 소설 - 새벽의 가시밭길"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117024-B5pfzB56ztF5.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 117042,
+               "idMal": 133047,
+               "type": "MANGA",
+               "format": "NOVEL",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2019,
+                "month": 5,
+                "day": 1
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Iku Natsu to Kaeru Aki",
+                "english": "Jujutsu Kaisen: Summer of Ashes, Autumn of Dust"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen: The Passing Summer and The Returning Autumn",
+                "มหาเวทย์ผนึกมาร: คิมหันต์ผันผ่าน สารทหวนคืน",
+                "Jujutsu Kaisen LN - Odchodzące lato, powracająca jesień",
+                "Jujutsu Kaisen - Light Novel: Der Sommer ist vorbei",
+                "주술회전 소설 - 떠나가는 여름과 돌아오는 가을"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117042-tt5usueAlKQ0.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SIDE_STORY",
+              "node": {
+               "id": 142781,
+               "idMal": 146643,
+               "type": "MANGA",
+               "format": "ONE_SHOT",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2021,
+                "month": 12,
+                "day": 13
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Bangai-hen",
+                "english": "Jujutsu Kaisen: Bonus Manga"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen Chapter 168.5",
+                "Jujutsu Kaisen 0.5"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx142781-S9MDqdoubJ6X.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 145064,
+               "idMal": 51009,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 23,
+               "seasonYear": 2023,
+               "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 2nd Season",
+                "english": "JUJUTSU KAISEN Season 2"
+               },
+               "synonyms": [
+                "呪術廻戦 懐玉・玉折／渋谷事変 ",
+                "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+                "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+                "JJK2",
+                "咒術迴戰  第二季",
+                "มหาเวทย์ผนึกมาร ภาค 2 ",
+                "咒术回战 2",
+                "2جوجوتسو كايسن ",
+                "Jujutsu Kaisen: Shibuya Incident"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 147463,
+               "idMal": 38777,
+               "type": "ANIME",
+               "format": "ONA",
+               "status": "FINISHED",
+               "episodes": 3,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 12,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen PV",
+                "english": null
+               },
+               "synonyms": [
+                "JJK PV",
+                "Sorcery Fight PV"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b147463-LmoLwL9DbYAn.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SPIN_OFF",
+              "node": {
+               "id": 198372,
+               "idMal": 186597,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2025,
+                "month": 9,
+                "day": 8
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen Modulo",
+                "english": "Jujutsu Kaisen Modulo"
+               },
+               "synonyms": [
+                "呪術廻戦 モジュロ",
+                "Jujutsu Kaisen Mojuro",
+                "มหาเวทย์ผนึกมาร : MODULO",
+                "มหาเวทย์ผนึกมาร : โมดูโล"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx198372-uSHMdqSTQ3xo.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ADAPTATION",
+              "node": {
+               "id": 209895,
+               "idMal": 63824,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "NOT_YET_RELEASED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": null,
+                "month": null,
+                "day": null
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen",
+                "english": null
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 4th Season",
+                "呪術廻戦 第4期",
+                "JUJUTSU KAISEN Season 4: The Culling Game Part 2"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx209895-vTRv4YqkdAbX.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "OTHER",
+          "node": {
+           "id": 192810,
+           "idMal": null,
+           "type": "ANIME",
+           "format": "SPECIAL",
+           "status": "FINISHED",
+           "episodes": 1,
+           "seasonYear": 2025,
+           "startDate": {
+            "year": 2025,
+            "month": 5,
+            "day": 30
+           },
+           "title": {
+            "romaji": "Juju Sanpo: Gekijouban",
+            "english": null
+           },
+           "synonyms": [
+            "JUJUTSU KAISEN: Hidden Inventory / Premature Death - Juju Stroll",
+            "劇場版総集編 呪術廻戦 懐玉・玉折 劇場版じゅじゅさんぽ"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192810-hQ9HxiiIXyfI.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "OTHER",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "ALTERNATIVE",
+          "node": {
+           "id": 145064,
+           "idMal": 51009,
+           "type": "ANIME",
+           "format": "TV",
+           "status": "FINISHED",
+           "episodes": 23,
+           "seasonYear": 2023,
+           "startDate": {
+            "year": 2023,
+            "month": 7,
+            "day": 6
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen 2nd Season",
+            "english": "JUJUTSU KAISEN Season 2"
+           },
+           "synonyms": [
+            "呪術廻戦 懐玉・玉折／渋谷事変 ",
+            "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+            "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+            "JJK2",
+            "咒術迴戰  第二季",
+            "มหาเวทย์ผนึกมาร ภาค 2 ",
+            "咒术回战 2",
+            "2جوجوتسو كايسن ",
+            "Jujutsu Kaisen: Shibuya Incident"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 113415,
+               "idMal": 40748,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 24,
+               "seasonYear": 2020,
+               "startDate": {
+                "year": 2020,
+                "month": 10,
+                "day": 3
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "JUJUTSU KAISEN"
+               },
+               "synonyms": [
+                "JJK",
+                "Sorcery Fight",
+                "咒术回战",
+                "주술회전",
+                "มหาเวทย์ผนึกมาร",
+                "جوجوتسو كايسن",
+                "Магическая битва",
+                "咒術迴戰",
+                "Chú Thuật Hồi Chiến"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx113415-LHBAeoZDIsnF.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "ALTERNATIVE",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SUMMARY",
+              "node": {
+               "id": 204066,
+               "idMal": 62392,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 11,
+                "day": 7
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+                "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN: Execution"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "relationType": "SEQUEL",
+          "node": {
+           "id": 204066,
+           "idMal": 62392,
+           "type": "ANIME",
+           "format": "MOVIE",
+           "status": "FINISHED",
+           "episodes": 1,
+           "seasonYear": 2025,
+           "startDate": {
+            "year": 2025,
+            "month": 11,
+            "day": 7
+           },
+           "title": {
+            "romaji": "Jujutsu Kaisen: Shibuya Jihen Tokubetsu Henshuu-ban × Shimetsu Kaiyuu Senkou Jouei",
+            "english": "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins-"
+           },
+           "synonyms": [
+            "JJK Movie",
+            "JUJUTSU KAISEN: Execution"
+           ],
+           "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx204066-Gb5k7j6Cpbng.jpg"
+           },
+           "relations": {
+            "edges": [
+             {
+              "relationType": "SOURCE",
+              "node": {
+               "id": 101517,
+               "idMal": 113138,
+               "type": "MANGA",
+               "format": "MANGA",
+               "status": "FINISHED",
+               "episodes": null,
+               "seasonYear": null,
+               "startDate": {
+                "year": 2018,
+                "month": 3,
+                "day": 5
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen",
+                "english": "Jujutsu Kaisen"
+               },
+               "synonyms": [
+                "Sorcery Fight",
+                "주술회전",
+                "咒术回战",
+                "Guerra de Hechiceros",
+                "Batalha de Feiticeiros",
+                "JJK",
+                "มหาเวทย์ผนึกมาร",
+                "Chú thuật hồi chiến",
+                "Магическая битва",
+                "La guerra màgica",
+                "Prokleté války",
+                "咒術迴戰",
+                "Contiendas de Brujería",
+                "Lanet Savaşları"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx101517-H3TdM3g5ZUe9.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "SEQUEL",
+              "node": {
+               "id": 172463,
+               "idMal": 57658,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 12,
+               "seasonYear": 2026,
+               "startDate": {
+                "year": 2026,
+                "month": 1,
+                "day": 9
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen",
+                "english": "JUJUTSU KAISEN Season 3: The Culling Game Part 1"
+               },
+               "synonyms": [
+                "Jujutsu Kaisen 3rd Season",
+                "呪術廻戦 第3期",
+                "JJK3",
+                "มหาเวทย์ผนึกมาร จรดลล้างบาง พาร์ต 1"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx172463-LnXqHzt74SJL.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "PARENT",
+              "node": {
+               "id": 145064,
+               "idMal": 51009,
+               "type": "ANIME",
+               "format": "TV",
+               "status": "FINISHED",
+               "episodes": 23,
+               "seasonYear": 2023,
+               "startDate": {
+                "year": 2023,
+                "month": 7,
+                "day": 6
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen 2nd Season",
+                "english": "JUJUTSU KAISEN Season 2"
+               },
+               "synonyms": [
+                "呪術廻戦 懐玉・玉折／渋谷事変 ",
+                "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+                "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+                "JJK2",
+                "咒術迴戰  第二季",
+                "มหาเวทย์ผนึกมาร ภาค 2 ",
+                "咒术回战 2",
+                "2جوجوتسو كايسن ",
+                "Jujutsu Kaisen: Shibuya Incident"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx145064-hSNRJM03pvv1.jpg"
+               }
+              }
+             },
+             {
+              "relationType": "PREQUEL",
+              "node": {
+               "id": 192809,
+               "idMal": 59654,
+               "type": "ANIME",
+               "format": "MOVIE",
+               "status": "FINISHED",
+               "episodes": 1,
+               "seasonYear": 2025,
+               "startDate": {
+                "year": 2025,
+                "month": 5,
+                "day": 30
+               },
+               "title": {
+                "romaji": "Jujutsu Kaisen: Kaigyoku・Gyokusetsu",
+                "english": "JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie"
+               },
+               "synonyms": [
+                "JJK Movie",
+                "JUJUTSU KAISEN - Inventário Oculto / Morte Prematura - O Filme"
+               ],
+               "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx192809-wRlqABGsx2Qs.jpg"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

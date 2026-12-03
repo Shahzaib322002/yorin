@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "slug": "test-manga-2",
+      "name": "Test Manga 2",
+      "cover": "https://img.manga.example.test/covers/2.png"
+    },
+    {
+      "slug": "test-manga-1",
+      "name": "Test Manga 1",
+      "cover": "https://img.manga.example.test/covers/1.png"
+    }
+  ],
+  "hasMore": false
+}

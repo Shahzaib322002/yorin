@@ -1,0 +1,168 @@
+/*
+ * Yorin design tokens for the website. Values are copied from the desktop app's generated tokens
+ * (apps/desktop/src/lib/ds/tokens/tokens.css, built from tokens.ts and the "yorin" palette: Moonlit light,
+ * Night ring dark), so web and desktop stay one family. The site is dark-first: dark is the default, light
+ * applies when the OS prefers it or the visitor picks it. Keep in sync by hand until packages/ui exists.
+ */
+:root {
+  --font-sans:
+    'Outfit', 'Zen Kaku Gothic New', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI',
+    system-ui, sans-serif;
+  --font-jp: 'Zen Kaku Gothic New', 'Outfit', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+
+  --text-caption: 12px;
+  --text-footnote: 13px;
+  --text-body: 16px;
+  --text-headline: 17px;
+  --text-title3: 22px;
+  --text-title2: 28px;
+  --text-title1: 34px;
+  --text-display: 52px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 80px;
+  --space-12: 120px;
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.06), 0 1px 1px rgb(0 0 0 / 0.04);
+  --shadow-2: 0 6px 16px -4px rgb(0 0 0 / 0.14), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --shadow-3: 0 24px 48px -12px rgb(0 0 0 / 0.28), 0 8px 20px -8px rgb(0 0 0 / 0.16);
+  --shadow-poster: 0 14px 28px -10px rgb(0 0 0 / 0.38);
+
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
+  --dur-page: 420ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --content-max: 1160px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --header-h: 64px;
+
+  /* Brand constants (palette.json, Crescent O). */
+  --brand-navy: #1e1f55;
+  --brand-night: #0f1030;
+  --brand-paper: #f6f1e6;
+  --brand-moon: #f3ead3;
+  --brand-star: #ffc27a;
+
+  /* Night ring (dark), the default. */
+  color-scheme: dark;
+  --color-bg: #0f1030;
+  --color-bg-raised: rgb(22 23 54);
+  --color-surface: rgb(33 29 54);
+  --color-card: rgb(29 29 60 / 0.72);
+  --color-card-solid: rgb(30 30 60);
+  --color-elevated: rgb(54 51 74);
+  --color-glass: rgb(15 16 48 / 0.72);
+  --color-text: #f6f1e6;
+  --color-text-2: rgb(246 241 230 / 0.68);
+  --color-text-3: rgb(246 241 230 / 0.46);
+  --color-separator: rgb(246 241 230 / 0.1);
+  --color-hairline: rgb(246 241 230 / 0.08);
+  --color-fill: rgb(246 241 230 / 0.07);
+  --color-fill-2: rgb(246 241 230 / 0.12);
+  --color-hover: rgb(246 241 230 / 0.06);
+  --color-primary: #ffc27a;
+  --color-on-primary: #1e1f55;
+  --color-secondary: #f3ead3;
+  --color-primary-soft: rgb(255 194 122 / 0.16);
+  --color-accent-text: #ffc27a;
+  --color-focus: rgb(255 194 122 / 0.6);
+  --mode-manga: #ffc27a;
+  --mode-anime: #ff375f;
+  --mode-anime-glow: #ff5c8a;
+  --mode-movies: #ff9f0a;
+  --mode-movies-glow: #ffb547;
+  --glow-a: rgb(80 82 220 / 0.32);
+  --glow-b: rgb(255 194 122 / 0.12);
+  --glow-c: rgb(255 92 138 / 0.1);
+  --star-dot: rgb(246 241 230 / 0.5);
+}
+
+/* Moonlit (light). */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --color-bg: #f6f1e6;
+    --color-bg-raised: rgb(250 247 240);
+    --color-surface: rgb(231 227 225);
+    --color-card: rgb(253 252 249 / 0.8);
+    --color-card-solid: rgb(253 252 249);
+    --color-elevated: rgb(254 254 253);
+    --color-glass: rgb(246 241 230 / 0.76);
+    --color-text: #16173a;
+    --color-text-2: rgb(22 23 58 / 0.66);
+    --color-text-3: rgb(22 23 58 / 0.46);
+    --color-separator: rgb(22 23 58 / 0.1);
+    --color-hairline: rgb(22 23 58 / 0.07);
+    --color-fill: rgb(22 23 58 / 0.05);
+    --color-fill-2: rgb(22 23 58 / 0.09);
+    --color-hover: rgb(22 23 58 / 0.045);
+    --color-primary: #3436a0;
+    --color-on-primary: #ffffff;
+    --color-secondary: #1e1f55;
+    --color-primary-soft: rgb(52 54 160 / 0.1);
+    --color-accent-text: #3436a0;
+    --color-focus: rgb(52 54 160 / 0.55);
+    --mode-manga: #3436a0;
+    --mode-anime: #e0234a;
+    --mode-anime-glow: #ff5c8a;
+    --mode-movies: #d67200;
+    --mode-movies-glow: #ffb547;
+    --glow-a: rgb(52 54 160 / 0.14);
+    --glow-b: rgb(255 194 122 / 0.28);
+    --glow-c: rgb(255 92 138 / 0.1);
+    --star-dot: rgb(22 23 58 / 0.18);
+  }
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg: #f6f1e6;
+  --color-bg-raised: rgb(250 247 240);
+  --color-surface: rgb(231 227 225);
+  --color-card: rgb(253 252 249 / 0.8);
+  --color-card-solid: rgb(253 252 249);
+  --color-elevated: rgb(254 254 253);
+  --color-glass: rgb(246 241 230 / 0.76);
+  --color-text: #16173a;
+  --color-text-2: rgb(22 23 58 / 0.66);
+  --color-text-3: rgb(22 23 58 / 0.46);
+  --color-separator: rgb(22 23 58 / 0.1);
+  --color-hairline: rgb(22 23 58 / 0.07);
+  --color-fill: rgb(22 23 58 / 0.05);
+  --color-fill-2: rgb(22 23 58 / 0.09);
+  --color-hover: rgb(22 23 58 / 0.045);
+  --color-primary: #3436a0;
+  --color-on-primary: #ffffff;
+  --color-secondary: #1e1f55;
+  --color-primary-soft: rgb(52 54 160 / 0.1);
+  --color-accent-text: #3436a0;
+  --color-focus: rgb(52 54 160 / 0.55);
+  --mode-manga: #3436a0;
+  --mode-anime: #e0234a;
+  --mode-anime-glow: #ff5c8a;
+  --mode-movies: #d67200;
+  --mode-movies-glow: #ffb547;
+  --glow-a: rgb(52 54 160 / 0.14);
+  --glow-b: rgb(255 194 122 / 0.28);
+  --glow-c: rgb(255 92 138 / 0.1);
+  --star-dot: rgb(22 23 58 / 0.18);
+}

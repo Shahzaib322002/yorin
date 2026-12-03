@@ -1,0 +1,106 @@
+-- Yorin account sync (feature-account): reads the library as sync rows and writes cloud rows back.
+
+accountTitles:
+SELECT id, source_id, remote_url, remote_title, remote_cover, user_favorite_at
+FROM manga
+WHERE user_favorite_at IS NOT NULL
+OR id IN (SELECT manga_id FROM chapter WHERE user_read = 1 OR user_last_page_read > 0)
+OR id IN (SELECT manga_id FROM history WHERE read_at IS NOT NULL);
+
+accountTitle:
+SELECT id, source_id, remote_url, remote_title, remote_cover, user_favorite_at
+FROM manga
+WHERE source_id = :sourceId AND remote_url = :url;
+
+accountProgress:
+SELECT C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_chapter_number, C.user_read, C.user_last_page_read,
+    H.read_at
+FROM chapter C
+LEFT JOIN history H ON H.chapter_id = C.id
+WHERE C.user_read = 1 OR C.user_last_page_read > 0 OR H.read_at IS NOT NULL;
+
+accountChapters:
+SELECT C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_chapter_number, C.user_read, C.user_last_page_read,
+    H.read_at
+FROM chapter C
+LEFT JOIN history H ON H.chapter_id = C.id
+WHERE C.manga_id = :mangaId AND C.remote_url IN :urls;
+
+accountCategories:
+SELECT id, name, `order`
+FROM category
+WHERE id > 0
+ORDER BY `order`;
+
+accountTitleCategories:
+SELECT MC.manga_id, C.name
+FROM manga_category MC
+JOIN category C ON C.id = MC.category_id
+WHERE C.id > 0;
+
+accountTrackerIds:
+SELECT manga_id, tracker_id, remote_id
+FROM manga_track
+WHERE remote_id > 0 AND tracker_id IN (1, 2);
+
+accountSetFavorite:
+UPDATE manga SET user_favorite_at = :favoriteAt WHERE id = :id;
+
+accountFillTitle:
+UPDATE manga SET remote_title = :title WHERE id = :id AND remote_title = remote_url;
+
+accountFillCover:
+UPDATE manga SET remote_cover = :cover WHERE id = :id AND remote_cover IS NULL;
+
+accountClearCategories:
+DELETE FROM manga_category WHERE manga_id = :mangaId;
+
+accountAddCategory:
+INSERT INTO manga_category(manga_id, category_id)
+VALUES (:mangaId, :categoryId)
+ON CONFLICT(manga_id, category_id) DO NOTHING;
+
+accountCategoryByName:
+SELECT id FROM category WHERE id > 0 AND lower(trim(name)) = :name ORDER BY id LIMIT 1;
+
+accountInsertCategory:
+INSERT INTO category(name, `order`, flags)
+SELECT :name, coalesce(max(`order`), -1) + 1, 0
+FROM category;
+
+accountRenameCategory:
+UPDATE category SET name = :name WHERE id = :id;
+
+accountDeleteCategory:
+DELETE FROM category WHERE id = :id AND id > 0;
+
+accountSetRead:
+UPDATE chapter SET user_read = :read WHERE id = :id;
+
+accountSetLastPage:
+UPDATE chapter SET user_last_page_read = :lastPage WHERE id = :id;
+
+accountSignalManga:
+SELECT count(*) FROM manga;
+
+accountSignalChapter:
+SELECT count(*) FROM chapter;
+
+accountSignalHistory:
+SELECT count(*) FROM history;
+
+-- A read time from another device: never moves a later time here backwards.
+accountSetReadAt:
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+SELECT manga_id, id, :readAt, 0
+FROM chapter
+WHERE id = :chapterId
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = excluded.read_at
+WHERE history.read_at IS NULL OR history.read_at < excluded.read_at;
+
+accountSignalCategory:
+SELECT count(*) FROM category;
+
+accountSignalMangaCategory:
+SELECT count(*) FROM manga_category;

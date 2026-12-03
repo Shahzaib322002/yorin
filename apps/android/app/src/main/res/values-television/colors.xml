@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TVs always launch on the night sky: a cream flash in a dark room is harsh, and the TV UI is always dark -->
+    <color name="splash">#0F1030</color>
+    <color name="splash_moon">#F3EAD3</color>
+    <!-- splash_moon at 14 % -->
+    <color name="splash_ghost">#24F3EAD3</color>
+    <color name="splash_star">#FFC27A</color>
+    <color name="splash_glow">#33F3EAD3</color>
+    <color name="splash_glow_edge">#0FF3EAD3</color>
+    <color name="splash_glow_none">#00F3EAD3</color>
+    <color name="splash_flare">#8CFFC27A</color>
+    <color name="splash_flare_none">#00FFC27A</color>
+</resources>

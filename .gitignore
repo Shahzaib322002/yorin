@@ -1,0 +1,43 @@
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# Generated project (regenerate with `just gen-ios` or `xcodegen generate` in apps/ios)
+*.xcodeproj
+
+# Release outputs (just build-ios / build-android)
+build-out/
+
+# Secrets — AniList client id/secret, signing config, Supabase overrides, Android SDK paths
+Secrets.xcconfig
+apps/ios/Secrets.xcconfig
+apps/ios/Config/Friends.local.xcconfig
+# The Yorin account backend each build talks to (backend/yorin/README.md, "Run your own backend")
+apps/ios/Config/Account.local.xcconfig
+apps/desktop/account.local.json
+apps/android/account.local.properties
+apps/android/local.properties
+.env*
+
+# Personal backups — never commit
+*.tachibk
+*.proto.gz
+supabase/.temp/
+# ...except the synthetic golden fixtures shared with Android (made by MediaFixtureExportTests).
+!contracts/fixtures/backup/media_compat_*.tachibk
+
+# Supabase CLI temp files, anywhere
+**/supabase/.temp/

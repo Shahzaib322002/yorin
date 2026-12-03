@@ -1,0 +1,51 @@
+{
+ "subtitles": [
+  {
+   "id": "1000001",
+   "url": "https://subs.example.test/en/download/1000001.srt",
+   "SubEncoding": "UTF-8",
+   "lang": "eng",
+   "m": "i",
+   "g": "8",
+   "subtitleFileName": "Example.Movie.2010.1080p.WEB.srt",
+   "movieReleaseName": "Example.Movie.2010.1080p.WEB",
+   "releaseGroup": "EXAMPLE",
+   "releaseFormat": "Web",
+   "fpsMilli": 25000,
+   "season": 0,
+   "episode": 0
+  },
+  {
+   "id": "1000002",
+   "url": "https://subs.example.test/en/download/1000002.srt",
+   "SubEncoding": "ASCII",
+   "lang": "eng",
+   "m": "i",
+   "g": "6",
+   "subtitleFileName": "Example.Movie.2010.720p.BluRay.srt",
+   "movieReleaseName": "Example.Movie.2010.720p.BluRay",
+   "releaseGroup": "SAMPLE",
+   "releaseFormat": "BluRay",
+   "fpsMilli": 25000,
+   "season": 0,
+   "episode": 0
+  },
+  {
+   "id": "1000003",
+   "url": "https://subs.example.test/en/download/1000003.srt",
+   "SubEncoding": "ASCII",
+   "lang": "eng",
+   "m": "i",
+   "g": "26",
+   "subtitleFileName": "Example.Movie.2010.DVD-CD1.srt",
+   "movieReleaseName": "Example.Movie.2010.DVD",
+   "releaseFormat": "DVD",
+   "fpsMilli": 23976,
+   "season": 0,
+   "episode": 0
+  }
+ ],
+ "cacheMaxAge": 172800,
+ "staleRevalidate": 518400,
+ "staleError": 1036800
+}

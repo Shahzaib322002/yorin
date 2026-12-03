@@ -1,0 +1,112 @@
+-- Yorin account sync (feature-account): reads the media library as sync rows and writes cloud rows back.
+
+accountTitles:
+SELECT id, kind, source_id, url, title, thumbnail_url, favorite, date_added
+FROM media
+WHERE favorite = 1
+OR id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0)
+OR id IN (SELECT ep.media_id FROM media_history hi JOIN media_episode ep ON ep.id = hi.episode_id);
+
+accountTitle:
+SELECT id, kind, source_id, url, title, thumbnail_url, favorite, date_added
+FROM media
+WHERE source_id = :sourceId AND url = :url;
+
+accountEpisodes:
+SELECT ep.id, ep.media_id, ep.url, ep.name, ep.episode_number, ep.season_number, ep.seen, ep.position_ms, ep.duration_ms,
+    hi.last_seen
+FROM media_episode ep
+LEFT JOIN media_history hi ON hi.episode_id = ep.id
+WHERE ep.media_id IN :mediaIds
+ORDER BY ep.media_id, ep.source_order, ep.id;
+
+accountCategories:
+SELECT id, name, `order`
+FROM media_category
+ORDER BY `order`;
+
+accountTitleCategories:
+SELECT MC.media_id, C.name
+FROM media_categories MC
+JOIN media_category C ON C.id = MC.category_id;
+
+accountExternalIds:
+SELECT media_id, provider, external_id
+FROM media_external_id
+WHERE provider IN ('anilist', 'mal', 'tmdb', 'imdb') AND external_id != '';
+
+accountInsert:
+INSERT INTO media(kind, source_id, url, title, thumbnail_url, favorite, date_added)
+VALUES (:kind, :sourceId, :url, :title, :cover, 1, :dateAdded);
+
+accountInsertedId:
+SELECT last_insert_rowid();
+
+accountSetFavorite:
+UPDATE media
+SET favorite = :favorite, date_added = CASE WHEN :favorite AND date_added = 0 THEN :dateAdded ELSE date_added END
+WHERE id = :id;
+
+accountFillTitle:
+UPDATE media SET title = :title WHERE id = :id AND title = url;
+
+accountFillCover:
+UPDATE media SET thumbnail_url = :cover WHERE id = :id AND thumbnail_url IS NULL;
+
+accountAddExternalId:
+INSERT OR IGNORE INTO media_external_id(media_id, provider, external_id) VALUES (:mediaId, :provider, :externalId);
+
+accountClearCategories:
+DELETE FROM media_categories WHERE media_id = :mediaId;
+
+accountAddCategory:
+INSERT OR IGNORE INTO media_categories(media_id, category_id) VALUES (:mediaId, :categoryId);
+
+accountCategoryByName:
+SELECT id FROM media_category WHERE lower(trim(name)) = :name ORDER BY id LIMIT 1;
+
+accountInsertCategory:
+INSERT INTO media_category(name, `order`, flags)
+SELECT :name, coalesce(max(`order`), -1) + 1, 0
+FROM media_category;
+
+accountUpdateCategory:
+UPDATE media_category SET name = :name WHERE id = :id;
+
+accountSetCategoryOrder:
+UPDATE media_category SET `order` = :order WHERE id = :id;
+
+accountDeleteCategory:
+DELETE FROM media_category WHERE id = :id;
+
+accountSetSeen:
+UPDATE media_episode SET seen = :seen WHERE id = :id;
+
+accountSetPosition:
+UPDATE media_episode SET position_ms = :positionMs WHERE id = :id;
+
+accountRaiseDuration:
+UPDATE media_episode SET duration_ms = :durationMs WHERE id = :id AND duration_ms < :durationMs;
+
+accountSignalMedia:
+SELECT count(*) FROM media;
+
+accountSignalEpisode:
+SELECT count(*) FROM media_episode;
+
+accountSignalHistory:
+SELECT count(*) FROM media_history;
+
+-- A watch time from another device: never moves a later time here backwards.
+accountSetLastSeen:
+INSERT INTO media_history(episode_id, last_seen, watch_duration_ms)
+VALUES (:episodeId, :lastSeen, 0)
+ON CONFLICT(episode_id) DO UPDATE SET
+    last_seen = excluded.last_seen
+WHERE media_history.last_seen < excluded.last_seen;
+
+accountSignalCategory:
+SELECT count(*) FROM media_category;
+
+accountSignalMediaCategory:
+SELECT count(*) FROM media_categories;

@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "slug": "test-show-1",
+      "title": "Test Show 1",
+      "cover": "https://img.media.example.test/1.png",
+      "year": 2024
+    },
+    {
+      "slug": "test-show-2",
+      "title": "Test Show 2",
+      "cover": "https://img.media.example.test/2.png",
+      "year": 2023
+    }
+  ]
+}

@@ -1,0 +1,216 @@
+import AixRuntime
+import ExtensionRuntime
+import Foundation
+import MangaCore
+import MangaData
+import Observation
+import os
+import SourceRuntime
+
+/// What the whole app shares: the database and the extension manager. Created once at launch
+/// and passed down through the environment.
+@MainActor
+@Observable
+final class AppModel {
+    let database: AppDatabase
+    let extensions: ExtensionManager
+    /// Installed Aidoku sources (`.aix` packages from Aidoku source lists).
+    let aidoku: AixSourceManager
+    /// The chapter download queue and what is on disk.
+    let downloads = DownloadManager()
+    /// Library updates (J2K's LibraryUpdateJob).
+    let updater = LibraryUpdater()
+    /// Tracker logins and entries (J2K's TrackManager).
+    let tracking: TrackingManager
+    /// Anime entries on AniList, MyAnimeList and Kitsu, on `tracking`'s logins.
+    let mediaTracking: MediaTrackingManager
+
+    /// Trakt and Simkl (Movies & TV): logins, recommendations and related titles.
+    var tvTracking: TVTracking {
+        tracking.tv
+    }
+
+    /// "Track your library": its background search queue outlives the page.
+    let libraryTracking = LibraryTrackingStore()
+    /// Automatic backups to the Files app or iCloud Drive.
+    let backups = AutomaticBackups()
+    /// Folder sync between devices, with the Spotlight and Handoff switches.
+    let sync = SyncController()
+    /// The library in Spotlight search.
+    let spotlight = SpotlightIndexer()
+    /// Opens what Handoff and Spotlight ask for.
+    let continuity = ContinuityCenter()
+    /// The optional Yorin account: sign-in, cloud sync, friends (both builds).
+    let account = AccountController()
+    /// Each source's recent request outcomes and the daily health check.
+    let health: SourceHealthMonitor
+    /// Media sources (anime, movies & TV); idle until the media feature is on.
+    let media: MediaHub
+    /// Every installed source (JavaScript extensions and Aidoku sources), refreshed after installs
+    /// and removals.
+    private(set) var sources: [any InstalledSource] = []
+    /// Set when the database could not be opened, so the UI can say so instead of crashing.
+    private(set) var startupError: String?
+
+    private static let logger = Logger(subsystem: "Tachiyomi", category: "app")
+    /// What Aidoku sources print, and the host functions they call that are not supported.
+    private nonisolated static let aidokuLogger = Logger(subsystem: "Tachiyomi", category: "aidoku")
+
+    init(
+        database: AppDatabase,
+        extensions: ExtensionManager,
+        aidoku: AixSourceManager? = nil,
+        health: SourceHealthMonitor = .shared,
+        mediaDirectory: URL? = nil
+    ) {
+        self.database = database
+        self.extensions = extensions
+        self.health = health
+        media = MediaHub(database: database, directory: mediaDirectory)
+        let tracking = TrackingManager()
+        self.tracking = tracking
+        mediaTracking = MediaTrackingManager(database: database, service: .live(tracking))
+        self.aidoku = aidoku ?? AixSourceManager(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        )
+        mediaTracking.readSyncMode = { [weak tracking] in tracking?.options.readSyncMode ?? .ask }
+    }
+
+    /// The real stores on disk, falling back to in-memory ones (with `startupError` set) if the
+    /// disk ones cannot be opened.
+    static func live() -> AppModel {
+        do {
+            let database = try AppDatabase.onDisk()
+            // No automatic challenge solver: a Cloudflare check surfaces as the source's error, and
+            // the user passes it in the in-app browser, whose cookies and User-Agent the sources
+            // then reuse (`browserUserAgents`). Where those still get challenged, the host's
+            // requests are sent from a hidden page of that browser (`browserTransport`).
+            let environment = SourceEnvironment(
+                webViewRunner: ExtensionWebViewRunner(),
+                browserUserAgents: .shared,
+                browserTransport: WebViewBrowserTransport.shared,
+                browserRouting: .shared
+            )
+            let extensions = try ExtensionManager(
+                directory: ExtensionManager.defaultDirectory(),
+                environment: environment
+            )
+            let aidoku = try AixSourceManager(
+                directory: AixSourceManager.defaultDirectory(),
+                environment: environment,
+                log: { aidokuLogger.debug("\($0, privacy: .public)") }
+            )
+            return AppModel(database: database, extensions: extensions, aidoku: aidoku)
+        } catch {
+            logger.error("Startup failed: \(error.localizedDescription, privacy: .public)")
+            let model = AppModel(
+                database: inMemoryDatabase(),
+                extensions: ExtensionManager(directory: FileManager.default.temporaryDirectory)
+            )
+            model.startupError = error.localizedDescription
+            return model
+        }
+    }
+
+    /// An in-memory app for previews and tests.
+    static func preview() -> AppModel {
+        AppModel(
+            database: inMemoryDatabase(),
+            extensions: ExtensionManager(directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)),
+            // Not the app's saved outcomes: previews and tests record into their own.
+            health: SourceHealthMonitor(defaults: nil),
+            mediaDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        )
+    }
+
+    /// An empty in-memory database. Creating one only fails if SQLite itself is broken.
+    private static func inMemoryDatabase() -> AppDatabase {
+        do {
+            return try AppDatabase.inMemory()
+        } catch {
+            preconditionFailure("Could not create an in-memory database: \(error)")
+        }
+    }
+
+    /// Loads installed extensions and Aidoku sources. Called once when the app starts.
+    func start() async {
+        await extensions.loadInstalled()
+        await aidoku.loadInstalled()
+        await refreshSources()
+    }
+
+    /// Keeps the old built-in repository and source list for users who installed from them (see
+    /// `AppPreferences.adoptImplicitRepositories`).
+    func adoptImplicitRepositories(preferences: AppPreferences) async {
+        preferences.adoptImplicitRepositories(installedFrom: await extensions.installedExtensions().map(\.repository))
+        AidokuSourceLists.shared.adoptImplicitLists(installedFrom: await aidoku.installedSources().compactMap(\.list))
+    }
+
+    /// Re-reads the installed sources and remembers their names for when an extension is removed.
+    func refreshSources() async {
+        let javaScript: [any InstalledSource] = await extensions.sources()
+        let aidokuSources: [any InstalledSource] = await aidoku.sources()
+        sources = javaScript + aidokuSources
+        var origins: [Int64: String] = [:]
+        for installed in await extensions.installedExtensions() {
+            for source in installed.sources {
+                origins[source.id] = Self.repositoryLabel(installed.repository)
+            }
+        }
+        for installed in await aidoku.installedSources() {
+            origins[installed.source.id] = installed.list.map(Self.repositoryLabel) ?? "Installed from a file"
+        }
+        sourceOrigins = origins
+        for source in sources {
+            try? await database.rememberSource(id: source.id, name: source.name, lang: source.lang)
+        }
+    }
+
+    /// Which repository or source list each installed source came from, as a short label.
+    private(set) var sourceOrigins: [Int64: String] = [:]
+
+    /// A short name for a repository address: the GitHub repository for raw.githubusercontent
+    /// links, the account for github.io pages, else the host.
+    nonisolated static func repositoryLabel(_ url: URL) -> String {
+        let host = url.host ?? url.absoluteString
+        let parts = url.pathComponents.filter { $0 != "/" }
+        if host == "raw.githubusercontent.com", parts.count >= 2 {
+            return parts[1]
+        }
+        if host.hasSuffix(".github.io") {
+            return String(host.dropLast(".github.io".count))
+        }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// Manga stored on the device (J2K's local source).
+    let localSource = LocalSource()
+
+    /// An installed source, for things the local source lacks (settings, filters, base URL).
+    func source(id: Int64) -> (any InstalledSource)? {
+        sources.first { $0.id == id }
+    }
+
+    /// Any source by ID, the local source included: what reading, updating and browsing use.
+    func catalog(id: Int64) -> (any Source)? {
+        id == LocalSource.sourceID ? localSource : source(id: id)
+    }
+
+    /// The source's site with a trailing slash: the `Referer` covers are requested with, and
+    /// the page "Open in browser" opens.
+    func referer(sourceID: Int64) -> String? {
+        source(id: sourceID).map { "\($0.baseURL)/" }
+    }
+
+    /// A source's name even when its extension is not installed, as J2K's StubSource.
+    func sourceName(id: Int64) async -> String {
+        if id == LocalSource.sourceID {
+            return localSource.name
+        }
+        if let source = source(id: id) {
+            return source.displayName
+        }
+        return await (try? database.sourceName(id: id)) ?? "Source \(id)"
+    }
+}

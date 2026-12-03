@@ -1,0 +1,15 @@
+// Cloudflare Workers (static assets only): `npx wrangler deploy` after `pnpm build` publishes ./build.
+// Used by Cloudflare's Git builds (deploy command `npx wrangler deploy`) and by local deploys alike.
+{
+  "name": "yorin",
+  // Served only on its own domain: no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./build",
+    // /download is served from download.html; unknown paths get the prerendered 404 page.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+  },
+}

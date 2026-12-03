@@ -1,0 +1,21 @@
+CREATE TABLE media_categories(
+    media_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    PRIMARY KEY (media_id, category_id),
+    FOREIGN KEY(media_id) REFERENCES media (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(category_id) REFERENCES media_category (id)
+    ON DELETE CASCADE
+);
+
+insert:
+INSERT OR IGNORE INTO media_categories(media_id, category_id)
+VALUES (:mediaId, :categoryId);
+
+deleteByMediaId:
+DELETE FROM media_categories
+WHERE media_id = :mediaId;
+
+deleteByCategoryId:
+DELETE FROM media_categories
+WHERE category_id = :categoryId;

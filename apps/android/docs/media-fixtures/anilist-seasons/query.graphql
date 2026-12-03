@@ -1,0 +1,11 @@
+query ($ids: [Int]) {
+  Page(perPage: 50) {
+    media(id_in: $ids, type: ANIME) {
+      ...F
+      relations { edges { relationType(version: 2) node { ...F
+        relations { edges { relationType(version: 2) node { ...F } } }
+      } } }
+    }
+  }
+}
+fragment F on Media { id idMal type format status episodes seasonYear startDate { year month day } title { romaji english } synonyms coverImage { large } }

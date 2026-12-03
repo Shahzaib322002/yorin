@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Test Source",
+    "pkg": "en.testsource",
+    "versionCode": 1,
+    "versionName": "1.0",
+    "lang": "en",
+    "nsfw": false,
+    "api": 2,
+    "file": "en.testsource.js",
+    "sha256": "4e85bae6560ee9a80444195b0fddf567f2f490ad07233bcf17e67cb6a1c7a160",
+    "icon": "icon/en.testsource.png",
+    "sources": [
+      {
+        "name": "Test Source",
+        "lang": "en",
+        "id": "2128163661150998060",
+        "baseUrl": "https://manga.example.test"
+      }
+    ]
+  }
+]

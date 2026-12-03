@@ -1,0 +1,17 @@
+WEBVTT
+
+00:00:01.000 --> 00:00:04.000
+Shiori player test clip
+
+00:00:04.500 --> 00:00:08.000
+<i>Italic line</i> and <b>bold</b>
+
+00:00:08.500 --> 00:00:12.000 line:10%
+A cue at the top
+
+00:00:12.500 --> 00:00:16.000
+Two lines
+on screen
+
+00:00:20.000 --> 00:00:29.000
+The ending segment (skip notch in blue)

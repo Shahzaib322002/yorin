@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "new row is taken",
+      "table": "library",
+      "local": null,
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": true }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "expect": "incoming"
+    },
+    {
+      "name": "newer library row wins",
+      "table": "library",
+      "local": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": true }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": false }, "updated_at": "2026-12-01T10:00:01.000Z", "deleted": false },
+      "expect": "incoming"
+    },
+    {
+      "name": "older library row loses",
+      "table": "library",
+      "local": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": true }, "updated_at": "2026-12-01T10:00:05.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": false }, "updated_at": "2026-12-01T10:00:01.000Z", "deleted": false },
+      "expect": "local"
+    },
+    {
+      "name": "equal time library keeps local",
+      "table": "library",
+      "local": { "item_key": "manga:2:/m", "kind": "manga", "data": { "title": "M", "favorite": true }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "manga:2:/m", "kind": "manga", "data": { "title": "M2", "favorite": true }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "expect": "local"
+    },
+    {
+      "name": "newer tombstone removes",
+      "table": "library",
+      "local": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": true }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": {}, "updated_at": "2026-12-02T08:00:00.000Z", "deleted": true },
+      "expect": "incoming"
+    },
+    {
+      "name": "older tombstone from an offline device is ignored",
+      "table": "library",
+      "local": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A", "favorite": true }, "updated_at": "2026-12-02T09:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": {}, "updated_at": "2026-12-01T08:00:00.000Z", "deleted": true },
+      "expect": "local"
+    },
+    {
+      "name": "tombstone without a local row is ignored",
+      "table": "library",
+      "local": null,
+      "incoming": { "item_key": "media:9:/gone", "kind": "tv", "data": {}, "updated_at": "2026-12-01T08:00:00.000Z", "deleted": true },
+      "expect": "local"
+    },
+    {
+      "name": "newer progress wins even with a smaller position (rewatch)",
+      "table": "progress",
+      "local": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 900000, "duration_ms": 1400000 }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 120000, "duration_ms": 1400000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "expect": "incoming"
+    },
+    {
+      "name": "older progress loses",
+      "table": "progress",
+      "local": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": true, "position_ms": 1400000, "duration_ms": 1400000 }, "updated_at": "2026-12-01T12:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 300000, "duration_ms": 1400000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "expect": "local"
+    },
+    {
+      "name": "progress tie goes to the further position",
+      "table": "progress",
+      "local": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 300000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 600000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "expect": "incoming"
+    },
+    {
+      "name": "progress tie with a smaller position keeps local",
+      "table": "progress",
+      "local": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 600000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "unit_key": "ep:1:3", "data": { "watched": false, "position_ms": 300000 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "expect": "local"
+    },
+    {
+      "name": "progress tie with a missing position counts as zero",
+      "table": "progress",
+      "local": { "item_key": "manga:2:/m", "unit_key": "ch:/m/1", "data": { "read": true, "last_page": 20 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "incoming": { "item_key": "manga:2:/m", "unit_key": "ch:/m/1", "data": { "read": false, "last_page": 0 }, "updated_at": "2026-12-01T11:00:00.000Z", "deleted": false },
+      "expect": "local"
+    },
+    {
+      "name": "newer category rename wins",
+      "table": "categories",
+      "local": { "category_key": "anime:watching", "data": { "name": "Watching", "order": 0, "kind": "anime" }, "updated_at": "2026-12-01T10:00:00.000Z", "deleted": false },
+      "incoming": { "category_key": "anime:watching", "data": { "name": "Watching", "order": 2, "kind": "anime" }, "updated_at": "2026-12-01T10:30:00.000Z", "deleted": false },
+      "expect": "incoming"
+    },
+    {
+      "name": "millisecond precision decides",
+      "table": "library",
+      "local": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "A" }, "updated_at": "2026-12-01T10:00:00.120Z", "deleted": false },
+      "incoming": { "item_key": "media:1:/a", "kind": "anime", "data": { "title": "B" }, "updated_at": "2026-12-01T10:00:00.121Z", "deleted": false },
+      "expect": "incoming"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180">
+                <item android:offset="0" android:color="#FF2A2B6E" />
+                <item android:offset="1" android:color="#FF121338" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crescent O from ic_launcher_foreground, centred -->
+    <group
+        android:scaleX="2"
+        android:scaleY="2"
+        android:translateX="57"
+        android:translateY="-7.2">
+        <path
+            android:fillColor="#FFF3EAD3"
+            android:fillType="evenOdd"
+            android:pathData="M19.2,51.8a29,29 0 1,0 58,0a29,29 0 1,0 -58,0ZM32,47.2a20.8,20.8 0 1,0 41.6,0a20.8,20.8 0 1,0 -41.6,0Z" />
+        <path
+            android:fillColor="#FFFFC27A"
+            android:pathData="M75.42,16.38C76.74,23.26 76.74,23.26 83.62,24.58C76.74,25.89 76.74,25.89 75.42,32.78C74.11,25.89 74.11,25.89 67.22,24.58C74.11,23.26 74.11,23.26 75.42,16.38Z" />
+    </group>
+</vector>

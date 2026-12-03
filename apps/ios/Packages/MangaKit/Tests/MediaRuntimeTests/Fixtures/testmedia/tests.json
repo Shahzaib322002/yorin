@@ -1,0 +1,117 @@
+{
+  "_comment": "Synthetic media source for the runtime tests; *.media.example.test is not a real site.",
+  "routes": [
+    {
+      "url": "https://media.example.test/api/search?q=test%20show",
+      "file": "fixtures/search.json"
+    },
+    {
+      "url": "https://mirror.media.example.test/api/search?q=test%20show",
+      "file": "fixtures/search-mirror.json"
+    },
+    {
+      "url": "https://media.example.test/api/show/test-show-1",
+      "file": "fixtures/show.json"
+    },
+    {
+      "url": "https://media.example.test/api/episode/101/servers",
+      "file": "fixtures/servers.json"
+    },
+    {
+      "url": "https://cdn.media.example.test/v/101/master.m3u8",
+      "file": "fixtures/master.m3u8"
+    }
+  ],
+  "media": [
+    {
+      "name": "search finds the test show",
+      "call": "search",
+      "args": [
+        "test show"
+      ],
+      "expect": {
+        "minResults": 2,
+        "firstTitleMatches": "^Test Show 1$",
+        "paths": {
+          "0.url": "test-show-1",
+          "1.year": "2023"
+        }
+      }
+    },
+    {
+      "name": "the baseUrl setting moves requests to the mirror",
+      "call": "search",
+      "args": [
+        "test show"
+      ],
+      "settings": {
+        "baseUrl": "https://mirror.media.example.test"
+      },
+      "expect": {
+        "minResults": 1,
+        "firstTitleMatches": "Mirror"
+      }
+    },
+    {
+      "name": "detail lists the episodes with the MAL id",
+      "call": "getDetail",
+      "args": [
+        "test-show-1"
+      ],
+      "expect": {
+        "titleMatches": "^Test Show 1$",
+        "hasEpisodes": true,
+        "malId": 12345,
+        "count": 3,
+        "monotonic": true,
+        "paths": {
+          "episodes.0.url": "testmedia://sub/101/1"
+        }
+      }
+    },
+    {
+      "name": "episodes in order",
+      "call": "getEpisodes",
+      "args": [
+        "test-show-1"
+      ],
+      "expect": {
+        "count": 3,
+        "monotonic": true
+      }
+    },
+    {
+      "name": "video sources: master, renditions and an AES-decrypted file",
+      "call": "getVideoSources",
+      "args": [
+        "testmedia://sub/101/1"
+      ],
+      "expect": {
+        "minResults": 4,
+        "someHls": true,
+        "headersHaveReferer": true,
+        "subtitleLangs": [
+          "en"
+        ],
+        "paths": {
+          "0.quality": "auto",
+          "1.quality": "1080p",
+          "2.quality": "720p",
+          "1.url": "https://cdn.media.example.test/v/101/1080/index.m3u8",
+          "3.container": "mp4",
+          "3.url": "https://cdn.media.example.test/v/101/6bc1bee22e409f96e93d7e117393172a.mp4"
+        }
+      }
+    },
+    {
+      "name": "a bad episode URL fails clearly",
+      "call": "getVideoSources",
+      "args": [
+        "testmedia://sub/abc/1"
+      ],
+      "expect": {
+        "error": "no episode id"
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+CREATE TABLE media_category(
+    id INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    `order` INTEGER NOT NULL,
+    flags INTEGER NOT NULL DEFAULT 0
+);
+
+getAll:
+SELECT *
+FROM media_category
+ORDER BY `order`;
+
+getCategoriesByMediaIds:
+SELECT MC.media_id, C.*
+FROM media_category C
+JOIN media_categories MC ON MC.category_id = C.id
+WHERE MC.media_id IN :mediaIds
+ORDER BY MC.media_id, C.`order`;
+
+insert:
+INSERT INTO media_category(name, `order`, flags)
+SELECT :name, coalesce(max(`order`), -1) + 1, :flags
+FROM media_category;
+
+selectLastInsertedRowId:
+SELECT last_insert_rowid();
+
+delete:
+DELETE FROM media_category
+WHERE id = :id;
+
+updateName:
+UPDATE media_category
+SET name = :name
+WHERE id = :id;
+
+updateOrder:
+UPDATE media_category
+SET `order` = :order
+WHERE id = :id;

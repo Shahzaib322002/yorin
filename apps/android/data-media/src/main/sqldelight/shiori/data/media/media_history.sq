@@ -1,0 +1,28 @@
+CREATE TABLE media_history(
+    id INTEGER NOT NULL PRIMARY KEY,
+    episode_id INTEGER NOT NULL UNIQUE,
+    last_seen INTEGER NOT NULL,
+    watch_duration_ms INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(episode_id) REFERENCES media_episode (id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX media_history_last_seen_index ON media_history(last_seen);
+
+getByEpisodeId:
+SELECT *
+FROM media_history
+WHERE episode_id = :episodeId;
+
+upsert:
+INSERT INTO media_history(episode_id, last_seen, watch_duration_ms)
+VALUES (:episodeId, :lastSeen, :watchDurationMs)
+ON CONFLICT(episode_id) DO UPDATE SET
+    last_seen = excluded.last_seen,
+    watch_duration_ms = excluded.watch_duration_ms;
+
+getHistoryByMediaIds:
+SELECT ME.media_id, MH.*
+FROM media_history MH
+JOIN media_episode ME ON ME.id = MH.episode_id
+WHERE ME.media_id IN :mediaIds;

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Builds the release IPAs (unsigned; SideStore re-signs on install) from this one commit:
+#
+#   apps/ios/scripts/build-ipas.sh                 # both
+#   apps/ios/scripts/build-ipas.sh Yorin           # one or more schemes
+#
+# Yorin -> Yorin.ipa, YorinFriends -> Yorin-Friends.ipa, each with the copy SideStore installs
+# from a URL, named after the bundle ID (app.yorin.ios.ipa, app.yorin.ios.friends.ipa),
+# into build-out/ios/ at the repo root (OUT= to override). Every file there goes into one release.
+# Derived data is /tmp/dd-release-<scheme> (DD_PREFIX= to override). Yorin.ipa then has to pass
+# scripts/leak-guard.sh.
+set -euo pipefail
+
+ios="$(cd "$(dirname "$0")/.." && pwd)"
+out="${OUT:-$ios/../../build-out/ios}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+schemes=("$@")
+[ ${#schemes[@]} -gt 0 ] || schemes=(YorinFriends Yorin)
+
+cd "$ios"
+xcodegen=$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)
+"$xcodegen" generate --quiet
+
+for scheme in "${schemes[@]}"; do
+  case "$scheme" in
+    Yorin) asset=Yorin.ipa product=Yorin.app bundle=app.yorin.ios ;;
+    YorinFriends) asset=Yorin-Friends.ipa product=YorinFriends.app bundle=app.yorin.ios.friends ;;
+    *) echo "unknown scheme $scheme" >&2; exit 2 ;;
+  esac
+  dd="${DD_PREFIX:-/tmp/dd-release}-$scheme"
+  echo "== $scheme -> $asset, $bundle.ipa"
+  xcodebuild -project Tachiyomi.xcodeproj -scheme "$scheme" -configuration Release \
+    -destination 'generic/platform=iOS' -derivedDataPath "$dd" \
+    CODE_SIGNING_ALLOWED=NO build -quiet
+  stage="$(mktemp -d)"
+  mkdir -p "$stage/Payload"
+  cp -R "$dd/Build/Products/Release-iphoneos/$product" "$stage/Payload/"
+  rm -f "$out/$asset" "$out/$bundle.ipa"
+  (cd "$stage" && zip -qry "$out/$asset" Payload)
+  rm -rf "$stage"
+  cp "$out/$asset" "$out/$bundle.ipa"
+  if [ "$scheme" = Yorin ]; then
+    scripts/leak-guard.sh "$out/$asset"
+  fi
+done
+ls -l "$out"

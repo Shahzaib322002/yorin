@@ -1,0 +1,27 @@
+{
+  "title": "Test Show 1",
+  "cover": "https://img.media.example.test/1.png",
+  "description": "A placeholder show.",
+  "status": "Finished",
+  "genres": [
+    "Action"
+  ],
+  "malId": 12345,
+  "episodes": [
+    {
+      "id": "101",
+      "number": 1,
+      "title": "Episode 1"
+    },
+    {
+      "id": "102",
+      "number": 2,
+      "title": "Episode 2"
+    },
+    {
+      "id": "103",
+      "number": 3,
+      "title": "Episode 3"
+    }
+  ]
+}

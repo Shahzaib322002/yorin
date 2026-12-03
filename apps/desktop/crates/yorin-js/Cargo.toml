@@ -1,0 +1,24 @@
+[package]
+name = "yorin-js"
+description = "Yorin's source runtime: one QuickJS (rquickjs) context per source, with limits and the host bridges."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+md-5 = "0.10"
+rquickjs = { version = "0.15", features = ["classes"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+url = "2"
+yorin-html = { path = "../yorin-html" }
+yorin-net = { path = "../yorin-net" }
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

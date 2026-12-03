@@ -1,0 +1,89 @@
+import kotlin.Boolean;
+
+CREATE TABLE media_episode(
+    id INTEGER NOT NULL PRIMARY KEY,
+    media_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    name TEXT NOT NULL,
+    scanlator TEXT,
+    episode_number REAL NOT NULL DEFAULT -1,
+    season_number REAL NOT NULL DEFAULT -1,
+    source_order INTEGER NOT NULL DEFAULT 0,
+    date_upload INTEGER NOT NULL DEFAULT 0,
+    date_fetch INTEGER NOT NULL DEFAULT 0,
+    seen INTEGER AS Boolean NOT NULL DEFAULT 0,
+    bookmark INTEGER AS Boolean NOT NULL DEFAULT 0,
+    filler INTEGER AS Boolean NOT NULL DEFAULT 0,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    summary TEXT,
+    preview_url TEXT,
+    UNIQUE (media_id, url),
+    FOREIGN KEY(media_id) REFERENCES media (id)
+    ON DELETE CASCADE
+);
+
+getById:
+SELECT *
+FROM media_episode
+WHERE id = :id;
+
+getByMediaId:
+SELECT *
+FROM media_episode
+WHERE media_id = :mediaId
+ORDER BY source_order;
+
+getByMediaIds:
+SELECT *
+FROM media_episode
+WHERE media_id IN :mediaIds
+ORDER BY media_id, source_order;
+
+getByUrlAndMediaId:
+SELECT *
+FROM media_episode
+WHERE url = :url AND media_id = :mediaId;
+
+insert:
+INSERT INTO media_episode(
+    media_id, url, name, scanlator, episode_number, season_number, source_order, date_upload, date_fetch, seen,
+    bookmark, filler, position_ms, duration_ms, summary, preview_url
+)
+VALUES (
+    :mediaId, :url, :name, :scanlator, :episodeNumber, :seasonNumber, :sourceOrder, :dateUpload, :dateFetch, :seen,
+    :bookmark, :filler, :positionMs, :durationMs, :summary, :previewUrl
+)
+RETURNING id;
+
+update:
+UPDATE media_episode SET
+    name = :name,
+    scanlator = :scanlator,
+    episode_number = :episodeNumber,
+    season_number = :seasonNumber,
+    source_order = :sourceOrder,
+    date_upload = :dateUpload,
+    date_fetch = :dateFetch,
+    seen = :seen,
+    bookmark = :bookmark,
+    filler = :filler,
+    position_ms = :positionMs,
+    duration_ms = :durationMs,
+    summary = :summary,
+    preview_url = :previewUrl
+WHERE id = :id;
+
+updateUrl:
+UPDATE media_episode SET url = :url
+WHERE id = :id;
+
+updateProgress:
+UPDATE media_episode SET
+    seen = :seen,
+    position_ms = :positionMs,
+    duration_ms = :durationMs
+WHERE id = :id;
+
+deleteByIds:
+DELETE FROM media_episode WHERE id IN :ids;

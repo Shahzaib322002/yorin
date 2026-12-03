@@ -1,0 +1,31 @@
+Third-party software and data used by this project
+==================================================
+
+WasmKit (https://github.com/swiftwasm/WasmKit)
+  Apache License 2.0. WebAssembly interpreter used to run Aidoku sources (Swift package
+  dependency, with its dependency swift-system, Apache License 2.0).
+
+SwiftSoup (https://github.com/scinfu/SwiftSoup) - MIT License.
+GRDB.swift (https://github.com/groue/GRDB.swift) - MIT License.
+
+aidoku-rs (https://github.com/Aidoku/aidoku-rs)
+  MIT License, Copyright (c) 2022-2025 Skittyblock. Its WebAssembly import and export
+  declarations and data structures define the host interface that AixRuntime implements.
+  No aidoku-rs code is included; the interface was reimplemented from its declarations.
+
+Not used: the Aidoku app (GPL-3.0) and AidokuRunner (no licence). No code from either is
+copied, translated or included.
+
+MPVKit 1.1.0-n9.0.2 (https://github.com/mpvkit/MPVKit), the LGPL product "MPVKit" only
+  LGPL 3.0. Prebuilt, statically linked libraries for the second playback engine:
+    mpv / libmpv (https://mpv.io), built without GPL parts - LGPL 2.1 or later
+    FFmpeg (https://ffmpeg.org), LGPL build - LGPL 2.1 or later
+    libplacebo, FriBidi, libbluray - LGPL 2.1 or later
+    GnuTLS - LGPL 2.1 or later; GMP, Nettle - LGPL 3 (dual LGPL 3 / GPL 2)
+    uchardet - MPL 1.1 (tri-licensed MPL 1.1 / GPL 2 / LGPL 2.1)
+    libass - ISC; FreeType - FreeType License; HarfBuzz, Little CMS, libdovi - MIT
+    dav1d, uavs3d - BSD; libunibreak - zlib
+    MoltenVK, shaderc, OpenSSL 3 - Apache License 2.0
+  Source for all of these is available from the projects above at the versions MPVKit
+  1.1.0-n9.0.2 pins. Static linking and relinking: docs/media-mpv-ios.md.
+  Not used: MPVKit-GPL (GPL FFmpeg, GPL mpv and Samba).

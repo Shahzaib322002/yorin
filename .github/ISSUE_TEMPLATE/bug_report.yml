@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Yorin doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please don't name or link specific sources, sites or extension repositories:
+        Yorin ships none, and issues about a particular site are closed. Security problems go through SECURITY.md.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: App
+      options:
+        - iOS
+        - Android
+        - Desktop (macOS)
+        - Desktop (Windows)
+        - Desktop (Linux)
+        - Website
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Settings › About (for example 0.22.5 (67)).
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      placeholder: iPhone 15, iOS 18.2 / Pixel 8, Android 15 / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Screenshots or a screen recording help. Remove anything personal (account names, tokens) from logs first.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I'm on the latest release and searched the existing issues.
+          required: true
+        - label: This report doesn't name or link a specific source, site or extension repository.
+          required: true
