@@ -2740,6 +2740,12 @@
     <string name="whats_new_66_community">More › About now links to Yorin\'s Discord and GitHub, with thanks to Mihon. Yorin is open source under the Apache 2.0 licence, and the donation prompt is gone.</string>
     <string name="whats_new_67_fix_title">First launch fixed</string>
     <string name="whats_new_67_fix">On a fresh install the welcome screen could stay invisible and block taps on the rest of the app. It now opens properly.</string>
+    <string name="whats_new_68_find_title">Find repositories</string>
+    <string name="whats_new_68_find">No sources yet? Tap Find repositories under the empty Extensions screen: it opens a community list of repository URLs. Copy one and paste it into Source repositories.</string>
+    <string name="whats_new_68_beta_title">Yorin account: closed beta</string>
+    <string name="whats_new_68_beta">New accounts join a short waitlist before sync turns on. Got an invite code? Enter it in More › Yorin account. Existing accounts keep syncing as before.</string>
+    <string name="whats_new_68_privacy_title">No analytics, no crash reporting</string>
+    <string name="whats_new_68_privacy">The last of the Firebase code inherited from Mihon is gone. Yorin sends nothing about how you use it.</string>
     <string name="accounts_showcase_eyebrow">New · Yorin account (beta)</string>
     <string name="accounts_showcase_sync_title">Your library, everywhere</string>
     <string name="accounts_showcase_sync">Sign in with Google or Discord and your library, chapters and episodes stay in sync on your phone, TV and computer. Pick up exactly where you stopped.</string>

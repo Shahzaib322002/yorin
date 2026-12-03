@@ -54,8 +54,8 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.yorin.friends" else "app.yorin"
 
-        versionCode = 67
-        versionName = "0.22.7"
+        versionCode = 68
+        versionName = "0.22.8"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
         // GitHub "owner/repo" whose releases carry the Shiori updates (RELEASING-SHIORI.md); "OWNER/REPO" turns it off

@@ -39,6 +39,7 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            beta2026,
             finalIDs2026,
             accounts2026,
             browseModern2026, subDub2026, mpv2026, offline2026, moviesTV2026, discover2026, yorin2026, tracking2026,
@@ -436,6 +437,39 @@ struct ReleaseNotes: Identifiable, Equatable {
 
 /// Newer entries live here to keep the main body within swiftlint's length limit.
 extension ReleaseNotes {
+    /// 0.22.9: Find repositories, the Yorin account's closed beta (waitlist and invite codes).
+    private static var beta2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-beta",
+            version: "0.22.9",
+            title: "Find sources, join the beta",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "magnifyingglass.circle.fill",
+                    color: .blue,
+                    title: "Find repositories",
+                    detail: "No sources yet? Tap Find repositories under Add a repository: it opens a community list "
+                        + "of repository URLs. Copy one, paste it in, done."
+                ),
+                Highlight(
+                    systemImage: "ticket.fill",
+                    color: .orange,
+                    title: "Yorin account: closed beta",
+                    detail: "New accounts join a short waitlist before sync turns on. Got an invite code? Enter it in "
+                        + "Settings › Yorin account. Existing accounts keep syncing as before."
+                ),
+                Highlight(
+                    systemImage: "bolt.horizontal.fill",
+                    color: .green,
+                    title: "Lighter sync",
+                    detail: "Your synced library and progress take far less space on the server, so sync stays fast "
+                        + "as more people join."
+                ),
+            ]
+        )
+    }
+
     /// 0.22.8: the final app IDs (installs as a new app next to the old one), no built-in sources, community links.
     private static var finalIDs2026: ReleaseNotes {
         ReleaseNotes(

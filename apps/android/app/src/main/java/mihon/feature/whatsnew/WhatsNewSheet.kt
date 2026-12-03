@@ -443,6 +443,26 @@ internal val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_67_fix,
         ),
     ),
+    68 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Search,
+            Color(0xFF007AFF),
+            MR.strings.whats_new_68_find_title,
+            MR.strings.whats_new_68_find,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Person,
+            Color(0xFFFF9500),
+            MR.strings.whats_new_68_beta_title,
+            MR.strings.whats_new_68_beta,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Verified,
+            Color(0xFF34C759),
+            MR.strings.whats_new_68_privacy_title,
+            MR.strings.whats_new_68_privacy,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */

@@ -77,6 +77,15 @@ Every app updates itself. More help: [yorin.app/download](https://yorin.app/down
 > Yorin ships with no sources and doesn't host or link any content. You add extension repositories yourself. Please don't
 > ask for or share them in issues, pull requests or on Discord.
 
+## Roadmap
+
+- **Now:** the Yorin account in closed beta (waitlist and invite codes), lighter sync storage, phone-style library
+  updates and read-history sync on desktop.
+- **Next:** translations for every app, Linux packages on every release, more Yorin Bot features.
+- **Ideas welcome:** open a [Discussion](https://github.com/yorinapp/yorin/discussions) or a feature request.
+
+Good places to start: issues labelled [good first issue](https://github.com/yorinapp/yorin/labels/good%20first%20issue).
+
 ## Contributing
 
 Bug fixes, features, translations and design help are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md): it has

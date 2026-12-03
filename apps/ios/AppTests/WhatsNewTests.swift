@@ -107,15 +107,18 @@ struct WhatsNewTests {
         #expect(Self.compare("0.22.6", "0.22.7") == .orderedAscending)
     }
 
-    @Test func finalIDsIsTheLatestAndAccountsFollows() throws {
-        // 0.22.8: the final app IDs as a plain list on top, then the 0.22.7 accounts showcase.
+    @Test func betaIsTheLatestThenFinalIDsAndAccounts() throws {
+        // 0.22.9: Find repositories and the closed beta; then 0.22.8's final IDs and the 0.22.7 accounts showcase.
         let latest = ReleaseNotes.latest
-        #expect(latest.id == "2026-12-final-ids")
-        #expect(latest.version == "0.22.8")
+        #expect(latest.id == "2026-12-beta")
+        #expect(latest.version == "0.22.9")
         #expect(latest.showcase == nil)
-        #expect(latest.switches.isEmpty)
-        #expect(latest.highlights.map(\.title).contains("Add your sources"))
-        let accounts = try #require(ReleaseNotes.all.dropFirst().first)
+        #expect(latest.highlights.map(\.title).contains("Find repositories"))
+        let finalIDs = try #require(ReleaseNotes.all.dropFirst().first)
+        #expect(finalIDs.id == "2026-12-final-ids")
+        #expect(finalIDs.version == "0.22.8")
+        #expect(finalIDs.highlights.map(\.title).contains("Add your sources"))
+        let accounts = try #require(ReleaseNotes.all.dropFirst(2).first)
         #expect(accounts.id == "2026-12-accounts")
         #expect(accounts.showcase == .accounts)
         #expect(AccountShowcaseView.Page.allCases.count == 5)
@@ -125,6 +128,7 @@ struct WhatsNewTests {
         #expect(titles.contains("Watching from"))
         let ids = ReleaseNotes.all.map(\.id)
         let expected = [
+            "2026-12-beta",
             "2026-12-final-ids",
             "2026-12-accounts",
             "2026-12-browse-modern",
@@ -135,7 +139,7 @@ struct WhatsNewTests {
             "2026-11-discover",
             "2026-11-yorin",
         ]
-        #expect(Array(ids.prefix(9)) == expected)
+        #expect(Array(ids.prefix(10)) == expected)
         let brand = try? #require(ReleaseNotes.all.first { $0.id == "2026-11-yorin" })
         #expect(brand?.title == "Shiori is now Yorin")
         #expect(brand?.showcase == .brand)
