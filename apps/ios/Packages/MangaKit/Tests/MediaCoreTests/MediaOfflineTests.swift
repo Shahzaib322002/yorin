@@ -303,6 +303,30 @@ struct MediaDownloadQueueTests {
         }()
         #expect(single.progress == 0.25)
     }
+
+    @Test func unfinishedDownloadsAreVisibleToBackgroundWakes() {
+        var queue = MediaDownloadQueue()
+        #expect(!queue.hasUnfinishedDownloads)
+        queue.enqueue(item(1))
+        #expect(queue.hasUnfinishedDownloads)
+        queue.complete("media-episode-1-1", at: 5)
+        #expect(!queue.hasUnfinishedDownloads)
+    }
+
+    @Test func failedDownloadsAreNotUnfinished() {
+        var queue = MediaDownloadQueue()
+        queue.enqueue(item(1))
+        queue.fail("media-episode-1-1", "Gone")
+        #expect(!queue.hasUnfinishedDownloads)
+    }
+
+    @Test func waitingDownloadsAreUnfinished() {
+        var queue = self.queue(1)
+        _ = queue.schedule(limit: 1, network: wifi, wifiOnly: true)
+        let onCellular = queue.schedule(limit: 1, network: cellular, wifiOnly: true)
+        #expect(onCellular.stop == ["media-episode-1-1"])
+        #expect(queue.hasUnfinishedDownloads)
+    }
 }
 
 // swiftlint:enable inclusive_language

@@ -285,6 +285,11 @@ public struct MediaDownloadQueue: Codable, Sendable, Equatable {
         return items.remove(at: index)
     }
 
+    /// Queued, preparing, downloading or waiting items: work a background wake should start.
+    public var hasUnfinishedDownloads: Bool {
+        items.contains { [.preparing, .queued, .downloading, .waiting].contains($0.phase) }
+    }
+
     /// What to start and what to stop, given how many may run at once and the network. Items that can't run on
     /// this network wait (and running ones stop); waiting ones go back in line once it allows them.
     public mutating func schedule(limit: Int, network: DownloadNetwork, wifiOnly: Bool) -> (

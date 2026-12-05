@@ -121,3 +121,221 @@ final class Requests: @unchecked Sendable {
         lock.withLock { log.last { $0.url == url }?.range }
     }
 }
+
+/// Remuxing a finished HLS download into one MP4 (the export itself needs AVFoundation on a device, so the
+/// tests cover the decidable parts: eligibility, the item's post-remux state, and what cleanup deletes).
+struct MediaDownloadRemuxTests {
+    static func hlsItem() -> MediaDownloadItem {
+        var item = MediaDownloadItem(
+            episodeID: 26,
+            mediaID: 1,
+            sourceID: 2,
+            mediaTitle: "Show",
+            mediaKind: 0,
+            episodeTitle: "E26",
+            episodeNumber: 26,
+            episodeURL: "/ep/26",
+            queuedAt: 1
+        )
+        item.entryPath = "index.m3u8"
+        item.container = .hls
+        item.resources = [
+            DownloadResource(url: "https://cdn.test/v/0.ts", path: "v/0.ts"),
+            DownloadResource(url: "https://cdn.test/v/1.ts", path: "v/1.ts"),
+            DownloadResource(url: "https://cdn.test/s.vtt", path: "subs/0.vtt"),
+        ]
+        item.subtitles = [SavedSubtitle(path: "subs/0.vtt", label: "English")]
+        item.done = ["index.m3u8", "v/index.m3u8", "v/0.ts", "v/1.ts", "subs/0.vtt"]
+        item.bytes = 18_000_000
+        return item
+    }
+
+    @Test func onlyHLSEntriesAreEligible() {
+        #expect(MediaDownloadRemuxer.isEligible(entryPath: "index.m3u8"))
+        #expect(MediaDownloadRemuxer.isEligible(entryPath: "v/index.m3u8"))
+        #expect(!MediaDownloadRemuxer.isEligible(entryPath: "video.mp4"))
+        #expect(!MediaDownloadRemuxer.isEligible(entryPath: nil))
+    }
+
+    @Test func remuxedItemPointsAtTheSingleMP4() {
+        let folder = URL(fileURLWithPath: "/dl")
+        let out = MediaDownloadRemuxer.applyRemux(to: Self.hlsItem(), folder: folder, mp4Size: 12_345)
+        #expect(out.entryPath == "video.mp4")
+        #expect(out.container == .mp4)
+        #expect(out.resources == [DownloadResource(url: "file:///dl/video.mp4", path: "video.mp4")])
+        #expect(out.done == ["video.mp4"])
+        #expect(out.bytes == 12_345)
+        #expect(out.expectedBytes == 12_345)
+        // Subtitles survive the remux untouched.
+        #expect(out.subtitles == [SavedSubtitle(path: "subs/0.vtt", label: "English")])
+        #expect(out.isComplete)
+    }
+
+    @Test func segmentFoldersAreThePlanFolders() {
+        #expect(MediaDownloadRemuxer.isSegmentFolder("v"))
+        #expect(MediaDownloadRemuxer.isSegmentFolder("a0"))
+        #expect(MediaDownloadRemuxer.isSegmentFolder("s12"))
+        #expect(!MediaDownloadRemuxer.isSegmentFolder("subs"))
+        #expect(!MediaDownloadRemuxer.isSegmentFolder("a"))
+        #expect(!MediaDownloadRemuxer.isSegmentFolder("other"))
+    }
+
+    static func tempFolder() -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("remux-test-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    static func write(_ path: String, in folder: URL) {
+        let url = folder.appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("x".utf8).write(to: url)
+    }
+
+    @Test func cleanupKeepsSubtitlesTheMP4AndUnknownFiles() {
+        let folder = Self.tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for path in [
+            "index.m3u8", "v/index.m3u8", "v/0.ts", "v/1.ts", "a0/index.m3u8", "a0/0.ts",
+            "video.mp4", "subs/0.vtt", "notes.txt", ".resume-v_0.ts",
+        ] {
+            Self.write(path, in: folder)
+        }
+        Self.write("other/keep.txt", in: folder)
+        MediaDownloadRemuxer.removeSegmentFiles(in: folder, keeping: ["subs/0.vtt"])
+        let manager = FileManager.default
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent("index.m3u8").path))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent("v").path))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent("a0").path))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent(".resume-v_0.ts").path))
+        #expect(manager.fileExists(atPath: folder.appendingPathComponent("video.mp4").path))
+        #expect(manager.fileExists(atPath: folder.appendingPathComponent("subs/0.vtt").path))
+        #expect(manager.fileExists(atPath: folder.appendingPathComponent("notes.txt").path))
+        #expect(manager.fileExists(atPath: folder.appendingPathComponent("other/keep.txt").path))
+    }
+}
+
+/// The smoothed download rate, from (bytes, time) samples.
+struct DownloadSpeedTrackerTests {
+    static let start = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func firstSampleSetsTheBaselineWithoutARate() {
+        var tracker = DownloadSpeedTracker()
+        tracker.record(bytes: 1_000, at: Self.start)
+        #expect(tracker.bytesPerSecond == nil)
+    }
+
+    @Test func secondSampleGivesTheInstantRate() {
+        var tracker = DownloadSpeedTracker()
+        tracker.record(bytes: 1_000, at: Self.start)
+        tracker.record(bytes: 3_000, at: Self.start.addingTimeInterval(1))
+        #expect(tracker.bytesPerSecond == 2_000)
+    }
+
+    @Test func laterSamplesBlendIntoTheAverage() {
+        var tracker = DownloadSpeedTracker()
+        tracker.record(bytes: 1_000, at: Self.start)
+        tracker.record(bytes: 2_000, at: Self.start.addingTimeInterval(1))
+        #expect(tracker.bytesPerSecond == 1_000)
+        tracker.record(bytes: 4_000, at: Self.start.addingTimeInterval(2))
+        // Instant 2,000 B/s, blended 70% old + 30% new.
+        #expect(abs((tracker.bytesPerSecond ?? 0) - 1_300) < 0.001)
+    }
+
+    @Test func samplesTooCloseTogetherDoNotSetARate() {
+        var tracker = DownloadSpeedTracker()
+        tracker.record(bytes: 1_000, at: Self.start)
+        tracker.record(bytes: 2_000, at: Self.start.addingTimeInterval(0.01))
+        #expect(tracker.bytesPerSecond == nil)
+    }
+
+    @Test func resetClearsTheRate() {
+        var tracker = DownloadSpeedTracker()
+        tracker.record(bytes: 1_000, at: Self.start)
+        tracker.record(bytes: 3_000, at: Self.start.addingTimeInterval(1))
+        #expect(tracker.bytesPerSecond == 2_000)
+        tracker.reset()
+        #expect(tracker.bytesPerSecond == nil)
+        #expect(tracker.sampleCount == 0)
+    }
+}
+
+/// Time remaining, for a single file and for a multi-file HLS download.
+struct DownloadETATests {
+    static func singleFileItem() -> MediaDownloadItem {
+        var item = MediaDownloadItem(
+            episodeID: 1,
+            mediaID: 1,
+            sourceID: 2,
+            mediaTitle: "Movie",
+            mediaKind: 2,
+            episodeTitle: "Movie",
+            episodeNumber: 1,
+            episodeURL: "/movie",
+            queuedAt: 1
+        )
+        item.resources = [DownloadResource(url: "https://cdn.test/movie.mp4", path: "video.mp4")]
+        item.expectedBytes = 10_000
+        item.bytes = 2_000
+        return item
+    }
+
+    static func hlsItem(finished: Int) -> MediaDownloadItem {
+        var item = MediaDownloadItem(
+            episodeID: 26,
+            mediaID: 1,
+            sourceID: 2,
+            mediaTitle: "Show",
+            mediaKind: 0,
+            episodeTitle: "E26",
+            episodeNumber: 26,
+            episodeURL: "/ep/26",
+            queuedAt: 1
+        )
+        item.entryPath = "index.m3u8"
+        item.container = .hls
+        item.resources = (0..<6).map {
+            DownloadResource(url: "https://cdn.test/v/\($0).ts", path: "v/\($0).ts")
+        }
+        item.done = Set((0..<finished).map { "v/\($0).ts" })
+        item.bytes = Int64(finished * 10_000_000)
+        return item
+    }
+
+    @Test func singleFileETAUsesExpectedBytes() {
+        #expect(DownloadETA.secondsRemaining(for: Self.singleFileItem(), bytesPerSecond: 2_000) == 4)
+    }
+
+    @Test func multiFileETAEstimatesFromFinishedFiles() {
+        // 3 of 6 segments done, 10 MB each: 30 MB left, at 5 MB/s.
+        #expect(DownloadETA.secondsRemaining(for: Self.hlsItem(finished: 3), bytesPerSecond: 5_000_000) == 6)
+    }
+
+    @Test func noFinishedFileMeansNoETA() {
+        #expect(DownloadETA.secondsRemaining(for: Self.hlsItem(finished: 0), bytesPerSecond: 5_000_000) == nil)
+    }
+
+    @Test func noSpeedMeansNoETA() {
+        #expect(DownloadETA.secondsRemaining(for: Self.singleFileItem(), bytesPerSecond: 0) == nil)
+    }
+
+    @Test func absurdETAsAreOmitted() {
+        var item = Self.singleFileItem()
+        item.expectedBytes = 100_000_000
+        item.bytes = 0
+        #expect(DownloadETA.secondsRemaining(for: item, bytesPerSecond: 1) == nil)
+    }
+
+    @Test func formatDuration() {
+        #expect(DownloadETA.formatDuration(5) == "Less than a minute")
+        #expect(DownloadETA.formatDuration(42) == "0:42")
+        #expect(DownloadETA.formatDuration(59) == "0:59")
+        #expect(DownloadETA.formatDuration(180) == "3 min left")
+        #expect(DownloadETA.formatDuration(3661) == "1 h 1 min left")
+    }
+
+    @Test func formatRateEndsInPerSecond() {
+        #expect(DownloadETA.formatRate(2_400_000).hasSuffix("/s"))
+    }
+}

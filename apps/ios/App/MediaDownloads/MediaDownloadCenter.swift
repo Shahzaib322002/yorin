@@ -35,6 +35,17 @@ final class MediaDownloadCenter {
     @ObservationIgnored private var preparing: Set<String> = []
     /// The stream picked in "Download from…", by item id, for its first attempt.
     @ObservationIgnored private var pinned: [String: MediaStream] = [:]
+    /// Transient download speeds, never persisted: the smoothed rate per item, the value last shown, and when
+    /// it was shown (the display updates at most twice a second). Cleared whenever an item stops.
+    @ObservationIgnored private var speedTrackers: [String: DownloadSpeedTracker] = [:]
+    @ObservationIgnored private var displayedSpeeds: [String: Double] = [:]
+    @ObservationIgnored private var lastSpeedDisplayAt: [String: Date] = [:]
+    /// Remuxes running right now; the system's background-session completion handler is held while any is.
+    @ObservationIgnored private var remuxesInFlight = 0
+    /// Items already being remuxed, so a second finish event cannot start a second export of the same files.
+    @ObservationIgnored private var remuxing: Set<String> = []
+    /// A background wake's run was cut short by iOS; the wait loop in runBackgroundDownloads stops with it.
+    @ObservationIgnored private var backgroundRunExpired = false
     private static let logger = Logger(subsystem: "Tachiyomi", category: "media-downloads")
 
     init(root: URL = MediaDownloadCenter.defaultRoot, settings: MediaDownloadSettings = .shared) {
@@ -49,6 +60,7 @@ final class MediaDownloadCenter {
         queue = (try? Data(contentsOf: root.appendingPathComponent("index.json")))
             .flatMap { try? JSONDecoder().decode(MediaDownloadQueue.self, from: $0) } ?? MediaDownloadQueue()
         engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.shouldDelayBackgroundCompletion = { [weak self] _ in (self?.remuxesInFlight ?? 0) > 0 }
         startMonitoring()
     }
 
@@ -160,15 +172,18 @@ final class MediaDownloadCenter {
         Haptics.play(.press)
         save()
         prepare(item.id)
+        MediaDownloadBackgroundTask.schedule()
     }
 
     func pause(_ id: String) {
         engine.stop(id)
+        clearSpeed(id)
         queue.pause(id)
         changed()
     }
 
     func resume(_ id: String) {
+        clearSpeed(id)
         queue.resume(id)
         if queue[id]?.phase == .preparing {
             prepare(id)
@@ -179,12 +194,16 @@ final class MediaDownloadCenter {
     func pauseAll() {
         for item in queue.items where item.phase == .downloading {
             engine.stop(item.id)
+            clearSpeed(item.id)
         }
         queue.pauseAll()
         changed()
     }
 
     func resumeAll() {
+        for item in queue.items where item.phase == .paused {
+            clearSpeed(item.id)
+        }
         queue.resumeAll()
         for item in queue.items where item.phase == .preparing {
             prepare(item.id)
@@ -195,6 +214,7 @@ final class MediaDownloadCenter {
     /// Starts over with fresh stream URLs (they expire).
     func retry(_ id: String) {
         engine.remove(id)
+        clearSpeed(id)
         guard let fresh = queue.retry(id, at: Int64(now().timeIntervalSince1970 * 1000)) else { return }
         save()
         prepare(fresh)
@@ -203,6 +223,7 @@ final class MediaDownloadCenter {
     /// Cancels an unfinished download or deletes a finished one.
     func delete(_ id: String) {
         engine.remove(id)
+        clearSpeed(id)
         queue.remove(id)
         changed()
     }
@@ -217,6 +238,7 @@ final class MediaDownloadCenter {
     func delete(mediaID: Int64) {
         for item in queue.items where item.mediaID == mediaID {
             engine.remove(item.id)
+            clearSpeed(item.id)
             queue.remove(item.id)
         }
         changed()
@@ -225,6 +247,7 @@ final class MediaDownloadCenter {
     func removeAll() {
         for item in queue.items {
             engine.remove(item.id)
+            clearSpeed(item.id)
         }
         queue = MediaDownloadQueue()
         changed()
@@ -241,6 +264,7 @@ final class MediaDownloadCenter {
     func settingsChanged() {
         for item in queue.items where item.phase == .downloading {
             engine.stop(item.id)
+            clearSpeed(item.id)
             queue.update(item.id) { $0.phase = .queued }
         }
         changed()
@@ -395,6 +419,9 @@ final class MediaDownloadCenter {
                     item.bytes += bytes
                 }
             }
+            if let total = queue[id]?.bytes {
+                recordSpeed(id: id, bytes: total)
+            }
             finishIfComplete(id)
         }
     }
@@ -411,6 +438,7 @@ final class MediaDownloadCenter {
                 return
             }
             engine.stop(id, keepResumeData: false)
+            clearSpeed(id)
             queue.fail(id, message)
             changed()
         }
@@ -418,6 +446,7 @@ final class MediaDownloadCenter {
 
     private func progressed(_ id: String, written: Int64, expected: Int64) {
         do {
+            recordSpeed(id: id, bytes: written)
             guard let item = queue[id], item.required.count <= 1 else { return }
             let before = item.progress
             queue.update(id) { item in
@@ -438,10 +467,136 @@ final class MediaDownloadCenter {
             saveSoon()
             return
         }
+        // HLS downloads finish as segments; turn them into one file before the episode counts as downloaded.
+        if MediaDownloadRemuxer.isEligible(entryPath: item.entryPath) {
+            remuxIfNeeded(id)
+            return
+        }
+        completeDownload(id)
+    }
+
+    /// Marks the item downloaded, with the folder's size. The phase stays `.downloading` until this runs, so a
+    /// remux (or a pause/delete in the meantime) cannot complete an item that is no longer finishing.
+    private func completeDownload(_ id: String) {
+        guard let item = queue[id], item.phase == .downloading else { return }
         let size = Self.size(of: engine.folder(for: id))
         queue.update(id) { $0.bytes = size }
         queue.complete(id, at: Int64(now().timeIntervalSince1970 * 1000))
+        clearSpeed(id)
         changed()
+    }
+
+    /// Remuxes a finished HLS download to `video.mp4`, then completes it. On failure the segmented copy is
+    /// kept exactly as before — the remux never fails a download. If the item was paused, retried or deleted
+    /// while the (local, fast) export ran, nothing is applied and nothing is completed.
+    private func remuxIfNeeded(_ id: String) {
+        guard let item = queue[id], let entry = item.entryPath else {
+            completeDownload(id)
+            return
+        }
+        guard !remuxing.contains(id) else { return }
+        let folder = engine.folder(for: id)
+        let remuxer = MediaDownloadRemuxer()
+        remuxing.insert(id)
+        remuxesInFlight += 1
+        // Extra time to finish the export if the app is backgrounded. If the system ends it anyway, the item
+        // stays .downloading and the next launch (or wake) remuxes again — nothing is half-applied.
+        let backgroundTask = BackgroundTask.begin(name: "media-remux")
+        Task { [weak self] in
+            guard let self else {
+                backgroundTask.end()
+                return
+            }
+            defer {
+                backgroundTask.end()
+                remuxing.remove(id)
+                remuxesInFlight -= 1
+                if remuxesInFlight == 0 {
+                    engine.releaseAllDelayedBackgroundCompletions()
+                }
+            }
+            do {
+                let output = try await remuxer.remux(folder: folder, entryPath: entry)
+                guard let current = queue[id], current.phase == .downloading, current.entryPath == entry else {
+                    return
+                }
+                let size = (try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+                    .map(Int64.init) ?? 0
+                MediaDownloadRemuxer.removeSegmentFiles(
+                    in: folder,
+                    keeping: Set(current.subtitles.map(\.path))
+                )
+                queue.update(id) { item in
+                    item = MediaDownloadRemuxer.applyRemux(to: item, folder: folder, mp4Size: size)
+                }
+                Self.logger.info("Remuxed HLS download to video.mp4: \(id, privacy: .public)")
+            } catch {
+                Self.logger.error(
+                    "Remux failed, keeping segmented copy: \(error.localizedDescription, privacy: .public)"
+                )
+            }
+            completeDownload(id)
+        }
+    }
+
+    // MARK: Download speed
+
+    /// Feeds a byte count into the item's smoothed rate. The displayed value only moves twice a second.
+    private func recordSpeed(id: String, bytes: Int64) {
+        let at = now()
+        var tracker = speedTrackers[id] ?? DownloadSpeedTracker()
+        tracker.record(bytes: bytes, at: at)
+        speedTrackers[id] = tracker
+        guard let rate = tracker.bytesPerSecond, rate > 0 else { return }
+        if let last = lastSpeedDisplayAt[id], at.timeIntervalSince(last) < 0.5 {
+            return
+        }
+        displayedSpeeds[id] = rate
+        lastSpeedDisplayAt[id] = at
+    }
+
+    /// Forgets an item's speed: pause, stop, failure, retry, deletion and completion.
+    private func clearSpeed(_ id: String) {
+        speedTrackers.removeValue(forKey: id)
+        displayedSpeeds.removeValue(forKey: id)
+        lastSpeedDisplayAt.removeValue(forKey: id)
+    }
+
+    // MARK: Background downloads
+
+    /// Queued, preparing, downloading or waiting items: work a background wake should start.
+    var hasUnfinishedDownloads: Bool {
+        queue.hasUnfinishedDownloads
+    }
+
+    /// A background wake's work: re-prepare anything stuck in `.preparing` (its foreground playlist fetch
+    /// may have been suspended with the app), start what is queued, then wait until nothing is running any
+    /// more. Launch already does the re-prepare/start once; this covers wakes where the app was only
+    /// suspended. Schedule (wifiOnly, network) is the same as in the foreground.
+    func runBackgroundDownloads() async {
+        backgroundRunExpired = false
+        for item in queue.items where item.phase == .preparing {
+            prepare(item.id)
+        }
+        schedule()
+        while !backgroundRunExpired,
+              queue.items.contains(where: { $0.phase == .downloading || $0.phase == .preparing }) {
+            if Task.isCancelled { break }
+            try? await Task.sleep(for: .seconds(5))
+        }
+        MediaDownloadBackgroundTask.schedule()
+    }
+
+    /// The background wake is ending: stop running items without failing them, so the next wake (or launch)
+    /// resumes them from `.queued`.
+    func cancelBackgroundRun() {
+        backgroundRunExpired = true
+        for item in queue.items where item.phase == .downloading {
+            engine.stop(item.id)
+            clearSpeed(item.id)
+            queue.update(item.id) { $0.phase = .queued }
+        }
+        save()
     }
 
     nonisolated static func size(of folder: URL) -> Int64 {
@@ -469,6 +624,7 @@ final class MediaDownloadCenter {
         let plan = queue.schedule(limit: settings.concurrent, network: network, wifiOnly: wifiOnly)
         for id in plan.stop {
             engine.stop(id)
+            clearSpeed(id)
         }
         for id in plan.start {
             if let item = queue[id] {

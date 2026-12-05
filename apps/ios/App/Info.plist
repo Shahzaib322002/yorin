@@ -12,6 +12,8 @@
 		<string>app.yorin.ios.libraryUpdateFull</string>
 		<!-- Overnight downloads for the Up next queue (QueueDownloads). -->
 		<string>app.yorin.ios.queueDownloads</string>
+		<!-- Starts queued media downloads (episodes, movies) while the app is backgrounded. -->
+		<string>app.yorin.ios.mediaDownloads</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

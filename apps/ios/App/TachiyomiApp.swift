@@ -22,6 +22,7 @@ struct TachiyomiApp: App {
         _preferences = State(initialValue: preferences)
         Self.registerBackgroundUpdate(model: model, preferences: preferences)
         QueueDownloads.register(model: model)
+        MediaDownloadBackgroundTask.register()
         // Episode downloads: the background sessions reconnect and unfinished items carry on.
         MediaDownloadCenter.shared.configure(app: model)
         MediaCaches.trimAtLaunch()
@@ -156,6 +157,7 @@ struct TachiyomiApp: App {
                     }
                     if phase == .background {
                         LibraryUpdater.scheduleBackgroundUpdate(intervalHours: preferences.libraryUpdateInterval)
+                        MediaDownloadBackgroundTask.schedule()
                         Task { await model.backups.backUpIfDue(app: model) }
                     }
                 }

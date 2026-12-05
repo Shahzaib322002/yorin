@@ -165,7 +165,7 @@ struct MediaEpisodeDownloadButton: View {
                     .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
-            .accessibilityLabel("Download, \(item.statusText)")
+            .accessibilityLabel("Download, \(MediaDownloadCenter.shared.statusText(for: item))")
         } else {
             Button(action: start) {
                 MediaDownloadGlyph(item: nil)
@@ -238,7 +238,7 @@ struct MediaMovieDownloadButton: View {
     private func title(_ item: MediaDownloadItem?) -> String {
         guard let item else { return "Download" }
         return switch item.phase {
-        case .downloading: "Downloading"
+        case .downloading: MediaDownloadCenter.shared.movieTitle(for: item)
         default: item.movieTitle
         }
     }

@@ -220,7 +220,7 @@ private struct ActiveDownloadRow: View {
                 if item.episodeTitle != item.mediaTitle {
                     Text(item.episodeTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(item.statusText)
+                Text(MediaDownloadCenter.shared.statusText(for: item))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(item.phase == .failed ? Color.red : Color.secondary)
                     .lineLimit(2)

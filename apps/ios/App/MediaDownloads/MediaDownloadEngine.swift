@@ -272,8 +272,37 @@ final class MediaDownloadEngine: NSObject, URLSessionDownloadDelegate, @unchecke
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         guard let identifier = session.configuration.identifier else { return }
+        // The center's work for the last events (queue.complete, saving, and the remux) is queued on the
+        // main actor ahead of this hop, so by the time it runs the remux has started if there is one.
+        // Holding the system's completion handler until the remux drains keeps iOS from suspending the
+        // app mid-remux and leaving a half-finished item.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.shouldDelayBackgroundCompletion?(identifier) == true {
+                self.delayedCompletionIdentifiers.insert(identifier)
+                return
+            }
+            self.runBackgroundCompletion(identifier: identifier)
+        }
+    }
+
+    /// The system's completion handler, held until the session's events — and any remux they started — are
+    /// done. Set by the download center; true while a remux is in flight.
+    var shouldDelayBackgroundCompletion: (@MainActor (String) -> Bool)?
+    /// Session identifiers whose completion handler is held (main actor only).
+    private var delayedCompletionIdentifiers: Set<String> = []
+
+    private func runBackgroundCompletion(identifier: String) {
+        delayedCompletionIdentifiers.remove(identifier)
         let completion = lock.withLock { backgroundCompletion.removeValue(forKey: identifier) }
-        Task { @MainActor in completion?.run() }
+        completion?.run()
+    }
+
+    /// Every held completion is ready. Called on the main actor.
+    func releaseAllDelayedBackgroundCompletions() {
+        while let identifier = delayedCompletionIdentifiers.popFirst() {
+            runBackgroundCompletion(identifier: identifier)
+        }
     }
 
     /// From the app delegate: hold on to the completion handler until the session's events are in.
