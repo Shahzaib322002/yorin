@@ -38,7 +38,8 @@ final class MediaDownloadCenter {
     /// Transient download speeds, never persisted: the smoothed rate per item, the value last shown, and when
     /// it was shown (the display updates at most twice a second). Cleared whenever an item stops.
     @ObservationIgnored private var speedTrackers: [String: DownloadSpeedTracker] = [:]
-    @ObservationIgnored private var displayedSpeeds: [String: Double] = [:]
+    /// Read by the speed extension in MediaDownloadSpeed.swift, so this one is internal, not private.
+    @ObservationIgnored var displayedSpeeds: [String: Double] = [:]
     @ObservationIgnored private var lastSpeedDisplayAt: [String: Date] = [:]
     /// Remuxes running right now; the system's background-session completion handler is held while any is.
     @ObservationIgnored private var remuxesInFlight = 0
