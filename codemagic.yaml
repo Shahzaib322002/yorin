@@ -1,0 +1,143 @@
+# Codemagic build for Yorin (private fork) — unsigned IPA, main Yorin app only.
+#
+# Manual-only builds: no triggering section, so pushes do not start builds.
+# In Codemagic, add the Shahzaib322002/yorin app, pick this workflow
+# ("Yorin unsigned IPA") and press Start new build.
+#
+# What it does, mirroring apps/ios/scripts/build-ipas.sh for the Yorin scheme only:
+#   1. Rust torrent library, device slice (scripts/build-torrent-core.sh ios)
+#   2. xcodegen, then xcodebuild the Yorin scheme unsigned (Release, iphoneos)
+#   3. Package Payload/Yorin.app as Yorin-unsigned.ipa, run scripts/leak-guard.sh
+# The Yorin Friends target is never built here.
+#
+# Codemagic environment variables used below:
+#   $CM_BUILD_DIR — repository checkout directory
+#   $CM_COMMIT    — commit SHA being built (written to build-info.txt)
+#   $CM_BUILD_ID  — Codemagic build number (written to build-info.txt)
+#
+# Requirements (apps/ios/README.md): Xcode 27 (Swift 6.4, iOS 26+ SDK),
+# xcodegen, Rust stable with the aarch64-apple-ios target. The workflow
+# installs xcodegen and the Rust target if the image lacks them, and fails
+# early with a clear message if Xcode is older than 27.
+
+workflows:
+  yorin-unsigned-ipa:
+    name: Yorin unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        CARGO_BUILD_JOBS: 4
+    scripts:
+      - name: Check tools and Xcode
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/apps/ios"
+          test -f project.yml
+          test -f scripts/build-ipas.sh
+          test -f scripts/build-torrent-core.sh
+          test -f scripts/leak-guard.sh
+          test -f App/Info.plist
+          xcodebuild -version
+          # Xcode 27 is required (Swift 6.4, iOS 26+ SDK). Fail early if the
+          # image's "latest" is older, instead of failing deep in the compile.
+          xcode_major=$(xcodebuild -version | head -1 | sed -E 's/^Xcode ([0-9]+)\..*/\1/')
+          if [ "$xcode_major" -lt 27 ]; then
+            echo "ERROR: Xcode $xcode_major is too old for this project (needs Xcode 27). Pin environment.xcode to 27.0 or newer in codemagic.yaml." >&2
+            exit 1
+          fi
+          if ! command -v xcodegen >/dev/null; then
+            echo "xcodegen missing, installing via Homebrew"
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Ensure Rust toolchain
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo >/dev/null; then
+            echo "cargo missing, installing Rust via rustup"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          cargo --version
+          if command -v rustup >/dev/null; then
+            rustup target add aarch64-apple-ios
+          fi
+          # If cargo came from somewhere other than rustup, build-torrent-core.sh
+          # fails with a clear message when the iOS target is missing.
+
+      - name: Build torrent library (device slice)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/apps/ios"
+          ./scripts/build-torrent-core.sh ios
+
+      - name: Generate project and compile unsigned iPhone app
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/apps/ios"
+          mkdir -p build artifacts
+          xcodegen generate --quiet
+          test -f Tachiyomi.xcodeproj/project.pbxproj
+          xcodebuild build \
+            -project Tachiyomi.xcodeproj \
+            -scheme Yorin \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/apps/ios/build/DerivedData" \
+            -resultBundlePath "$CM_BUILD_DIR/apps/ios/build/Yorin.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee build/xcodebuild.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -n -B 3 -A 5 -E '(^|[[:space:]])(error|fatal error):|Undefined symbols|duplicate symbol|ld: |BUILD FAILED|The following build commands failed' \
+              build/xcodebuild.log > build/compiler-errors.txt || true
+            cat build/compiler-errors.txt
+          fi
+          exit "$status"
+
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/apps/ios"
+          app="$CM_BUILD_DIR/apps/ios/build/DerivedData/Build/Products/Release-iphoneos/Yorin.app"
+          test -d "$app"
+          test -f "$app/Yorin"
+          plutil -lint "$app/Info.plist"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          test "$bundle" = "app.yorin.ios"
+          xcrun lipo "$app/Yorin" -verify_arch arm64
+          package_root="$(mktemp -d)"
+          mkdir -p "$package_root/Payload" "$CM_BUILD_DIR/apps/ios/artifacts"
+          ditto "$app" "$package_root/Payload/Yorin.app"
+          (
+            cd "$package_root"
+            /usr/bin/zip -qry "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa" Payload
+          )
+          /usr/bin/unzip -t "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa"
+          ./scripts/leak-guard.sh "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa"
+          {
+            echo "Yorin version: $version"
+            echo "Bundle: $bundle"
+            echo "Source commit: $CM_COMMIT"
+            echo "Codemagic build: $CM_BUILD_ID"
+            echo "Fast build: simulator and unit tests skipped; run the test scheme in Xcode for those checks."
+            echo "Includes: HLS downloads remux to a single video.mp4 on finish; download speed + time remaining; background downloads."
+            echo 'After signing and installing, re-download an HLS episode and confirm it plays offline.'
+          } > "$CM_BUILD_DIR/apps/ios/artifacts/build-info.txt"
+          echo "Yorin unsigned IPA is ready: version $version, commit $CM_COMMIT, Codemagic build $CM_BUILD_ID"
+          echo 'The IPA must be signed with a sideloading tool before installing on an iPhone.'
+
+    artifacts:
+      - apps/ios/artifacts/Yorin-unsigned.ipa
+      - apps/ios/artifacts/build-info.txt
+      - apps/ios/build/xcodebuild.log
+      - apps/ios/build/compiler-errors.txt

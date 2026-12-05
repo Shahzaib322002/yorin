@@ -51,7 +51,7 @@ struct MediaDownloadRemuxer {
         guard try await asset.load(.isPlayable) else {
             throw MediaDownloadRemuxError.notPlayable
         }
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
             throw MediaDownloadRemuxError.unsupported
         }
         let output = folder.appendingPathComponent(Self.outputPath)
