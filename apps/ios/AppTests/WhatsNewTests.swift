@@ -108,8 +108,9 @@ struct WhatsNewTests {
     }
 
     @Test func torrentsIsTheLatestThenBetaFinalIDsAndAccounts() throws {
-        // 0.22.10: torrents, TorBox, your own servers (also in Library), plugins, live streams with Download from…, search and subtitles; then 0.22.9's Find repositories and beta, 0.22.8's
-        // final IDs and the 0.22.7 accounts showcase.
+        // 0.22.10: torrents, TorBox, Real-Debrid, new-episode notifications, widgets, local videos, your own
+        // servers (also in Library), plugins, live streams with Download from…, search and subtitles; then
+        // 0.22.9's Find repositories and beta, 0.22.8's final IDs and the 0.22.7 accounts showcase.
         let latest = ReleaseNotes.latest
         #expect(latest.id == "2026-12-torrents")
         #expect(latest.version == "0.22.10")
@@ -118,12 +119,16 @@ struct WhatsNewTests {
         #expect(newest.contains("Play torrent streams"))
         #expect(latest.highlights.first?.detail.contains("add-on's next torrent") == true)
         #expect(newest.contains("TorBox"))
+        #expect(newest.contains("Real-Debrid"))
+        #expect(newest.contains("New-episode notifications"))
+        #expect(newest.contains("Home Screen widgets"))
+        #expect(newest.contains("Local video files"))
         #expect(newest.contains("Your own servers and folders"))
         #expect(newest.contains("Plugins"))
         #expect(newest.contains("Clearer Sources and categories"))
         #expect(newest.contains("Streams as they arrive"))
         #expect(newest.contains("Search and subtitles"))
-        #expect(newest.count == 8)
+        #expect(newest.count == 12)
         let beta = try #require(ReleaseNotes.all.dropFirst().first)
         #expect(beta.id == "2026-12-beta")
         #expect(beta.version == "0.22.9")

@@ -134,12 +134,15 @@ public enum StreamPicker {
         )
     }
 
-    /// An add-on row's facts: web streams by their text, TorBox-cached torrents as Debrid, torrents as P2P.
+    /// An add-on row's facts: web streams by their text, TorBox- and Real-Debrid-cached torrents as Debrid,
+    /// torrents as P2P.
     public static func facts(_ pick: StremioPick, anime: Bool) -> Facts {
         switch pick {
         case let .web(item):
             return facts(item.stream, text: [item.detail, item.filename], anime: anime)
         case let .torbox(torrent):
+            return facts(torrent, kind: .debrid, anime: anime)
+        case let .realDebrid(torrent):
             return facts(torrent, kind: .debrid, anime: anime)
         case let .torrent(torrent):
             return facts(torrent, kind: .p2p, anime: anime)

@@ -382,9 +382,13 @@ final class MediaDownloadCenter {
         return ordered
     }
 
-    /// A TorBox placeholder becomes TorBox's HTTPS link (the torrent is added to the account if needed).
+    /// A TorBox or Real-Debrid placeholder becomes that service's HTTPS link (the torrent is added to the account
+    /// if needed).
     nonisolated static func resolveDebrid(_ stream: MediaStream) async throws -> MediaStream {
         guard DownloadSources.isDebridPlaceholder(stream.url) else { return stream }
+        if RealDebridStreams.isPlaceholder(stream.url) {
+            return try await RealDebridService.shared.start(offer: stream.url)
+        }
         return try await TorBoxService.shared.start(offer: stream.url)
     }
 
@@ -459,6 +463,7 @@ final class MediaDownloadCenter {
             if let after = queue[id]?.progress, after - before >= 0.01 || after >= 1 {
                 saveSoon()
             }
+            publishWidgets()
         }
     }
 
@@ -618,6 +623,17 @@ final class MediaDownloadCenter {
     private func changed() {
         schedule()
         save()
+        publishWidgets()
+    }
+
+    /// The Home Screen widget and the download Live Activity follow the queue: the widget's rows (throttled
+    /// inside the publisher) and the one Live Activity for the first downloading item (throttled there).
+    private func publishWidgets() {
+        WidgetDataPublisher.shared.publishDownloads(center: self)
+        let item = queue.items.first { $0.phase == .downloading }
+        let rate = item.flatMap { speedBytesPerSecond(for: $0.id) }
+        let eta = item.flatMap { item in rate.flatMap { DownloadETA.secondsRemaining(for: item, bytesPerSecond: $0) } }
+        DownloadLiveActivity.sync(item: item, rate: rate, etaSeconds: eta)
     }
 
     private func schedule() {

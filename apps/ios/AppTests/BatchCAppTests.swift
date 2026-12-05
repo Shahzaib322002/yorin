@@ -9,19 +9,20 @@ struct DownloadChoiceTests {
     private let web = MediaStream(url: "https://a.example/1.mp4", label: "Add-on A")
     private let other = MediaStream(url: "https://b.example/2.mp4", label: "Add-on B")
     private let torbox = MediaStream(url: "yorin-torbox://abc:1", label: "TorBox · Seeder", container: .mp4)
+    private let realdebrid = MediaStream(url: "yorin-realdebrid://abc:1", label: "Real-Debrid · Seeder", container: .mp4)
     private let magnet = MediaStream(url: "magnet:?xt=urn:btih:abc", label: "Seeder")
     private let preferences = StreamPreferences(kind: nil, rememberedLabel: nil, quality: nil, supportsMKV: false)
 
     @Test func pickedStreamGoesFirstAndTorrentsNever() {
         let order = MediaDownloadCenter.candidates(
-            [web, other, torbox, magnet],
+            [web, other, torbox, realdebrid, magnet],
             picked: torbox,
             remembered: nil,
             preferences: preferences
         )
         #expect(order.first == torbox)
         #expect(!order.contains(magnet))
-        #expect(Set(order.map(\.url)) == Set([web, other, torbox].map(\.url)))
+        #expect(Set(order.map(\.url)) == Set([web, other, torbox, realdebrid].map(\.url)))
     }
 
     @Test func rememberedSourceLeadsLaterEpisodes() {

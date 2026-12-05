@@ -187,13 +187,27 @@ public struct TorrentPickerState: Sendable, Hashable {
     /// The torrents TorBox has cached (`docs/TORBOX.md`): listed as TorBox streams whatever torrent streaming's
     /// state, never as P2P.
     public var torbox: [StremioTorrent]
+    /// The torrents Real-Debrid has cached: listed as Real-Debrid streams whatever torrent streaming's state,
+    /// never as P2P. A torrent both services have cached is listed once, as TorBox.
+    public var realDebrid: [StremioTorrent]
     public var hiddenLine: String?
 
-    /// `torBoxCached`: the info hashes TorBox said it has (empty without a key).
-    public init(_ result: StremioStreamResult, availability: TorrentAvailability, torBoxCached: Set<String> = []) {
+    /// `torBoxCached`: the info hashes TorBox said it has (empty without a key). `realDebridCached`: the same
+    /// from Real-Debrid.
+    public init(
+        _ result: StremioStreamResult,
+        availability: TorrentAvailability,
+        torBoxCached: Set<String> = [],
+        realDebridCached: Set<String> = []
+    ) {
         torbox = result.torrents.filter { torBoxCached.contains($0.infoHash) }
-        let rest = result.torrents.filter { !torBoxCached.contains($0.infoHash) }
-        let hidden = result.hiddenTorrents - torbox.count
+        realDebrid = result.torrents.filter {
+            !torBoxCached.contains($0.infoHash) && realDebridCached.contains($0.infoHash)
+        }
+        let rest = result.torrents.filter {
+            !torBoxCached.contains($0.infoHash) && !realDebridCached.contains($0.infoHash)
+        }
+        let hidden = result.hiddenTorrents - torbox.count - realDebrid.count
         switch availability {
         case .allowed:
             torrents = rest
@@ -252,12 +266,14 @@ public enum StremioPick: Sendable, Hashable {
     case web(StremioPlayable)
     /// A torrent TorBox has cached: a debrid web stream ("TB ⚡"), resolved when it plays.
     case torbox(StremioTorrent)
+    /// A torrent Real-Debrid has cached: a debrid web stream ("RD ⚡"), resolved when it plays.
+    case realDebrid(StremioTorrent)
     case torrent(StremioTorrent)
 
     public var quality: String? {
         switch self {
         case let .web(item): item.stream.quality
-        case let .torbox(torrent), let .torrent(torrent): torrent.quality
+        case let .torbox(torrent), let .realDebrid(torrent), let .torrent(torrent): torrent.quality
         }
     }
 
@@ -299,19 +315,22 @@ public struct StremioAddonGroup: Sendable, Hashable {
 
 public enum StremioStreamGroups {
     /// Add-on groups in add-on order, every group with a web/debrid stream before the torrent-only ones. Inside a
-    /// group: web streams (best quality first), then TorBox-cached torrents, then torrents (best quality, then most
-    /// seeders). Torrents come only from `torrents` (pass none when torrent streaming is off or blocked).
+    /// group: web streams (best quality first), then TorBox-cached torrents, then Real-Debrid-cached torrents, then
+    /// torrents (best quality, then most seeders). Torrents come only from `torrents` (pass none when torrent
+    /// streaming is off or blocked).
     public static func groups(
         playable: [StremioPlayable],
         torrents: [StremioTorrent],
-        torbox: [StremioTorrent] = []
+        torbox: [StremioTorrent] = [],
+        realDebrid: [StremioTorrent] = []
     ) -> [StremioAddonGroup] {
         var names: [String] = []
         var web: [String: [StremioPlayable]] = [:]
         var cached: [String: [StremioTorrent]] = [:]
+        var debrid: [String: [StremioTorrent]] = [:]
         var p2p: [String: [StremioTorrent]] = [:]
         func add(_ name: String) {
-            if web[name] == nil, cached[name] == nil, p2p[name] == nil {
+            if web[name] == nil, cached[name] == nil, debrid[name] == nil, p2p[name] == nil {
                 names.append(name)
             }
         }
@@ -323,6 +342,10 @@ public enum StremioStreamGroups {
         for torrent in torbox {
             add(torrent.addonName)
             cached[torrent.addonName, default: []].append(torrent)
+        }
+        for torrent in realDebrid {
+            add(torrent.addonName)
+            debrid[torrent.addonName, default: []].append(torrent)
         }
         for torrent in torrents {
             add(torrent.addonName)
@@ -336,11 +359,12 @@ public enum StremioStreamGroups {
         let groups = names.map { name in
             let webPicks = stableSorted(web[name] ?? []) { height($0.stream.quality) > height($1.stream.quality) }
             let torboxPicks = stableSorted(cached[name] ?? [], by: byQualityThenSeeders)
+            let realDebridPicks = stableSorted(debrid[name] ?? [], by: byQualityThenSeeders)
             let torrentPicks = stableSorted(p2p[name] ?? [], by: byQualityThenSeeders)
             return StremioAddonGroup(
                 name: name,
                 picks: webPicks.map(StremioPick.web) + torboxPicks.map(StremioPick.torbox)
-                    + torrentPicks.map(StremioPick.torrent)
+                    + realDebridPicks.map(StremioPick.realDebrid) + torrentPicks.map(StremioPick.torrent)
             )
         }
         return groups.filter(\.hasWeb) + groups.filter { !$0.hasWeb }

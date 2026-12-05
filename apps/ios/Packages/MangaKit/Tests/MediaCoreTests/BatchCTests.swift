@@ -66,15 +66,17 @@ struct DownloadSourcesTests {
     private let magnet = MediaStream(url: "magnet:?xt=urn:btih:abc", label: "Seeder")
     private let p2p = MediaStream(url: "yorin-torrent://abc:-", label: "Seeder · P2P")
     private let torbox = MediaStream(url: "yorin-torbox://abc:1", label: "TorBox · Seeder", container: .mp4)
+    private let realdebrid = MediaStream(url: "yorin-realdebrid://abc:1", label: "Real-Debrid · Seeder", container: .mp4)
 
     @Test func torrentsAndMKVAreNeverOffered() {
         #expect(DownloadSources.isDownloadable(web))
         #expect(DownloadSources.isDownloadable(hls))
         #expect(DownloadSources.isDownloadable(torbox))
+        #expect(DownloadSources.isDownloadable(realdebrid))
         #expect(!DownloadSources.isDownloadable(mkv))
         #expect(!DownloadSources.isDownloadable(magnet))
         #expect(!DownloadSources.isDownloadable(p2p))
-        #expect(DownloadSources.preferring(nil, [p2p, web, mkv, torbox]) == [web, torbox])
+        #expect(DownloadSources.preferring(nil, [p2p, web, mkv, torbox, realdebrid]) == [web, torbox, realdebrid])
     }
 
     @Test func rememberedSourceComesFirst() {
@@ -82,6 +84,9 @@ struct DownloadSourcesTests {
         // A TorBox pick and the add-on's own web streams count as one source.
         let addonWeb = MediaStream(url: "https://x/y.mp4", label: "Seeder")
         #expect(DownloadSources.preferring("TorBox · Seeder", [web, addonWeb, torbox]) == [addonWeb, torbox, web])
+        // A Real-Debrid pick and the add-on's own web streams count as one source.
+        #expect(DownloadSources.preferring("Real-Debrid · Seeder", [web, addonWeb, realdebrid])
+            == [addonWeb, realdebrid, web])
         #expect(DownloadSources.preferring("Gone", [web, hls]) == [web, hls])
     }
 

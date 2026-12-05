@@ -63,7 +63,7 @@ struct MediaExtensionsView: View {
                     systemImage: "server.rack",
                     color: .teal,
                     title: "Your servers & folders",
-                    purpose: "Your own Jellyfin, Emby, NAS/PC folders (WebDAV, SMB) or Suwayomi server for manga",
+                    purpose: "Your own Jellyfin, Emby, NAS/PC folders (WebDAV, SMB), videos on this device, or Suwayomi server for manga",
                     status: serversStatus,
                     addTitle: "Add server",
                     add: { addingServer = true },
@@ -81,7 +81,7 @@ struct MediaExtensionsView: View {
                         systemImage: "bolt.horizontal.fill",
                         color: .green,
                         title: "Streaming setup",
-                        purpose: "Torrent streaming and TorBox (debrid)",
+                        purpose: "Torrent streaming, TorBox and Real-Debrid (debrid)",
                         status: streamingStatus,
                         addTitle: nil,
                         add: nil
@@ -181,7 +181,8 @@ struct MediaExtensionsView: View {
     private var streamingStatus: Status {
         let torrents = TorrentSettings.shared.enabled ? "Torrents on" : "Torrents off"
         let torbox = TorBoxService.shared.connected ? "TorBox connected" : "TorBox not set up"
-        return Status(text: "\(torrents) · \(torbox)")
+        let realdebrid = RealDebridService.shared.connected ? "Real-Debrid connected" : "Real-Debrid not set up"
+        return Status(text: "\(torrents) · \(torbox) · \(realdebrid)")
     }
 
     struct Status {
@@ -264,7 +265,7 @@ struct MediaExtensionsView: View {
     }
 }
 
-/// Streaming setup: torrent streaming and TorBox, one tap each.
+/// Streaming setup: torrent streaming, TorBox and Real-Debrid, one tap each.
 struct StreamingSetupView: View {
     var body: some View {
         List {
@@ -283,6 +284,16 @@ struct StreamingSetupView: View {
                     TorBoxSettingsView()
                 } label: {
                     row("TorBox", "A debrid service: cached torrents play as fast web streams", "bolt.fill", .green)
+                }
+                NavigationLink {
+                    RealDebridSettingsView()
+                } label: {
+                    row(
+                        "Real-Debrid",
+                        "A debrid service: cached torrents play as fast web streams",
+                        "bolt.fill",
+                        .green
+                    )
                 }
             } footer: {
                 Text("Torrents are listed after web and debrid streams; one plays only when you pick it.")

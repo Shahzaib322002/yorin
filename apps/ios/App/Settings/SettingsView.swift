@@ -109,7 +109,8 @@ struct SettingsView: View {
 
     /// Pages that are not J2K settings sections.
     enum Page: Hashable {
-        case downloads, stats, watching, videoDownloads, sendToTV, account, friends, torrentStreaming, torbox
+        case downloads, stats, watching, videoDownloads, sendToTV, account, friends, torrentStreaming, torbox,
+            realdebrid
     }
 
     /// A setting on one of the `Page`s, for the search: what it is called, the words that also find it, and where it
@@ -182,6 +183,14 @@ struct SettingsView: View {
                 location: "Watching",
                 keywords: ["debrid", "API key", "cached", "torrent", "Stremio"],
                 page: .torbox,
+                systemImage: "bolt.horizontal.circle.fill",
+                color: .teal
+            ),
+            PageSearchEntry(
+                title: "Real-Debrid",
+                location: "Watching",
+                keywords: ["debrid", "API key", "cached", "torrent", "Stremio"],
+                page: .realdebrid,
                 systemImage: "bolt.horizontal.circle.fill",
                 color: .teal
             ),
@@ -337,6 +346,7 @@ struct SettingsView: View {
             case .friends: AccountFriendsView()
             case .torrentStreaming: TorrentSettingsView()
             case .torbox: TorBoxSettingsView()
+            case .realdebrid: RealDebridSettingsView()
             }
         }
         .navigationDestination(for: Section.self) { section in

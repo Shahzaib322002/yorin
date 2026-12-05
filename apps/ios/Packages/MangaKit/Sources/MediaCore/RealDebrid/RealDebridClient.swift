@@ -1,0 +1,200 @@
+import Foundation
+
+/// A Real-Debrid client for one API key over `MediaHTTP` (https://api.real-debrid.com/), remembering the torrents
+/// it found or added this session (hash → torrent), so the next episode of a season pack needs only `info`.
+///
+/// The key travels in the `Authorization` header on every call and nowhere else. Transport errors become `.network`
+/// (their text could hold the URL), and the description never prints the key.
+///
+/// How a cached torrent plays: `addMagnet` registers it, `info` lists its files, the video file is picked
+/// (the shared `TorBoxFilePicker`), `selectFiles` selects only that file, `info` is polled until `downloaded`,
+/// then the one host link is unrestrict­ed to the direct download URL. A torrent Real-Debrid refuses or that dies
+/// is deleted and added once more; the account's list is otherwise left alone.
+public actor RealDebridClient: CustomStringConvertible {
+    private let http: any MediaHTTP
+    private let key: String
+    private var known: [String: RealDebridTorrent] = [:]
+    /// A cached torrent goes `downloaded` fast, but not synchronously: a few polls after selecting its file.
+    static let downloadRetries = 4
+    static let downloadWait: Duration = .milliseconds(1500)
+    /// One instant-availability call asks about this many hashes (the URL stays short).
+    static let cachedChunkSize = 100
+
+    public init(http: any MediaHTTP, key: String) {
+        self.http = http
+        self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public nonisolated var description: String {
+        "RealDebridClient"
+    }
+
+    private var auth: [String: String] {
+        ["Authorization": "Bearer \(key)", "Accept": "application/json"]
+    }
+
+    private func send(
+        _ method: MediaHTTPMethod,
+        _ url: String,
+        headers: [String: String],
+        body: Data? = nil
+    ) async throws -> Data {
+        let response: MediaHTTPResponse
+        do {
+            response = try await http.send(method, url, headers: headers, body: body)
+        } catch {
+            throw RealDebridError.network
+        }
+        if let error = RealDebridAPI.error(status: response.status, body: response.body) {
+            throw error
+        }
+        return response.body
+    }
+
+    /// `GET /user`: validates the key; the plan for Settings.
+    public func account() async throws -> RealDebridAccount {
+        try await RealDebridAPI.account(send(.get, RealDebridAPI.userURL, headers: auth))
+    }
+
+    /// The hashes among `hashes` Real-Debrid has cached (normalised), in chunked calls; none asked when none is
+    /// valid. A restricted instant-availability endpoint (error 37 / 403) means "unknown", so that chunk counts
+    /// as nothing cached rather than failing the list.
+    public func cached(_ hashes: [String]) async throws -> Set<String> {
+        let asked = hashes.compactMap(RealDebridAPI.normalizeHash)
+        var unique: [String] = []
+        for hash in asked where !unique.contains(hash) {
+            unique.append(hash)
+        }
+        guard !unique.isEmpty else { return [] }
+        var out: Set<String> = []
+        for chunk in unique.chunked(into: Self.cachedChunkSize) {
+            do {
+                out.formUnion(try await RealDebridAPI.cachedHashes(
+                    send(.get, RealDebridAPI.instantAvailabilityURL(chunk), headers: auth)
+                ))
+            } catch RealDebridError.endpointDisabled, RealDebridError.unauthorized {
+                continue
+            }
+        }
+        return out
+    }
+
+    public func torrent(_ id: String) async throws -> RealDebridTorrent {
+        try await RealDebridAPI.torrentInfo(send(.get, RealDebridAPI.infoURL(id), headers: auth))
+    }
+
+    /// Adds a magnet for a hash; Real-Debrid answers the existing torrent's id when it is already in the account.
+    public func addMagnet(hash: String) async throws -> String {
+        var headers = auth
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        let body = try await send(
+            .post,
+            RealDebridAPI.addMagnetURL,
+            headers: headers,
+            body: RealDebridAPI.addMagnetBody(hash: hash)
+        )
+        return try RealDebridAPI.addedID(body)
+    }
+
+    public func selectFiles(_ id: String, fileIDs: [Int64]) async throws {
+        var headers = auth
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        _ = try await send(
+            .post,
+            RealDebridAPI.selectFilesURL(id),
+            headers: headers,
+            body: RealDebridAPI.selectFilesBody(fileIDs: fileIDs)
+        )
+    }
+
+    /// Removes a torrent from the account (a dead one, before adding it again).
+    public func delete(_ id: String) async throws {
+        _ = try await send(.delete, RealDebridAPI.deleteURL(id), headers: auth)
+    }
+
+    /// The HTTPS link of one Real-Debrid host link.
+    public func unrestrict(link: String) async throws -> String {
+        var headers = auth
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        return try await RealDebridAPI.downloadURL(send(
+            .post,
+            RealDebridAPI.unrestrictURL,
+            headers: headers,
+            body: RealDebridAPI.unrestrictBody(link: link)
+        ))
+    }
+
+    /// The torrent with `hash` in the account: remembered, else added. Its files are listed.
+    public func ensure(hash raw: String) async throws -> RealDebridTorrent {
+        guard let hash = RealDebridAPI.normalizeHash(raw) else { throw RealDebridError.invalidHash }
+        if let torrent = known[hash] {
+            return torrent
+        }
+        let id = try await addMagnet(hash: hash)
+        let torrent = try await torrent(id)
+        known[hash] = torrent
+        return torrent
+    }
+
+    /// Waits until a torrent is `downloaded` (a cached one, after its file is selected); throws `.notCached` when
+    /// it will never finish, `.noVideo` when it has no host link.
+    private func waitDownloaded(_ id: String) async throws -> RealDebridTorrent {
+        var tries = 0
+        while true {
+            let torrent = try await torrent(id)
+            if torrent.isDownloaded {
+                return torrent
+            }
+            if torrent.isDead {
+                throw RealDebridError.notCached
+            }
+            tries += 1
+            guard tries <= Self.downloadRetries else { throw RealDebridError.notCached }
+            try await Task.sleep(for: Self.downloadWait)
+        }
+    }
+
+    /// The HTTPS link to play for a cached torrent stream: the torrent in the account, the right file, its link.
+    public func link(
+        hash: String,
+        fileIdx: Int?,
+        filename: String?,
+        episode: (season: Int, number: Int)?
+    ) async throws -> String {
+        do {
+            return try await linkOnce(hash: hash, fileIdx: fileIdx, filename: filename, episode: episode)
+        } catch RealDebridError.notCached {
+            // A remembered torrent died since: delete it and add it again once.
+            if let old = known[RealDebridAPI.normalizeHash(hash) ?? ""] {
+                known[old.hash] = nil
+                try? await delete(old.id)
+                return try await linkOnce(hash: hash, fileIdx: fileIdx, filename: filename, episode: episode)
+            }
+            throw RealDebridError.notCached
+        }
+    }
+
+    private func linkOnce(
+        hash: String,
+        fileIdx: Int?,
+        filename: String?,
+        episode: (season: Int, number: Int)?
+    ) async throws -> String {
+        let torrent = try await ensure(hash: hash)
+        // The shared file picker works on the torrent's files (already `TorBoxFile`s, same rules as TorBox).
+        guard let file = TorBoxFilePicker.pick(torrent.files, fileIdx: fileIdx, filename: filename, episode: episode)
+        else { throw RealDebridError.noVideo }
+        try await selectFiles(torrent.id, fileIDs: [file])
+        let done = try await waitDownloaded(torrent.id)
+        known[torrent.hash] = done
+        guard let hostLink = done.links.first else { throw RealDebridError.noVideo }
+        return try await unrestrict(link: hostLink)
+    }
+}
+
+private extension [String] {
+    func chunked(into size: Int) -> [[String]] {
+        guard size > 0 else { return [self] }
+        return stride(from: 0, to: count, by: size).map { Array(self[$0 ..< Swift.min($0 + size, count)]) }
+    }
+}

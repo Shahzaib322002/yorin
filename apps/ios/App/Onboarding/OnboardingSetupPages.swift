@@ -120,7 +120,7 @@ struct LibraryStep: View {
 
 // MARK: - Updates
 
-/// Notifications for new chapters and how often the library checks for them, both the
+/// Notifications for new chapters and episodes, and how often the library checks for them, both the
 /// existing settings.
 struct UpdatesStep: View {
     @Environment(AppPreferences.self) private var preferences
@@ -134,7 +134,7 @@ struct UpdatesStep: View {
         OnboardingPage(
             systemImage: "bell.badge.fill",
             title: "Stay up to date",
-            message: "\(Brand.name) can check your library for new chapters and let you know when they arrive."
+            message: "\(Brand.name) can check your library for new chapters and episodes and let you know when they arrive."
         ) {
             VStack(spacing: 12) {
                 OnboardingChoice(
@@ -152,7 +152,7 @@ struct UpdatesStep: View {
                         Text("Runs in the background when iOS allows").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Picker("Check for new chapters", selection: $preferences.libraryUpdateInterval) {
+                    Picker("Check for new chapters and episodes", selection: $preferences.libraryUpdateInterval) {
                         ForEach(LibrarySettingsView.intervals, id: \.self) { hours in
                             Text(LibrarySettingsView.intervalTitle(hours)).tag(hours)
                         }
@@ -185,9 +185,9 @@ struct UpdatesStep: View {
 
     private var notificationDetail: String {
         switch status {
-        case .authorized, .provisional, .ephemeral: "You'll hear about new chapters"
+        case .authorized, .provisional, .ephemeral: "You'll hear about new chapters and episodes"
         case .denied: "Turn them on in the Settings app"
-        default: "Get an alert when new chapters are found"
+        default: "Get an alert when new chapters or episodes are found"
         }
     }
 

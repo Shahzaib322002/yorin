@@ -46,6 +46,7 @@ struct MediaSourcesSectionPage: View {
             } else if segment == .servers {
                 MediaServersSections(adding: $addingServer)
                 MediaSharesSection()
+                LocalVideosSection()
                 SuwayomiServersSection()
             } else {
                 sourcesContent

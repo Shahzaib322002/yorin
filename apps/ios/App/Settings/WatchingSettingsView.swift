@@ -1,13 +1,21 @@
 import MediaCore
 import SwiftUI
+import UIKit
+import UserNotifications
 
 /// Settings → Watching: player defaults, playback flow, audio and subtitles, quality and data.
 struct WatchingSettingsView: View {
+    @Environment(AppPreferences.self) private var preferences
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var settings: PlayerSettings = .shared
     @Bindable var discover: DiscoverPreferences = .shared
     var torrents: TorrentSettings = .shared
+    /// The system's notification permission, read when the page opens and when it returns to the foreground.
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
+        @Bindable var preferences = preferences
         Form {
             Section {
                 Picker(selection: $settings.playPress) {
@@ -115,11 +123,35 @@ struct WatchingSettingsView: View {
                     LabeledContent("TorBox", value: TorBoxService.shared.connected ? "On" : "Off")
                 }
                 .accessibilityIdentifier("settings.watching.torbox")
+                NavigationLink {
+                    RealDebridSettingsView()
+                } label: {
+                    LabeledContent("Real-Debrid", value: RealDebridService.shared.connected ? "On" : "Off")
+                }
+                .accessibilityIdentifier("settings.watching.realdebrid")
             } header: {
                 Text("Stremio add-ons")
             } footer: {
                 Text("Peer-to-peer (P2P) playback of the torrent and magnet streams add-ons return, with a VPN "
-                    + "by default. TorBox (debrid) plays the ones it has cached from its servers instead.")
+                    + "by default. TorBox and Real-Debrid (debrid) play the ones they have cached from their "
+                    + "servers instead.")
+            }
+            .themedRows()
+            Section {
+                Toggle("Notify me about new episodes", isOn: $preferences.mediaUpdateNotifications)
+                    .accessibilityIdentifier("settings.watching.mediaNotifications")
+                Button {
+                    notificationAction()
+                } label: {
+                    LabeledContent("Notifications", value: notificationStatusText)
+                }
+                .accessibilityIdentifier("settings.watching.mediaNotifications.permission")
+            } header: {
+                Text("New episodes")
+            } footer: {
+                Text("When an automatic library update finds new episodes, Yorin posts one notification per title. "
+                    + "Turning this off stops the episode notifications without changing the update schedule in "
+                    + "Settings › Library.")
             }
             .themedRows()
             Section {
@@ -148,6 +180,42 @@ struct WatchingSettingsView: View {
         .navigationTitle("Watching")
         .themedBackground()
         .accessibilityIdentifier("settings.watching")
+        .task { await refreshNotificationStatus() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await refreshNotificationStatus() }
+            }
+        }
+    }
+
+    /// "On", "Off — turn on in Settings", or "Allow notifications".
+    private var notificationStatusText: String {
+        switch notificationStatus {
+        case .authorized, .provisional, .ephemeral: "On"
+        case .denied: "Off — turn on in Settings"
+        default: "Allow notifications"
+        }
+    }
+
+    /// Asks for permission when it was never asked (mirroring onboarding), opens the system Settings when denied.
+    private func notificationAction() {
+        switch notificationStatus {
+        case .notDetermined:
+            Task {
+                await LibraryUpdater.requestNotificationPermission()
+                await refreshNotificationStatus()
+            }
+        case .denied:
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                openURL(url)
+            }
+        default:
+            break
+        }
+    }
+
+    private func refreshNotificationStatus() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private var engineFooter: String {

@@ -406,7 +406,9 @@ struct MediaServerPoster: View {
 enum ServerLibraryAdder {
     static func add(_ target: MediaTarget, app: AppModel) async {
         let model = MediaDetailModel(target: target)
-        if model.isShare {
+        if model.isLocalVideo {
+            await model.loadLocalVideo(app: app)
+        } else if model.isShare {
             await model.loadShare(app: app)
         } else {
             await model.loadJellyfin(app: app)

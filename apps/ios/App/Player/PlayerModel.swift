@@ -201,7 +201,7 @@ final class PlayerModel {
     @ObservationIgnored var carriedTrait: StreamTrait?
     /// The start deadline the watchdog was last given (tests read it with the timers off).
     @ObservationIgnored var lastStartDeadline: Double = 0
-    /// Starts a listed offer (a P2P torrent or a TorBox stream); tests replace it.
+    /// Starts a listed offer (a P2P torrent or a TorBox/Real-Debrid stream); tests replace it.
     @ObservationIgnored var startOffer: @MainActor (String) async throws -> MediaStream = StreamOffers.start(offer:)
 
     // MARK: Bookkeeping

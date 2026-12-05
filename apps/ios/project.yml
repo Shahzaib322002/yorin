@@ -110,7 +110,7 @@ targetTemplates:
       Release: Config/Plain.xcconfig
     sources:
       - path: App
-        excludes: [Info.plist, Player/PlayerFixtures, Friends]
+        excludes: [Info.plist, Player/PlayerFixtures, Friends, Widgets/Extension]
 
   # The Friends build (target YorinFriends): ReaderApp plus social, compiled in
   # with SHIORI_SOCIAL (Social.make() in TachiyomiApp.swift picks FriendsSocialFeatures).
@@ -122,7 +122,7 @@ targetTemplates:
       Release: Config/Friends.xcconfig
     sources:
       - path: App
-        excludes: [Info.plist, Player/PlayerFixtures]
+        excludes: [Info.plist, Player/PlayerFixtures, Widgets/Extension]
       # Shiori Cards' asset pack (tools/cards/placeholder-gen/install-pack.sh), as a folder reference:
       # the app reads ShioriCards/manifest.json, so a new pack needs no code change.
       - path: Resources/ShioriCards
@@ -140,10 +140,15 @@ targets:
   # The public build: plain Yorin, no social code (scripts/leak-guard.sh checks the .app).
   Yorin:
     templates: [PlainApp]
+    dependencies:
+      # Home Screen widgets + Live Activities (docs/WIDGETS.md): embedded automatically.
+      - target: YorinWidgets
     settings:
       base:
         PRODUCT_NAME: Yorin
         PRODUCT_BUNDLE_IDENTIFIER: app.yorin.ios
+        # The App Group the app and its widgets share (docs/WIDGETS.md).
+        CODE_SIGN_ENTITLEMENTS: App/Yorin.entitlements
         # The build's name before Yorin. Brand.isShiori reads it (never the display name), so
         # anything keyed on the build stays as it was.
         SHIORI_LEGACY_NAME: Shiori
@@ -153,6 +158,27 @@ targets:
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "ShioriIcon AppIcon AppIconLight AppIconBlue AppIconClassic"
         # The release asset the in-app update check installs (docs/RELEASING-IOS.md).
         SHIORI_UPDATE_ASSET: Yorin.ipa
+
+  # Home Screen widgets + Live Activities (docs/WIDGETS.md): "Continue Watching" and the active downloads,
+  # reading the shared store the app publishes. Plain Yorin only; YorinFriends has no widget extension, and
+  # the app publishes nothing without the App Group. The Yorin scheme builds it through the dependency above.
+  YorinWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/Widgets/Extension
+        excludes: [Info.plist]
+      - path: App/Widgets/Shared
+    settings:
+      base:
+        PRODUCT_NAME: YorinWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: app.yorin.ios.widgets
+        CODE_SIGN_ENTITLEMENTS: App/Widgets/YorinWidgets.entitlements
+        INFOPLIST_FILE: App/Widgets/Extension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.22.10"
+        CURRENT_PROJECT_VERSION: 72
 
   # Yorin Friends: Yorin plus social. Its own bundle ID, so it installs next to Yorin.
   YorinFriends:

@@ -8,7 +8,7 @@ source.
 
 - **Open at once.** The list opens immediately with a row per provider and a spinner on each.
 - **As they come.** A provider's streams appear the moment it answers, grouped under its name, ranked with
-  everything found so far (the usual ranking: web, debrid and TorBox before P2P).
+  everything found so far (the usual ranking: web, debrid — TorBox, then Real-Debrid — before P2P).
 - **Still searching.** Under the list: "Still searching: A, B and 3 more" while any provider is pending.
 - **Timeout.** A provider gets about **10 s**. Then its row says "Timed out" with **Retry**, which asks it again.
   A provider that fails shows "Failed" with its reason and Retry.

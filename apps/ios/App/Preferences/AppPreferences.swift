@@ -242,6 +242,14 @@ final class AppPreferences {
         didSet { defaults.set(libraryUpdateInterval, forKey: Keys.libraryUpdateInterval) }
     }
 
+    /// New-episode notifications for Movies & TV library updates (on by default). Automatic updates still run on
+    /// `libraryUpdateInterval`; turning this off only stops the notifications, so setting manga updates to Never no
+    /// longer silently kills media notifications — and media notifications can be stopped without touching the
+    /// schedule.
+    var mediaUpdateNotifications: Bool {
+        didSet { defaults.set(mediaUpdateNotifications, forKey: Keys.mediaUpdateNotifications) }
+    }
+
     /// Manga skipped by updates (J2K's MANGA_* restriction values).
     var libraryUpdateRestrictions: Set<String> {
         didSet { defaults.set(libraryUpdateRestrictions.sorted(), forKey: Keys.libraryUpdateRestrictions) }
@@ -371,6 +379,7 @@ final class AppPreferences {
         showNavigationOverlayNewUserWebtoon = defaults.object(forKey: Keys.overlayNewUserWebtoon) as? Bool ?? true
 
         libraryUpdateInterval = defaults.object(forKey: Keys.libraryUpdateInterval) as? Int ?? 24
+        mediaUpdateNotifications = defaults.object(forKey: Keys.mediaUpdateNotifications) as? Bool ?? true
         libraryUpdateRestrictions = set(Keys.libraryUpdateRestrictions) ??
             Set(UpdateRestriction.allCases.map(\.rawValue))
         libraryUpdateDeviceRestrictions = set(Keys.libraryUpdateDeviceRestrictions) ?? ["wifi"]
@@ -465,6 +474,7 @@ final class AppPreferences {
         static let overlayNewUserWebtoon = "reader_navigation_overlay_new_user_webtoon"
 
         static let libraryUpdateInterval = "pref_library_update_interval_key"
+        static let mediaUpdateNotifications = "media_update_notifications"
         static let libraryUpdateRestrictions = "library_update_manga_restriction"
         static let libraryUpdateDeviceRestrictions = "library_update_restriction"
         static let libraryUpdateRefreshDetails = "refresh_covers_too"

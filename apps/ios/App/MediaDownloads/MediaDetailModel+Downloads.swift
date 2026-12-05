@@ -4,8 +4,11 @@ import MediaCore
 
 extension MediaDetailModel {
     /// A download of one of the title's stored episodes, with the page's sub/dub choice for sources that have both.
+    /// Local video files are already on the device: there is nothing to download.
     func downloadItem(for episode: PlayerEpisode) -> MediaDownloadItem? {
-        guard let media, let url = episodes.first(where: { $0.id == episode.id })?.url else { return nil }
+        guard !isLocalVideo, let media, let url = episodes.first(where: { $0.id == episode.id })?.url else {
+            return nil
+        }
         let category: String? = isStremio ? nil : kind == .dub ? "dub" : "sub"
         return MediaDownloadItem(
             media: media,

@@ -119,6 +119,9 @@ final class MediaHub {
         if let share = shares.share(id) {
             return share.name
         }
+        if id == LocalVideos.sourceID {
+            return LocalVideos.name
+        }
         return source(id: id)?.name ?? "Source not installed"
     }
 

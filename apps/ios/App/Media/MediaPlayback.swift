@@ -209,6 +209,8 @@ enum MediaPlaybackBuilder {
             reporter = playback.reporter
         } else if app.media.shares.isShare(item.media.sourceID) {
             streams = try ShareHub.loader(app.media.shares.browser(item.media.sourceID))
+        } else if LocalVideos.isLocalVideo(item.media.sourceID) {
+            streams = LocalVideos.loader()
         } else {
             guard let host = await app.media.host(for: item.media.sourceID) else {
                 throw MediaPlaybackError.sourceMissing(app.media.sourceName(id: item.media.sourceID))

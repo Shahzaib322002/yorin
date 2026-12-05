@@ -160,34 +160,40 @@ enum TorBoxServiceError: LocalizedError {
     }
 }
 
-/// The add-ons' torrents in the player's list (Play, failover, Sources), whichever way each plays: a TorBox stream
-/// when TorBox has it cached (a key set), else a P2P offer (torrent streaming on). Nothing starts here; the player's
-/// offer path (`PlayerModel.loadOffer`) starts the one that plays.
+/// The add-ons' torrents in the player's list (Play, failover, Sources), whichever way each plays: a TorBox or
+/// Real-Debrid stream when that service has it cached (a key set), else a P2P offer (torrent streaming on).
+/// Nothing starts here; the player's offer path (`PlayerModel.loadOffer`) starts the one that plays.
 @MainActor
 enum StreamOffers {
     static func offers(_ torrents: [StremioTorrent], episode: (season: Int, number: Int)?) async -> [MediaStream] {
         let (torbox, rest) = await TorBoxService.shared.offers(torrents, episode: episode)
-        return torbox + TorrentStreaming.shared.offers(rest, episode: episode)
+        let (realDebrid, remaining) = await RealDebridService.shared.offers(rest, episode: episode)
+        return torbox + realDebrid + TorrentStreaming.shared.offers(remaining, episode: episode)
     }
 
-    /// A listed stream that starts only when it plays: a P2P torrent or a TorBox placeholder.
+    /// A listed stream that starts only when it plays: a P2P torrent or a TorBox/Real-Debrid placeholder.
     nonisolated static func isOffer(_ url: String?) -> Bool {
-        TorrentStreaming.isOffer(url) || TorBoxStreams.isPlaceholder(url)
+        TorrentStreaming.isOffer(url) || TorBoxStreams.isPlaceholder(url) || RealDebridStreams.isPlaceholder(url)
     }
 
     /// The torrent behind any listed or started offer.
     static func torrent(for url: String) -> StremioTorrent? {
         TorrentStreaming.shared.torrent(for: url) ?? TorBoxService.shared.torrent(for: url)
+            ?? RealDebridService.shared.torrent(for: url)
     }
 
-    /// A stream an offer started (a torrent's loopback URL, a TorBox link).
+    /// A stream an offer started (a torrent's loopback URL, a TorBox or Real-Debrid link).
     static func isStarted(_ url: String?) -> Bool {
         TorrentStreaming.shared.isTorrent(url) || TorBoxService.shared.isStarted(url)
+            || RealDebridService.shared.isStarted(url)
     }
 
     static func start(offer url: String) async throws -> MediaStream {
         if TorBoxStreams.isPlaceholder(url) {
             return try await TorBoxService.shared.start(offer: url)
+        }
+        if RealDebridStreams.isPlaceholder(url) {
+            return try await RealDebridService.shared.start(offer: url)
         }
         return try await TorrentStreaming.shared.start(offer: url)
     }

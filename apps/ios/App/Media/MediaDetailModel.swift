@@ -215,6 +215,10 @@ final class MediaDetailModel {
             await loadShare(app: app)
             return
         }
+        if isLocalVideo {
+            await loadLocalVideo(app: app)
+            return
+        }
         if isAniList {
             await app.media.start()
             await loadAniList(app: app)
@@ -343,6 +347,9 @@ final class MediaDetailModel {
         }
         if isShare {
             return try (ShareHub.loader(app.media.shares.browser(target.sourceID)), nil)
+        }
+        if isLocalVideo {
+            return (LocalVideos.loader(), nil)
         }
         if isAniList {
             return (AniListStreams.loader(app: app), nil)

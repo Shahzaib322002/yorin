@@ -17,6 +17,9 @@ enum AppLink: Hashable, Sendable {
     case social(String)
     case manga(Int64)
     case reader(mangaID: Int64, chapterID: Int64)
+    /// A Movies & TV title, from a widget's Continue Watching row (`yorin://media/<id>`, looked up in the
+    /// database by `MediaLinks`). No `rawValue` round-trip: the id alone can't rebuild the target.
+    case mediaDetail(MediaTarget)
 
     static let userInfoKey = "appLink"
 
@@ -30,6 +33,7 @@ enum AppLink: Hashable, Sendable {
         case let .social(name): name
         case let .manga(id): "manga/\(id)"
         case let .reader(mangaID, chapterID): "reader/\(mangaID)/\(chapterID)"
+        case .mediaDetail: "media-detail"
         }
     }
 
@@ -67,6 +71,7 @@ enum AppLink: Hashable, Sendable {
         // Back from the reader lands on the manga, as when reading from its page.
         case let .reader(mangaID, chapterID):
             (.library, [.manga(id: mangaID), .reader(mangaID: mangaID, chapterID: chapterID)])
+        case let .mediaDetail(target): (.library, [.mediaDetail(target)])
         }
     }
 }
@@ -160,5 +165,39 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             return []
         }
         return [.banner, .list, .sound]
+    }
+}
+
+extension View {
+    /// Opens `yorin://media/<id>` links (a widget's Continue Watching row) on the title's detail page.
+    /// Unknown ids and other `yorin://` links are ignored here (`accountLinks` handles the sign-in ones).
+    func mediaLinks() -> some View {
+        modifier(MediaLinks())
+    }
+}
+
+private struct MediaLinks: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.onOpenURL { url in
+            guard url.scheme == "yorin", url.host() == "media",
+                  let id = Int64(url.pathComponents.dropFirst().first ?? "") else { return }
+            Task {
+                do {
+                    guard let record = try await app.database.media(id: id) else { return }
+                    let target = MediaTarget(
+                        sourceID: record.sourceID,
+                        url: record.url,
+                        title: record.title,
+                        coverURL: record.thumbnailURL,
+                        kind: record.kind
+                    )
+                    DeepLinkCenter.shared.open(.mediaDetail(target))
+                } catch {
+                    return
+                }
+            }
+        }
     }
 }

@@ -470,6 +470,35 @@ extension ReleaseNotes {
                         + "play from its servers as fast \"TB ⚡\" streams, no peer to peer."
                 ),
                 Highlight(
+                    systemImage: "bolt.horizontal.circle.fill",
+                    color: .teal,
+                    title: "Real-Debrid",
+                    detail: "Paste your Real-Debrid API key in Settings › Watching › Real-Debrid, and torrents "
+                        + "Real-Debrid has cached play from its servers as fast \"RD ⚡\" streams, no peer to peer."
+                ),
+                Highlight(
+                    systemImage: "bell.badge.fill",
+                    color: .red,
+                    title: "New-episode notifications",
+                    detail: "Turn them on in Settings › Watching › New episodes. Automatic library updates still "
+                        + "run on the schedule in Settings › Library; the toggle only stops the alerts."
+                ),
+                Highlight(
+                    systemImage: "rectangle.on.rectangle",
+                    color: .orange,
+                    title: "Home Screen widgets",
+                    detail: "Add Yorin's Continue Watching and Downloads widgets to your Home Screen. A "
+                        + "download's progress also shows on the lock screen and Dynamic Island while it runs."
+                ),
+                Highlight(
+                    systemImage: "folder.fill",
+                    color: .teal,
+                    title: "Local video files",
+                    detail: "Put videos in Documents/local/videos — the Files app shows the folder — or import "
+                        + "them from Sources › Your servers & folders › Local files, and play them in the normal "
+                        + "player."
+                ),
+                Highlight(
                     systemImage: "server.rack",
                     color: .indigo,
                     title: "Your own servers and folders",

@@ -12,7 +12,9 @@ import SwiftUI
 /// Torrent streams are listed only with torrent streaming on and its VPN rule met (`TorrentPickerState`): after every
 /// web/debrid stream, with a P2P chip; picking one starts it (nothing about torrents is automatic). Otherwise they
 /// stay counted in the hidden line. With a TorBox key, the torrents TorBox has cached are TorBox streams instead
-/// ("TB ⚡", listed whatever torrent streaming's state, `docs/TORBOX.md`); picking one plays TorBox's link.
+/// ("TB ⚡", listed whatever torrent streaming's state, `docs/TORBOX.md`); picking one plays TorBox's link. With a
+/// Real-Debrid key, the torrents Real-Debrid has cached are Real-Debrid streams instead ("RD ⚡"); picking one plays
+/// Real-Debrid's link. A torrent both services have cached is listed once, as TorBox.
 struct StremioStreamPicker: View {
     let title: String
     /// The title's library url, to remember the add-on picked for it.
@@ -37,6 +39,8 @@ struct StremioStreamPicker: View {
     @State private var torrentAvailability: TorrentAvailability = .off
     /// The info hashes TorBox has cached (asked once the list is shown; empty without a key).
     @State private var torBoxCached: Set<String> = []
+    /// The info hashes Real-Debrid has cached (asked once the list is shown; empty without a key).
+    @State private var realDebridCached: Set<String> = []
     /// The torrent being started (its key), while the engine takes it.
     @State private var startingTorrent: String?
     @State private var torrentError: String?
@@ -57,12 +61,14 @@ struct StremioStreamPicker: View {
                 let torrentState = TorrentPickerState(
                     result,
                     availability: torrentAvailability,
-                    torBoxCached: torBoxCached
+                    torBoxCached: torBoxCached,
+                    realDebridCached: realDebridCached
                 )
                 let groups = StremioStreamGroups.groups(
                     playable: result.playable,
                     torrents: torrentState.torrents,
-                    torbox: torrentState.torbox
+                    torbox: torrentState.torbox,
+                    realDebrid: torrentState.realDebrid
                 )
                 if !groups.isEmpty {
                     streamSections(groups, all: result.streams)
@@ -142,9 +148,12 @@ struct StremioStreamPicker: View {
             }
         }
         .task(id: lookup?.result.torrents.count ?? 0) {
-            // TorBox is asked about the torrents found so far, again whenever more arrive.
+            // TorBox and Real-Debrid are asked about the torrents found so far, again whenever more arrive.
             guard let torrents = lookup?.result.torrents, !torrents.isEmpty else { return }
-            torBoxCached = await TorBoxService.shared.cached(torrents)
+            async let torbox = TorBoxService.shared.cached(torrents)
+            async let realDebrid = RealDebridService.shared.cached(torrents)
+            torBoxCached = await torbox
+            realDebridCached = await realDebrid
         }
         .alert(
             "Couldn't start the torrent",
@@ -320,6 +329,8 @@ struct StremioStreamPicker: View {
                     }
                 case .torbox:
                     TorBoxChip()
+                case .realDebrid:
+                    RealDebridChip()
                 case .torrent:
                     TorrentP2PChip()
                 }
@@ -331,6 +342,9 @@ struct StremioStreamPicker: View {
                 }
             case let .torbox(torrent):
                 Text(TorBoxStreams.label(addonName: torrent.addonName) + " · " + torrent.detailLine)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            case let .realDebrid(torrent):
+                Text(RealDebridStreams.label(addonName: torrent.addonName) + " · " + torrent.detailLine)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             case let .torrent(torrent):
                 Text(torrent.detailLine).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -361,12 +375,13 @@ struct StremioStreamPicker: View {
             return switch item {
             case let .web(web): DownloadSources.isDownloadable(web.stream)
             case let .torbox(torrent): torrent.container != .mkv
+            case let .realDebrid(torrent): torrent.container != .mkv
             case .torrent: false
             }
         }
         let container = switch item {
         case let .web(web): web.stream.container
-        case let .torbox(torrent), let .torrent(torrent): torrent.container
+        case let .torbox(torrent), let .realDebrid(torrent), let .torrent(torrent): torrent.container
         }
         return container != .mkv || PlayerSettings.shared.engine.supportsMKV
     }
@@ -390,6 +405,7 @@ struct StremioStreamPicker: View {
         switch item {
         case let .web(web): pick(web, addon: addon, all: all)
         case let .torbox(torrent): pickTorBox(torrent, all: all)
+        case let .realDebrid(torrent): pickRealDebrid(torrent, all: all)
         case let .torrent(torrent): start(torrent)
         }
     }
@@ -403,6 +419,18 @@ struct StremioStreamPicker: View {
             return
         }
         onPick([TorBoxService.shared.offer(torrent, episode: episode)] + all)
+    }
+
+    /// A torrent Real-Debrid has cached: the player resolves Real-Debrid's link when it opens (no explanation:
+    /// nothing is peer to peer), with the web streams behind it for failover. The add-on isn't remembered, as for
+    /// torrents.
+    private func pickRealDebrid(_ torrent: StremioTorrent, all: [MediaStream]) {
+        Haptics.play(.press)
+        if purpose == .download {
+            onPick([RealDebridService.shared.offer(torrent, episode: episode)])
+            return
+        }
+        onPick([RealDebridService.shared.offer(torrent, episode: episode)] + all)
     }
 
     private func pick(_ item: StremioPlayable, addon: String, all: [MediaStream]) {
@@ -452,6 +480,7 @@ extension StremioStreamPicker {
         -> DownloadSources.Unavailable? {
         let saveable = result.streams.contains(where: DownloadSources.isDownloadable)
             || torrentState.torbox.contains { $0.container != .mkv }
+            || torrentState.realDebrid.contains { $0.container != .mkv }
         guard !saveable else { return nil }
         return DownloadSources.unavailable(result.streams, torrents: result.hiddenTorrents)
     }
@@ -473,6 +502,19 @@ struct TorBoxChip: View {
             .padding(.vertical, 2)
             .background(.green.opacity(0.14), in: Capsule())
             .accessibilityLabel("TorBox, cached")
+    }
+}
+
+/// The "RD ⚡" chip on Real-Debrid rows (the desktop's debrid chip).
+struct RealDebridChip: View {
+    var body: some View {
+        Text("\(RealDebridStreams.debridCode) ⚡")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.green)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.green.opacity(0.14), in: Capsule())
+            .accessibilityLabel("Real-Debrid, cached")
     }
 }
 

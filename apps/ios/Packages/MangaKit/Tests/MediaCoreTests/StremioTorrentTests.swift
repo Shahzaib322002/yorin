@@ -86,6 +86,37 @@ struct StremioTorrentTests {
         #expect(merged.torrents.map(\.key) == ["\(Self.sintel):3", "\(Self.sintel):-"])
     }
 
+    @Test func debridStreamsRankBetweenWebAndP2P() {
+        let web = { (addon: String, quality: String) in
+            StremioPlayable(stream: MediaStream(url: "https://\(addon)/\(quality)", quality: quality, label: addon))
+        }
+        let torrent = { (addon: String, quality: String, seeders: Int?) in
+            StremioTorrent(
+                infoHash: Self.sintel,
+                fileIdx: Int(quality.dropLast()),
+                quality: quality,
+                addonName: addon,
+                seeders: seeders
+            )
+        }
+        let groups = StremioStreamGroups.groups(
+            playable: [web("Mixed", "720p")],
+            torrents: [torrent("Mixed", "720p", 100)],
+            torbox: [torrent("Mixed", "1080p", 1)],
+            realDebrid: [torrent("Mixed", "2160p", 50)]
+        )
+        let mixed = groups[0].picks
+        #expect(mixed.map(\.isTorrent) == [false, false, false, true], "web, TorBox, Real-Debrid, then P2P")
+        #expect(mixed.map(\.quality) == ["720p", "1080p", "2160p", "720p"])
+        guard case .torbox = mixed[1], case .realDebrid = mixed[2] else {
+            Issue.record("expected TorBox then Real-Debrid picks")
+            return
+        }
+        #expect(StreamPicker.facts(mixed[1], anime: false).kind == .debrid)
+        #expect(StreamPicker.facts(mixed[2], anime: false).kind == .debrid)
+        #expect(StreamPicker.facts(mixed[3], anime: false).kind == .p2p)
+    }
+
     @Test func webStreamsRankAboveTorrents() {
         let web = { (addon: String, quality: String) in
             StremioPlayable(stream: MediaStream(url: "https://\(addon)/\(quality)", quality: quality, label: addon))
@@ -145,6 +176,19 @@ struct StremioTorrentTests {
         let on = TorrentPickerState(result, availability: .allowed)
         #expect(on.torrents.count == 2)
         #expect(on.hiddenLine == "1 torrent stream hidden", "the one without a valid hash")
+
+        // Real-Debrid cached: both torrents are debrid streams, never P2P.
+        let realdebrid = TorrentPickerState(result, availability: .allowed, realDebridCached: [Self.sintel])
+        #expect(realdebrid.torrents.isEmpty)
+        #expect(realdebrid.realDebrid.count == 2)
+        #expect(realdebrid.hiddenLine == "1 torrent stream hidden")
+        // Both services cached: listed once, as TorBox.
+        let both = TorrentPickerState(
+            result, availability: .allowed, torBoxCached: [Self.sintel], realDebridCached: [Self.sintel]
+        )
+        #expect(both.torbox.count == 2)
+        #expect(both.realDebrid.isEmpty)
+        #expect(both.hiddenLine == "1 torrent stream hidden")
 
         let none = StremioStreamResult()
         #expect(TorrentPickerState(none, availability: .off).hiddenLine == nil)

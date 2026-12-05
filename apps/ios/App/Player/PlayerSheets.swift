@@ -301,6 +301,9 @@ struct PlayerSourcesPanel: View {
         if let torrent = TorBoxService.shared.torrent(for: stream.url) {
             return StreamPicker.facts(.torbox(torrent), anime: true)
         }
+        if let torrent = RealDebridService.shared.torrent(for: stream.url) {
+            return StreamPicker.facts(.realDebrid(torrent), anime: true)
+        }
         return StreamPicker.facts(stream, text: [], anime: true)
     }
 
@@ -341,6 +344,15 @@ struct PlayerSourcesPanel: View {
         // A torrent TorBox has cached: "TB ⚡", its release and size.
         if let torrent = TorBoxService.shared.torrent(for: stream.url) {
             var line = TorBoxStreams.detailLine(torrent)
+            if model.triedStreams.contains(stream.url), stream != model.activeStream,
+               stream.url != model.activeOfferURL {
+                line += " · failed"
+            }
+            return line
+        }
+        // A torrent Real-Debrid has cached: "RD ⚡", its release and size.
+        if let torrent = RealDebridService.shared.torrent(for: stream.url) {
+            var line = RealDebridStreams.detailLine(torrent)
             if model.triedStreams.contains(stream.url), stream != model.activeStream,
                stream.url != model.activeOfferURL {
                 line += " · failed"

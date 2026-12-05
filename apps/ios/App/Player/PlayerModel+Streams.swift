@@ -178,9 +178,9 @@ extension PlayerModel {
         loadTracks(for: stream, token: token)
     }
 
-    /// A listed offer, started now: a P2P torrent (the one-time explanation first, then the engine) or a TorBox
-    /// stream (its HTTPS link fetched from TorBox; no explanation, nothing is peer to peer). Its stream then loads; a
-    /// failure moves on to the next stream like any other.
+    /// A listed offer, started now: a P2P torrent (the one-time explanation first, then the engine) or a TorBox or
+    /// Real-Debrid stream (its HTTPS link fetched from that service; no explanation, nothing is peer to peer). Its
+    /// stream then loads; a failure moves on to the next stream like any other.
     func loadOffer(_ offer: MediaStream, atMs: Int64, resumed: Bool) async {
         loadToken += 1
         let token = loadToken
@@ -201,7 +201,7 @@ extension PlayerModel {
             torrentConsent = TorrentConsent(stream: offer, atMs: atMs)
             return
         }
-        // Starting has a deadline too (a TorBox link that never comes): never an endless spinner.
+        // Starting has a deadline too (a debrid link that never comes): never an endless spinner.
         startWatchdog(token: token)
         do {
             let started = try await startOffer(offer.url)

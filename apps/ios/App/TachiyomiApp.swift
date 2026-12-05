@@ -103,6 +103,8 @@ struct TachiyomiApp: App {
                 .localImportOnOpen()
                 // yorin://login links: approve another device's sign-in (Yorin account).
                 .accountLinks()
+                // yorin://media/<id> links: a widget's Continue Watching row opens the title.
+                .mediaLinks()
                 .queueDownloads()
                 .debugPlayerLauncher()
                 .environment(model)

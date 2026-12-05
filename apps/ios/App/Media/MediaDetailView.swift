@@ -342,7 +342,7 @@ struct MediaDetailPage: View {
                         choose: { picking = model.movieEpisode }
                     )
                     .padding(.top, 16)
-                    if let movie = model.movieEpisode {
+                    if let movie = model.movieEpisode, !model.isLocalVideo {
                         MediaMovieDownloadButton(
                             episodeID: movie.id,
                             source: model.choosesDownloadSource

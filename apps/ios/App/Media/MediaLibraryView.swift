@@ -46,6 +46,8 @@ final class MediaLibraryModel {
             tabs = []
         }
         loaded = true
+        // The Home Screen widget shows the same Continue Watching, all modes (its own query).
+        await WidgetDataPublisher.shared.publishContinueWatching(database: database)
     }
 }
 

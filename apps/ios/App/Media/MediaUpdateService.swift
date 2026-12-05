@@ -88,6 +88,12 @@ final class MediaUpdateService {
         _ = await refresh(app: app, preferences: preferences, trigger: trigger)
     }
 
+    /// Whether an automatic refresh may post new-episode notifications: an automatic trigger, automatic updates on
+    /// (the manga interval; 0 is manual only), and the media notifications toggle on. Pure, so the tests cover it.
+    static func shouldPostNotifications(trigger: Trigger, preferences: AppPreferences) -> Bool {
+        trigger.isAutomatic && preferences.libraryUpdateInterval > 0 && preferences.mediaUpdateNotifications
+    }
+
     /// Refreshes every library title now. A run already going is joined instead of starting another.
     @discardableResult
     func refresh(
@@ -109,7 +115,7 @@ final class MediaUpdateService {
         defaults.set(Date().timeIntervalSince1970, forKey: Self.lastRunKey)
         if !results.isEmpty {
             MediaModeStore.shared.libraryChanged()
-            if trigger.isAutomatic, preferences.libraryUpdateInterval > 0 {
+            if Self.shouldPostNotifications(trigger: trigger, preferences: preferences) {
                 await MediaUpdateNotifier.post(results)
             }
         }

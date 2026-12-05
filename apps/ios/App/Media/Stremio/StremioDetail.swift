@@ -54,7 +54,8 @@ extension MediaDetailModel {
     /// The player's loader, on the same live lookup as Where to watch (`StreamLookup`: every add-on, then every
     /// plugin): Play starts as soon as a web/debrid stream is there (after a short grace for the others) instead of
     /// waiting for the slowest provider. Web streams first (the remembered add-on's first), then the torrents
-    /// (`StreamOffers`: TorBox streams for the ones TorBox has cached, else P2P; started only when one plays). `rest`
+    /// (`StreamOffers`: TorBox and Real-Debrid streams for the ones those services have cached, else P2P; started
+    /// only when one plays). `rest`
     /// waits for the providers still searching and gives every stream, for the player's list (`fallbackJoinsAtStart`).
     /// Downloads keep using `stremioLoader`.
     static func stremioPlay(

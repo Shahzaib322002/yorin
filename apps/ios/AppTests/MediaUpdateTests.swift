@@ -36,6 +36,20 @@ struct MediaUpdateTests {
         #expect(MediaUpdateDiff.isDue(last: 100_000 - 3600, interval: 3600, now: now))
     }
 
+    @Test func notificationsNeedAnAutomaticRunAndTheToggle() {
+        let (_, preferences) = makeService()
+        preferences.libraryUpdateInterval = 24
+        preferences.mediaUpdateNotifications = true
+        #expect(MediaUpdateService.shouldPostNotifications(trigger: .background, preferences: preferences))
+        #expect(MediaUpdateService.shouldPostNotifications(trigger: .launch, preferences: preferences))
+        #expect(!MediaUpdateService.shouldPostNotifications(trigger: .manual, preferences: preferences))
+        preferences.mediaUpdateNotifications = false
+        #expect(!MediaUpdateService.shouldPostNotifications(trigger: .background, preferences: preferences))
+        preferences.mediaUpdateNotifications = true
+        preferences.libraryUpdateInterval = 0
+        #expect(!MediaUpdateService.shouldPostNotifications(trigger: .background, preferences: preferences))
+    }
+
     @Test func serviceStoresNewEpisodesButNotTheFirstSync() async throws {
         let app = AppModel.preview()
         let database = app.database

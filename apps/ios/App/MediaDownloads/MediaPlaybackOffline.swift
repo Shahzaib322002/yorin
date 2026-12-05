@@ -27,7 +27,7 @@ extension MediaPlaybackBuilder {
                     movie: animeFilm,
                     title: title
                 )
-                // Their torrents too (TorBox or P2P, started only when one plays), as for Stremio titles.
+                // Their torrents too (TorBox, Real-Debrid or P2P, started only when one plays), as for Stremio titles.
                 return await result.streams + StreamOffers.offers(result.torrents, episode: nil)
             }
         }

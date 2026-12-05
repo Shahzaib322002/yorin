@@ -1,11 +1,13 @@
 import Foundation
 
-/// What "Download from…" may offer: web streams (HTTP files and HLS) and debrid links (TorBox placeholders,
-/// resolved to HTTPS when the download starts). Peer-to-peer torrents never download; MKV doesn't play offline.
+/// What "Download from…" may offer: web streams (HTTP files and HLS) and debrid links (TorBox and Real-Debrid
+/// placeholders, resolved to HTTPS when the download starts). Peer-to-peer torrents never download; MKV doesn't play
+/// offline.
 public enum DownloadSources {
-    /// The debrid placeholder scheme (`TorBoxStreams.scheme`); resolved before the download plans its files.
+    /// The debrid placeholder schemes (`TorBoxStreams.scheme`, `RealDebridStreams.scheme`); resolved before the
+    /// download plans its files.
     public static func isDebridPlaceholder(_ url: String) -> Bool {
-        TorBoxStreams.isPlaceholder(url)
+        TorBoxStreams.isPlaceholder(url) || RealDebridStreams.isPlaceholder(url)
     }
 
     /// A `magnet:` link or a torrent the player would stream peer to peer (`yorin-torrent://`).
@@ -43,7 +45,7 @@ public enum DownloadSources {
                 "None of your sources or add-ons has a stream for this."
             case let .onlyTorrents(count):
                 "Only torrent streams were found (\(count)). Torrents play peer to peer and can't be downloaded. "
-                    + "Connect TorBox to download torrents it has cached, or add a web stream add-on."
+                    + "Connect TorBox or Real-Debrid to download torrents they have cached, or add a web stream add-on."
             case let .unsupported(count):
                 "The \(count == 1 ? "stream found is" : "\(count) streams found are") MKV or another format that "
                     + "can't be saved for offline playback."
@@ -65,8 +67,8 @@ public enum DownloadSources {
         return torrentCount > 0 ? .onlyTorrents(torrentCount) : .noStreams
     }
 
-    /// The downloadable streams with the remembered source's first (its label, or the add-on behind a TorBox label),
-    /// otherwise in the given order.
+    /// The downloadable streams with the remembered source's first (its label, or the add-on behind a TorBox or
+    /// Real-Debrid label), otherwise in the given order.
     public static func preferring(_ remembered: String?, _ streams: [MediaStream]) -> [MediaStream] {
         let usable = streams.filter(isDownloadable)
         guard let remembered, !remembered.isEmpty else { return usable }
@@ -75,11 +77,16 @@ public enum DownloadSources {
         return first + usable.filter { $0.label.map(sourceKey) != key }
     }
 
-    /// The source a stream label names: the label itself, without "TorBox · " so a debrid link and the add-on's own
-    /// web stream count as one source.
+    /// The source a stream label names: the label itself, without "TorBox · " or "Real-Debrid · " so a debrid link
+    /// and the add-on's own web stream count as one source.
     public static func sourceKey(_ label: String) -> String {
-        let prefix = TorBoxStreams.label(addonName: "")
-        let trimmed = label.hasPrefix(prefix) ? String(label.dropFirst(prefix.count)) : label
+        var trimmed = label
+        for prefix in [TorBoxStreams.label(addonName: ""), RealDebridStreams.label(addonName: "")] {
+            if trimmed.hasPrefix(prefix) {
+                trimmed = String(trimmed.dropFirst(prefix.count))
+                break
+            }
+        }
         return trimmed.trimmingCharacters(in: .whitespaces).lowercased()
     }
 }

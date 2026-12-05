@@ -22,6 +22,10 @@
 		<!-- The player keeps playing audio (and Picture in Picture) in the background. -->
 		<string>audio</string>
 	</array>
+	<!-- Download Live Activities (docs/WIDGETS.md): the plain build's widget extension draws them; the
+	     Friends build never starts one (no extension), so the key is inert there. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<!-- Show Documents (automatic backups, the local source) in the Files app. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>

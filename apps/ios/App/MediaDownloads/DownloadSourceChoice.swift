@@ -47,20 +47,21 @@ extension MediaDetailModel {
 }
 
 extension MediaDetailModel {
-    /// Downloads' loader for Stremio items: the add-ons' web streams, TorBox links for the torrents TorBox has cached
-    /// (resolved when the download starts) and the remaining torrents as `magnet:` entries, which never download
-    /// but let a failure say "only torrents were found".
+    /// Downloads' loader for Stremio items: the add-ons' web streams, TorBox and Real-Debrid links for the torrents
+    /// those services have cached (resolved when the download starts) and the remaining torrents as `magnet:`
+    /// entries, which never download but let a failure say "only torrents were found".
     static func stremioDownloadLoader(hub: StremioHub) -> MediaPlaybackBuilder.StreamLoader {
         { url, _ in
             guard let ref = StremioRef.parse(url) else { return [] }
             let result = await hub.streams(type: ref.type, videoID: ref.id)
             let offers = await TorBoxService.shared.offers(result.torrents, episode: Self.episode(of: ref))
-            let torrents = offers.rest.map { torrent in
+            let realDebrid = await RealDebridService.shared.offers(offers.rest, episode: Self.episode(of: ref))
+            let torrents = realDebrid.rest.map { torrent in
                 MediaStream(url: "magnet:?xt=urn:btih:\(torrent.infoHash)", label: torrent.addonName)
             }
             let uncounted = max(0, result.hiddenTorrents - result.torrents.count)
             let unknown = (0 ..< uncounted).map { _ in MediaStream(url: "magnet:?", label: "torrent") }
-            return result.streams + offers.streams + torrents + unknown
+            return result.streams + offers.streams + realDebrid.streams + torrents + unknown
         }
     }
 }
