@@ -12,7 +12,13 @@ enum DownloadLiveActivity {
     /// At most one update this often; starting and ending are always immediate.
     static let updateThrottle: TimeInterval = 2
 
-    private static var activity: Activity<DownloadActivityAttributes>?
+    /// The running activity. `nonisolated(unsafe)` because `Activity` is not Sendable and its `update`/`end`
+    /// are `@concurrent`: a MainActor-isolated value may not be sent to them, and Swift 6 refuses it. The
+    /// escape is sound here — every read and write happens on the MainActor (`sync`/`start`/`end` are all
+    /// MainActor-isolated, and the one Task that calls `sync` inherits the MainActor) — and ActivityKit's
+    /// own update/end are safe to call from anywhere. Same pattern as the `nonisolated(unsafe)` statics
+    /// elsewhere in this codebase (MPVEngine, PageEnhance, CardLegacyBackdrop).
+    private nonisolated(unsafe) static var activity: Activity<DownloadActivityAttributes>?
     private static var lastUpdate = Date.distantPast
 
     /// Whether the widget extension is in this build (plain Yorin; not the Friends build).
