@@ -497,9 +497,10 @@ final class MediaDownloadCenter {
         changed()
     }
 
-    /// Remuxes a finished HLS download to `video.mp4`, then completes it. On failure the segmented copy is
-    /// kept exactly as before — the remux never fails a download. If the item was paused, retried or deleted
-    /// while the (local, fast) export ran, nothing is applied and nothing is completed.
+    /// Converts a finished HLS download to one file (`video.mp4`, or `video.ts` when the export fails and the
+    /// segments are joined instead), then completes it. Only when both fail is the segmented copy kept —
+    /// the conversion never fails a download. If the item was paused, retried or deleted while the (local,
+    /// fast) conversion ran, nothing is applied and nothing is completed.
     private func remuxIfNeeded(_ id: String) {
         guard let item = queue[id], let entry = item.entryPath else {
             completeDownload(id)
@@ -508,10 +509,10 @@ final class MediaDownloadCenter {
         remux(id: id, folder: engine.folder(for: id), entry: entry, finishing: true)
     }
 
-    /// Remuxes an already-downloaded HLS copy that is still segments — finished before the remux existed, or
-    /// whose remux failed and was completed as segments. The item stays downloaded; on success it points at
-    /// the single MP4 and the segments are deleted, so it plays offline without re-downloading. On failure it
-    /// is left exactly as it is, and the next launch tries again.
+    /// Converts an already-downloaded HLS copy that is still segments — finished before the remux existed, or
+    /// whose conversion failed and was completed as segments. The item stays downloaded; on success it points
+    /// at the single file and the segments are deleted, so it plays offline without re-downloading. On failure
+    /// it is left exactly as it is, and the next launch tries again.
     private func remuxCompletedItem(_ id: String) {
         guard let item = queue[id], item.phase == .downloaded,
               let entry = item.entryPath,
@@ -520,8 +521,10 @@ final class MediaDownloadCenter {
         remux(id: id, folder: engine.folder(for: id), entry: entry, finishing: false)
     }
 
-    /// The shared export: runs the remux, then points the item at the single MP4 and deletes the segments.
-    /// `finishing` items are completed afterwards; already-downloaded items are just saved.
+    /// The shared single-file conversion: tries the AVFoundation export to `video.mp4`, and if that fails
+    /// joins the segments into `video.ts` instead — either way the item points at one plain file and the
+    /// segments are deleted. Only when both fail is the segmented copy kept. `finishing` items are completed
+    /// afterwards; already-downloaded items are just saved.
     private func remux(id: String, folder: URL, entry: String, finishing: Bool) {
         guard !remuxing.contains(id) else { return }
         let remuxer = MediaDownloadRemuxer()
@@ -544,7 +547,18 @@ final class MediaDownloadCenter {
                 }
             }
             do {
-                let output = try await remuxer.remux(folder: folder, entryPath: entry)
+                let output: URL
+                let single: String
+                do {
+                    output = try await remuxer.remux(folder: folder, entryPath: entry)
+                    single = MediaDownloadRemuxer.outputPath
+                } catch {
+                    Self.logger.info(
+                        "Remux export failed, joining segments instead: \(error.localizedDescription, privacy: .public)"
+                    )
+                    output = try remuxer.concatenate(folder: folder, entryPath: entry)
+                    single = MediaDownloadRemuxer.fallbackPath
+                }
                 guard let current = queue[id],
                       finishing ? current.phase == .downloading : current.phase == .downloaded,
                       current.entryPath == entry
@@ -555,12 +569,12 @@ final class MediaDownloadCenter {
                     .map(Int64.init) ?? 0
                 MediaDownloadRemuxer.removeSegmentFiles(
                     in: folder,
-                    keeping: Set(current.subtitles.map(\.path))
+                    keeping: Set(current.subtitles.map(\.path)).union([single])
                 )
                 queue.update(id) { item in
-                    item = MediaDownloadRemuxer.applyRemux(to: item, folder: folder, mp4Size: size)
+                    item = MediaDownloadRemuxer.applySingleFile(to: item, folder: folder, output: single, size: size)
                 }
-                Self.logger.info("Remuxed HLS download to video.mp4: \(id, privacy: .public)")
+                Self.logger.info("Remuxed HLS download to \(single, privacy: .public): \(id, privacy: .public)")
             } catch {
                 Self.logger.error(
                     "Remux failed, keeping segmented copy: \(error.localizedDescription, privacy: .public)"

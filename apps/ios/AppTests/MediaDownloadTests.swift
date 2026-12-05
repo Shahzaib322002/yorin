@@ -171,6 +171,70 @@ struct MediaDownloadRemuxTests {
         #expect(out.isComplete)
     }
 
+    @Test func concatenatedFileJoinsSegmentsInPlaylistOrder() {
+        let folder = Self.tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let remuxer = MediaDownloadRemuxer()
+        // The 5:49 PM download's shape: a master naming the media playlist, segments in v/.
+        Self.writeText("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2928000\nv/index.m3u8\n", to: "index.m3u8", in: folder)
+        Self.writeText(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:30\n#EXTINF:30.0,\n0.ts\n#EXTINF:30.0,\n1.ts\n#EXT-X-ENDLIST\n",
+            to: "v/index.m3u8", in: folder
+        )
+        Self.writeText("AAA", to: "v/0.ts", in: folder)
+        Self.writeText("BBB", to: "v/1.ts", in: folder)
+        let output = try? remuxer.concatenate(folder: folder, entryPath: "index.m3u8")
+        #expect(output?.lastPathComponent == "video.ts")
+        #expect((try? String(contentsOf: folder.appendingPathComponent("video.ts"), encoding: .utf8)) == "AAABBB")
+    }
+
+    @Test func concatenatedItemPointsAtTheSingleTS() {
+        let folder = URL(fileURLWithPath: "/dl")
+        let out = MediaDownloadRemuxer.applySingleFile(
+            to: Self.hlsItem(), folder: folder, output: "video.ts", size: 51_500_000
+        )
+        #expect(out.entryPath == "video.ts")
+        #expect(out.container == .mp4)
+        #expect(out.resources == [DownloadResource(url: "file:///dl/video.ts", path: "video.ts")])
+        #expect(out.done == ["video.ts"])
+        #expect(out.bytes == 51_500_000)
+        #expect(out.isComplete)
+    }
+
+    @Test func concatenateRefusesEncryptedFragmentedAndNonTS() {
+        let folder = Self.tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let remuxer = MediaDownloadRemuxer()
+        Self.writeText("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:30.0,\n0.ts\n", to: "index.m3u8", in: folder)
+        Self.writeText("AAA", to: "0.ts", in: folder)
+        #expect((try? remuxer.concatenate(folder: folder, entryPath: "index.m3u8")) == nil)
+        // fMP4 with an init segment.
+        Self.writeText("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:30.0,\n0.m4s\n", to: "index.m3u8", in: folder)
+        #expect((try? remuxer.concatenate(folder: folder, entryPath: "index.m3u8")) == nil)
+        // Non-TS segments.
+        Self.writeText("#EXTM3U\n#EXTINF:30.0,\n0.m4s\n", to: "index.m3u8", in: folder)
+        #expect((try? remuxer.concatenate(folder: folder, entryPath: "index.m3u8")) == nil)
+    }
+
+    @Test func cleanupKeepsTheJoinedTS() {
+        let folder = Self.tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for path in ["index.m3u8", "v/index.m3u8", "v/0.ts", "video.ts"] {
+            Self.write(path, in: folder)
+        }
+        MediaDownloadRemuxer.removeSegmentFiles(in: folder, keeping: ["video.ts"])
+        let manager = FileManager.default
+        #expect(manager.fileExists(atPath: folder.appendingPathComponent("video.ts").path))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent("index.m3u8").path))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent("v").path))
+    }
+
+    static func writeText(_ text: String, to path: String, in folder: URL) {
+        let url = folder.appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: url)
+    }
+
     @Test func segmentFoldersAreThePlanFolders() {
         #expect(MediaDownloadRemuxer.isSegmentFolder("v"))
         #expect(MediaDownloadRemuxer.isSegmentFolder("a0"))
