@@ -140,9 +140,12 @@ targets:
   # The public build: plain Yorin, no social code (scripts/leak-guard.sh checks the .app).
   Yorin:
     templates: [PlainApp]
-    dependencies:
-      # Home Screen widgets + Live Activities (docs/WIDGETS.md): embedded automatically.
-      - target: YorinWidgets
+    # No widget extension embedded on purpose: LiveContainer does not support app extensions (its README
+    # Limitations: "App extensions aren't supported"), and embedding YorinWidgets.appex breaks launching
+    # there — LiveContainer fails mapping YorinWidgets.appex.lcpatch ("Bad file descriptor"). The extension
+    # target below stays in the project for a normally-installed build; the app detects its absence
+    # (DownloadLiveActivity.isAvailable) and simply never starts a Live Activity. Widgets could never show
+    # on the Home Screen from inside LiveContainer anyway: SpringBoard does not know the app exists there.
     settings:
       base:
         PRODUCT_NAME: Yorin
@@ -161,7 +164,9 @@ targets:
 
   # Home Screen widgets + Live Activities (docs/WIDGETS.md): "Continue Watching" and the active downloads,
   # reading the shared store the app publishes. Plain Yorin only; YorinFriends has no widget extension, and
-  # the app publishes nothing without the App Group. The Yorin scheme builds it through the dependency above.
+  # the app publishes nothing without the App Group. NOT embedded in the Yorin target right now (see the
+  # comment there): LiveContainer does not support app extensions, and embedding it breaks launching there.
+  # Re-add the dependency for a normally-installed (signed, not LiveContainer) build.
   YorinWidgets:
     type: app-extension
     platform: iOS

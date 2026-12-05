@@ -3,6 +3,15 @@
 Written 2026-12-05. Two widgets and one Live Activity, all reading data the app publishes — the widgets never
 touch the database.
 
+> Not embedded in the sideloaded build right now: LiveContainer does not support app extensions (its README
+> Limitations: "App extensions aren't supported"), and embedding `YorinWidgets.appex` breaks launching there —
+> LiveContainer fails mapping `YorinWidgets.appex.lcpatch` ("Bad file descriptor"). The extension target stays
+> in the project; re-add the dependency on the Yorin target in `project.yml` for a normally-installed (signed,
+> not LiveContainer) build. The app detects the missing extension (`DownloadLiveActivity.isAvailable`) and
+> simply never starts a Live Activity; the publisher no-ops without the App Group container. Widgets could
+> never show on the Home Screen from inside LiveContainer anyway: SpringBoard does not know the app exists
+> there.
+
 ## What exists
 
 - **Continue Watching** (small + medium): the titles left off, their episode line ("S1·E5 · 12m left") and a
