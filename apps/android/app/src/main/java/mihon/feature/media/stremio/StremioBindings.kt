@@ -78,4 +78,9 @@ object StremioBindings {
     @SingleIn(AppScope::class)
     fun providesKitsuMappingClient(context: Context, network: NetworkHelper): KitsuMappingClient =
         KitsuMappingClient(OkHttpMediaHttp(network.client), File(context.cacheDir, "kitsu-mappings"))
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesAnimeDetector(context: Context, network: NetworkHelper): AnimeDetector =
+        AnimeDetector(OkHttpMediaHttp(network.client), File(context.cacheDir, "anime-detect"))
 }

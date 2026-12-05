@@ -124,6 +124,11 @@ export const commands = {
 	/**  `value_json` `null` clears the setting. */
 	mediaSourceSetSetting: (sourceId: string, key: string, valueJson: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_source_set_setting", { sourceId, key, valueJson }, options),
 	mediaSourceHome: (provider: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaHomeRow_Serialize[]>("media_source_home", { provider }, options),
+	/**
+	 *  More of a Stremio catalog row from `media_source_home` (`catalog:<add-on id>/<type>/<catalog id>`): the page
+	 *  starting at `skip` (Search's "Show all" grid pages through it). Catalogs without `skip` answer only `skip` 0.
+	 */
+	mediaCatalogPage: (rowId: string, skip: number, options?: InvokeOptions) => __TAURI_INVOKE<MediaCard_Serialize[]>("media_catalog_page", { rowId, skip }, options),
 	mediaSearch: (provider: string, query: string, page: number, options?: InvokeOptions) => __TAURI_INVOKE<MediaCard_Serialize[]>("media_search", { provider, query, page }, options),
 	mediaSearchAll: (mode: string, query: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaHomeRow_Serialize[]>("media_search_all", { mode, query }, options),
 	stremioAddons: (options?: InvokeOptions) => __TAURI_INVOKE<StremioAddon_Serialize[]>("stremio_addons", undefined, options),
@@ -131,9 +136,64 @@ export const commands = {
 	stremioInstall: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<StremioAddon_Serialize>("stremio_install", { link }, options),
 	stremioRemove: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("stremio_remove", { key }, options),
 	stremioSetEnabled: (key: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("stremio_set_enabled", { key, enabled }, options),
-	/**  "Use for anime" for an add-on (Anime › Sources). */
-	stremioSetAnime: (key: string, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("stremio_set_anime", { key, on }, options),
 	stremioReorder: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("stremio_reorder", { keys }, options),
+	mediaServers: (options?: InvokeOptions) => __TAURI_INVOKE<MediaServer[]>("media_servers", undefined, options),
+	/**  Whether a key is stored (no network). */
+	torboxStatus: (options?: InvokeOptions) => __TAURI_INVOKE<TorBoxStatus>("torbox_status", undefined, options),
+	/**  The account behind the stored key (Settings shows the plan). */
+	torboxAccount: (options?: InvokeOptions) => __TAURI_INVOKE<TorBoxAccount_Serialize>("torbox_account", undefined, options),
+	/**  Checks `key` with TorBox and stores it when TorBox accepts it. */
+	torboxConnect: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<TorBoxAccount_Serialize>("torbox_connect", { key }, options),
+	/**  Removes the key. */
+	torboxDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("torbox_disconnect", undefined, options),
+	/**  Signs in to a server (the password is used for this request only) and adds it, or refreshes its token. */
+	mediaServerAdd: (address: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaServer>("media_server_add", { address, username, password }, options),
+	/**  Signs out (best effort) and forgets the server. Titles in the library stay. */
+	mediaServerRemove: (sourceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_server_remove", { sourceId }, options),
+	/**  The server page's Home: libraries, then Continue watching, Next up and Recently added per library. */
+	mediaServerHome: (sourceId: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaServerHome_Serialize>("media_server_home", { sourceId }, options),
+	/**
+	 *  One cheap request (`/Items/Counts`) for the Library's server card. Only a network failure or a timeout means
+	 *  "Can't reach"; any other answer came from the server. Signed out is an error, as for the server page.
+	 */
+	mediaServerStatus: (sourceId: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaServerStatus_Serialize>("media_server_status", { sourceId }, options),
+	/**  A page of a library, by name; `start` = how many are already shown. */
+	mediaServerLibrary: (sourceId: string, libraryId: string, start: number, options?: InvokeOptions) => __TAURI_INVOKE<MediaServerPage_Serialize>("media_server_library", { sourceId, libraryId, start }, options),
+	mediaShares: (options?: InvokeOptions) => __TAURI_INVOKE<MediaShare[]>("media_shares", undefined, options),
+	/**  Checks the share (lists its root with these credentials) and adds it, or updates its password. */
+	mediaShareAdd: (address: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaShare>("media_share_add", { address, username, password }, options),
+	/**  Forgets a share and its password. Titles in the library stay. */
+	mediaShareRemove: (sourceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_share_remove", { sourceId }, options),
+	/**  A folder's folders and video files (`path` `/` is the share's root). */
+	mediaShareFolder: (sourceId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaShareEntry_Serialize[]>("media_share_folder", { sourceId, path }, options),
+	suwayomiServers: (options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiServer_Serialize[]>("suwayomi_servers", undefined, options),
+	/**  "Test connection": the server's name and version with these credentials. Nothing is stored. */
+	suwayomiTest: (address: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiAbout>("suwayomi_test", { address, username, password }, options),
+	/**  Checks the server (its name, then its sources) and adds it, or updates its name and password. */
+	suwayomiAdd: (name: string, address: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiServer_Serialize>("suwayomi_add", { name, address, username, password }, options),
+	/**  Forgets a server and its password. Library titles stay (a missing source until it is added again). */
+	suwayomiRemove: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("suwayomi_remove", { serverId }, options),
+	/**  Re-reads the server's sources (the server page does this when it opens). */
+	suwayomiRefreshSources: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiServer_Serialize>("suwayomi_refresh_sources", { serverId }, options),
+	/**  The server's extensions; `refresh` re-reads its extension repositories first. */
+	suwayomiExtensions: (serverId: string, refresh: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiExtension_Serialize[]>("suwayomi_extensions", { serverId, refresh }, options),
+	/**
+	 *  Installs (`install`), updates (`update`) or removes (`uninstall`) an extension on the server, then re-reads its
+	 *  sources.
+	 */
+	suwayomiExtensionAction: (serverId: string, pkgName: string, action: string, options?: InvokeOptions) => __TAURI_INVOKE<SuwayomiServer_Serialize>("suwayomi_extension_action", { serverId, pkgName, action }, options),
+	pluginRepos: (options?: InvokeOptions) => __TAURI_INVOKE<PluginRepo_Serialize[]>("plugin_repos", undefined, options),
+	/**  The repository behind a link, before adding it. */
+	pluginPreview: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<PluginRepoPreview_Serialize>("plugin_preview", { link }, options),
+	/**
+	 *  Adds (or updates) the repository and downloads its providers; a bundle adds every repository it lists (one that
+	 *  fails is skipped; all failing is the first error).
+	 */
+	pluginAdd: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<PluginRepo_Serialize[]>("plugin_add", { link }, options),
+	/**  Fetches the manifest again and re-downloads every provider. */
+	pluginUpdate: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<PluginRepo_Serialize>("plugin_update", { url }, options),
+	pluginRemove: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plugin_remove", { url }, options),
+	pluginSetEnabled: (repoUrl: string, id: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("plugin_set_enabled", { repoUrl, id, enabled }, options),
 	mediaOpen: (card: OpenCard_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("media_open", { card }, options),
 	mediaDetails: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<MediaDetails_Serialize>("media_details", { id }, options),
 	mediaRefresh: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("media_refresh", { id }, options),
@@ -152,6 +212,12 @@ export const commands = {
 	mediaSetCategories: (mediaIds: number[], categoryIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("media_set_categories", { mediaIds, categoryIds }, options),
 	mediaLibraryRemove: (mediaIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("media_library_remove", { mediaIds }, options),
 	mediaStreams: (episodeId: number, category: string | null, audio: AudioPreference_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<StreamList_Serialize>("media_streams", { episodeId, category, audio }, options),
+	/**
+	 *  "Where to watch" as providers answer: `on_list` gets the list at once (every provider asked shows as pending),
+	 *  then again after each answer, and a last time with `complete` set. A provider that takes longer than
+	 *  [`PROVIDER_TIMEOUT`] answers "Timed out"; asking again (Retry) reuses every other provider's answer.
+	 */
+	mediaStreamsLive: (episodeId: number, category: string | null, audio: AudioPreference_Deserialize | null, onList: Channel<StreamList_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_streams_live", { episodeId, category, audio, onList }, options),
 	mediaPlay: (episodeId: number, streamId: string | null, category: string | null, online: boolean | null, audio: AudioPreference_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSession_Serialize>("media_play", { episodeId, streamId, category, online, audio }, options),
 	/**
 	 *  The logo screen for an episode, asked for alongside `media_play` so it never holds playback up. The meta comes
@@ -170,8 +236,43 @@ export const commands = {
 	mediaTorrentStatus: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentStatus_Serialize | null>("media_torrent_status", { sessionId }, options),
 	/**  The VPN check for Settings (always fresh). */
 	torrentVpnStatus: (options?: InvokeOptions) => __TAURI_INVOKE<VpnStatus_Serialize>("torrent_vpn_status", undefined, options),
+	/**
+	 *  Bytes free on the disk that holds the torrent cache (None: unknown). The player keeps a P2P torrent that can't
+	 *  fit (its size + [`cache::FREE_SPACE_MARGIN`]) from being preferred or started on its own.
+	 */
+	torrentFreeSpace: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("torrent_free_space", undefined, options),
 	mediaRememberStream: (mediaId: number, providerId: string, quality: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_remember_stream", { mediaId, providerId, quality }, options),
-	mediaMatchCandidates: (mediaId: number, providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaCard_Serialize[]>("media_match_candidates", { mediaId, providerId }, options),
+	/**
+	 *  "Download from…": the stream picked for an episode's download (from the last `media_streams` list). With
+	 *  `remember`, its provider and quality become the title's download source, so later episodes download from it
+	 *  without asking.
+	 */
+	mediaPickDownloadStream: (episodeId: number, streamId: string, remember: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_pick_download_stream", { episodeId, streamId, remember }, options),
+	/**  "Load subtitle file…" (the file dialog or a file dropped on the player): `Custom · <file name>`. */
+	mediaLoadSubtitleFile: (sessionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleOption_Serialize>("media_load_subtitle_file", { sessionId, path }, options),
+	/**  SubtitleCat releases for what the session plays (its title, plus `S01E02` for an episode), or for `query`. */
+	mediaSubtitlecatSearch: (sessionId: string, query: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleCatRelease_Serialize[]>("media_subtitlecat_search", { sessionId, query }, options),
+	/**  The languages a SubtitleCat release has as files. */
+	mediaSubtitlecatFiles: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleCatFile[]>("media_subtitlecat_files", { url }, options),
+	/**  Downloads a SubtitleCat file into the session: `SubtitleCat · <language>`. */
+	mediaSubtitlecatLoad: (sessionId: string, url: string, lang: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleOption_Serialize>("media_subtitlecat_load", { sessionId, url, lang, name }, options),
+	/**  The title's download source ("Downloads from Seeder · 1080p"), if one was picked. */
+	mediaDownloadSource: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<DownloadSource_Serialize | null>("media_download_source", { mediaId }, options),
+	/**  "Change source": forgets the title's download source, so the next download asks again. */
+	mediaForgetDownloadSource: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_forget_download_source", { mediaId }, options),
+	/**
+	 *  "Remove from Continue watching" (the × on a card): hides the title there only; its history, progress and
+	 *  library entry stay, and it comes back when it is watched again.
+	 */
+	mediaHideContinue: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_hide_continue", { mediaId }, options),
+	/**  Undo for `media_hide_continue`. */
+	mediaUnhideContinue: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_unhide_continue", { mediaId }, options),
+	/**
+	 *  "Not right? Choose another": the source's search results for the title (or `query`), the best match first. An
+	 *  AniList title is searched with AniList's main title and scored against AniList's identity when AniList answers.
+	 */
+	mediaMatchCandidates: (mediaId: number, providerId: string, query: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MediaCard_Serialize[]>("media_match_candidates", { mediaId, providerId, query }, options),
+	/**  The user's pick from "Choose another": an AniList title keeps it per source (it wins over the automatic match). */
 	mediaSetMatch: (mediaId: number, providerId: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_set_match", { mediaId, providerId, url }, options),
 	/**
 	 *  "Match with AniList": AniList's results for the title (or `query`), the confident match first; its caption starts
@@ -180,6 +281,16 @@ export const commands = {
 	mediaAnilistCandidates: (mediaId: number, query: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AniListCandidate_Serialize[]>("media_anilist_candidates", { mediaId, query }, options),
 	/**  Links the entry to an AniList title (and its MAL id): tracking, seasons and the add-ons on for anime use it. */
 	mediaLinkAnilist: (mediaId: number, anilistId: number | null, malId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_link_anilist", { mediaId, anilistId, malId }, options),
+	/**
+	 *  Checks whether a Stremio title is anime (the page asks in the background). Not in the library: it becomes an
+	 *  anime title at once. In the library as TV or movie: nothing changes, the page offers "Move to Anime".
+	 */
+	mediaDetectAnime: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<AnimeCheck>("media_detect_anime", { mediaId }, options),
+	/**
+	 *  "Move to Anime" for a Stremio title in the library as TV or movie: it becomes an anime title (progress, history
+	 *  and categories stay).
+	 */
+	mediaMoveToAnime: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("media_move_to_anime", { mediaId }, options),
 	/**  "Watching from": the Stremio add-ons (when one is on for anime) and the installed anime sources. */
 	mediaWatchChoices: (mediaId: number, options?: InvokeOptions) => __TAURI_INVOKE<WatchChoices_Serialize>("media_watch_choices", { mediaId }, options),
 	/**
@@ -237,6 +348,11 @@ export const commands = {
 	 *  anime and manga, Trakt related titles for movies and TV), library titles removed.
 	 */
 	discoverBecause: (mode: string, options?: InvokeOptions) => __TAURI_INVOKE<DiscoverCard_Serialize[]>("discover_because", { mode }, options),
+	/**
+	 *  Search's "Popular anime" row and its "Show all" grid: AniList's trending titles for `anime` or `manga`, one
+	 *  1-based page of 30 at a time (cached like the Discover rows).
+	 */
+	discoverTrending: (mode: string, page: number, options?: InvokeOptions) => __TAURI_INVOKE<DiscoverCard_Serialize[]>("discover_trending", { mode, page }, options),
 	discoverTmdbKeySet: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("discover_tmdb_key_set", undefined, options),
 	/**  Stores (or clears) the user's own TMDB v3 key in the keychain. */
 	discoverSetTmdbKey: (key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("discover_set_tmdb_key", { key }, options),
@@ -472,6 +588,16 @@ export type AniListCandidate_Serialize = {
 	coverUrl: string | null,
 	/**  The confident match, listed first. */
 	best: boolean,
+};
+
+/**  A Stremio title checked for anime (`docs/stremio-anime-detect.md`). */
+export type AnimeCheck = {
+	/**  The title is (now) anime. */
+	anime: boolean,
+	/**  It was stored as anime just now (it wasn't in the library). */
+	moved: boolean,
+	/**  It is in the library as a TV show or movie: offer "Move to Anime". */
+	offerMove: boolean,
 };
 
 /**  Errors that cross IPC as a tagged enum, so the UI can pick the right affordance. */
@@ -1034,6 +1160,23 @@ export type DownloadPrefs_Serialize = {
 	paused: boolean,
 };
 
+/**  "Download from…": the source a title downloads from, remembered when the user picked a stream for a download. */
+export type DownloadSource = DownloadSource_Serialize | DownloadSource_Deserialize;
+
+/**  "Download from…": the source a title downloads from, remembered when the user picked a stream for a download. */
+export type DownloadSource_Deserialize = {
+	providerId: string,
+	providerName: string,
+	quality?: string | null,
+};
+
+/**  "Download from…": the source a title downloads from, remembered when the user picked a stream for a download. */
+export type DownloadSource_Serialize = {
+	providerId: string,
+	providerName: string,
+	quality: string | null,
+};
+
 export type DownloadStatus = DownloadStatus_Serialize | DownloadStatus_Deserialize;
 
 export type DownloadStatus_Deserialize = {
@@ -1242,6 +1385,13 @@ export type LibraryEntry_Deserialize = {
 	dateAdded: number | null,
 	lastUpdate: number | null,
 	categoryIds: number[],
+	/**  The genres as the source lists them (trimmed, empties dropped), for smart category rules. */
+	genres: string[],
+	/**
+	 *  Each tracker entry's tracker and its own status number (smart categories map them like iOS
+	 *  `TrackStatusBadge.from`).
+	 */
+	tracks: LibraryTrack[],
 };
 
 export type LibraryEntry_Serialize = {
@@ -1261,6 +1411,19 @@ export type LibraryEntry_Serialize = {
 	dateAdded: number | null,
 	lastUpdate: number | null,
 	categoryIds: number[],
+	/**  The genres as the source lists them (trimmed, empties dropped), for smart category rules. */
+	genres: string[],
+	/**
+	 *  Each tracker entry's tracker and its own status number (smart categories map them like iOS
+	 *  `TrackStatusBadge.from`).
+	 */
+	tracks: LibraryTrack[],
+};
+
+/**  One tracker entry of a library title: `manga_sync.sync_id` and `status`. */
+export type LibraryTrack = {
+	syncId: number,
+	status: number,
 };
 
 export type LibraryUpdateError = {
@@ -1511,6 +1674,14 @@ export type MediaDetails_Deserialize = {
 	categoryIds: number[],
 	hasDub: boolean,
 	initialized: boolean,
+	/**  The title's logo (Cinemeta / TMDB), shown instead of the text title when it loads. */
+	logoUrl?: string | null,
+	directors: string[],
+	writers: string[],
+	/**  Season names and posters by number (0 = Specials), for the season cards. */
+	seasons: SeasonArt_Deserialize[],
+	/**  Fetched before the page stored cast photos, logos and season art: the page fetches it again once, quietly. */
+	metaStale: boolean,
 };
 
 export type MediaDetails_Serialize = {
@@ -1542,6 +1713,14 @@ export type MediaDetails_Serialize = {
 	categoryIds: number[],
 	hasDub: boolean,
 	initialized: boolean,
+	/**  The title's logo (Cinemeta / TMDB), shown instead of the text title when it loads. */
+	logoUrl: string | null,
+	directors: string[],
+	writers: string[],
+	/**  Season names and posters by number (0 = Specials), for the season cards. */
+	seasons: SeasonArt_Serialize[],
+	/**  Fetched before the page stored cast photos, logos and season art: the page fetches it again once, quietly. */
+	metaStale: boolean,
 };
 
 export type MediaExtension = MediaExtension_Serialize | MediaExtension_Deserialize;
@@ -1610,6 +1789,8 @@ export type MediaLibraryEntry_Deserialize = {
 	thumbnailUrl?: string | null,
 	year?: number | null,
 	sourceName: string,
+	/**  The source's id as text (ids pass 2^53): the Library's source filter and server badges. */
+	sourceId: string,
 	categoryIds: number[],
 	totalEpisodes: number,
 	seenEpisodes: number,
@@ -1625,6 +1806,8 @@ export type MediaLibraryEntry_Serialize = {
 	thumbnailUrl: string | null,
 	year: number | null,
 	sourceName: string,
+	/**  The source's id as text (ids pass 2^53): the Library's source filter and server badges. */
+	sourceId: string,
 	categoryIds: number[],
 	totalEpisodes: number,
 	seenEpisodes: number,
@@ -1639,6 +1822,66 @@ export type MediaRepo = {
 	kind: string,
 };
 
+/**  A server as Sources › Servers shows it. */
+export type MediaServer = {
+	sourceId: string,
+	provider: string,
+	kind: string,
+	kindName: string,
+	name: string,
+	url: string,
+	host: string,
+	userName: string,
+	/**  False when the keychain has no token (signed out on this device): add the server again. */
+	signedIn: boolean,
+};
+
+export type MediaServerHome = MediaServerHome_Serialize | MediaServerHome_Deserialize;
+
+export type MediaServerHome_Deserialize = {
+	libraries: MediaServerLibrary[],
+	rows: MediaHomeRow_Deserialize[],
+};
+
+export type MediaServerHome_Serialize = {
+	libraries: MediaServerLibrary[],
+	rows: MediaHomeRow_Serialize[],
+};
+
+export type MediaServerLibrary = {
+	id: string,
+	name: string,
+};
+
+export type MediaServerPage = MediaServerPage_Serialize | MediaServerPage_Deserialize;
+
+export type MediaServerPage_Deserialize = {
+	items: MediaCard_Deserialize[],
+	total: number,
+};
+
+export type MediaServerPage_Serialize = {
+	items: MediaCard_Serialize[],
+	total: number,
+};
+
+/**  The Library's server card: can the server be reached, and how many movies and shows it holds (when it says). */
+export type MediaServerStatus = MediaServerStatus_Serialize | MediaServerStatus_Deserialize;
+
+/**  The Library's server card: can the server be reached, and how many movies and shows it holds (when it says). */
+export type MediaServerStatus_Deserialize = {
+	reachable: boolean,
+	movies?: number | null,
+	shows?: number | null,
+};
+
+/**  The Library's server card: can the server be reached, and how many movies and shows it holds (when it says). */
+export type MediaServerStatus_Serialize = {
+	reachable: boolean,
+	movies: number | null,
+	shows: number | null,
+};
+
 export type MediaSettingDef = {
 	key: string,
 	label: string,
@@ -1646,6 +1889,49 @@ export type MediaSettingDef = {
 	/**  JSON text of the default. */
 	defaultJson: string,
 	options: SettingOption[],
+};
+
+/**  A share as Sources › Servers shows it. */
+export type MediaShare = {
+	sourceId: string,
+	provider: string,
+	kind: string,
+	kindName: string,
+	name: string,
+	url: string,
+	host: string,
+	userName: string,
+	/**  False when the keychain lost the password: add the share again. */
+	signedIn: boolean,
+};
+
+/**  A folder or video file in a share. */
+export type MediaShareEntry = MediaShareEntry_Serialize | MediaShareEntry_Deserialize;
+
+/**  A folder or video file in a share. */
+export type MediaShareEntry_Deserialize = {
+	name: string,
+	path: string,
+	folder: boolean,
+	size?: number | null,
+	/**  The title a video gets in the library (from its file name). */
+	title: string,
+	subtitles: number,
+	/**  The library title when this file was opened before. */
+	mediaId?: number | null,
+};
+
+/**  A folder or video file in a share. */
+export type MediaShareEntry_Serialize = {
+	name: string,
+	path: string,
+	folder: boolean,
+	size: number | null,
+	/**  The title a video gets in the library (from its file name). */
+	title: string,
+	subtitles: number,
+	/**  The library title when this file was opened before. */
+	mediaId: number | null,
 };
 
 export type MediaSourceSettings = {
@@ -1741,6 +2027,12 @@ export type OpenCard_Serialize = {
 export type OpenTarget = { type: "manga"; id: number } | { type: "media"; kind: string; id: number } | 
 /**  Not here and its source isn't installed: search for it in this mode (`manga`, `anime`, `movies`). */
 { type: "search"; query: string; mode: string };
+
+/**  A provider still being asked. */
+export type PendingProvider = {
+	id: string,
+	name: string,
+};
 
 /**  What the player shows while it finds and opens a stream: the title's logo over its backdrop, as Stremio does. */
 export type PlayIntro = PlayIntro_Serialize | PlayIntro_Deserialize;
@@ -1875,6 +2167,126 @@ export type PlayerStats = {
 	frames: number,
 	/**  This process's resident memory in MB (the whole app: webview processes are separate on macOS). */
 	rssMb: number | null,
+};
+
+export type PluginProvider = PluginProvider_Serialize | PluginProvider_Deserialize;
+
+export type PluginProvider_Deserialize = {
+	repoUrl: string,
+	id: string,
+	name: string,
+	description?: string | null,
+	version?: string | null,
+	/**  `movie`, `tv`. */
+	types: string[],
+	languages: string[],
+	logo?: string | null,
+	/**  The user's switch (always off when `offByRepository` or `unsupported`). */
+	enabled: boolean,
+	/**  The repository turned it off (`enabled: false`): it can't be turned on. */
+	offByRepository: boolean,
+	/**  The repository says it doesn't work on desktop. */
+	unsupported: boolean,
+	/**  Its script is downloaded. */
+	ready: boolean,
+	/**  Why its script could not be downloaded. */
+	error?: string | null,
+	/**  It has settings Yorin can't show yet (it runs with its defaults). */
+	hasSettings: boolean,
+};
+
+export type PluginProvider_Serialize = {
+	repoUrl: string,
+	id: string,
+	name: string,
+	description: string | null,
+	version: string | null,
+	/**  `movie`, `tv`. */
+	types: string[],
+	languages: string[],
+	logo: string | null,
+	/**  The user's switch (always off when `offByRepository` or `unsupported`). */
+	enabled: boolean,
+	/**  The repository turned it off (`enabled: false`): it can't be turned on. */
+	offByRepository: boolean,
+	/**  The repository says it doesn't work on desktop. */
+	unsupported: boolean,
+	/**  Its script is downloaded. */
+	ready: boolean,
+	/**  Why its script could not be downloaded. */
+	error: string | null,
+	/**  It has settings Yorin can't show yet (it runs with its defaults). */
+	hasSettings: boolean,
+};
+
+export type PluginRepo = PluginRepo_Serialize | PluginRepo_Deserialize;
+
+export type PluginRepoPreview = PluginRepoPreview_Serialize | PluginRepoPreview_Deserialize;
+
+export type PluginRepoPreview_Deserialize = {
+	url: string,
+	host: string,
+	/**  `nuvio` or `skystream`. */
+	format: string,
+	name: string,
+	version?: string | null,
+	description?: string | null,
+	author?: string | null,
+	/**  As they would be installed: on unless the repository turns them off or excludes desktop. */
+	providers: PluginProvider_Deserialize[],
+	/**  Already added: adding updates it. */
+	added: boolean,
+	/**
+	 *  A bundle of repositories (`{"repos": […]}`): the repository links it adds, each on its own. Empty for one
+	 *  repository.
+	 */
+	bundle: string[],
+};
+
+export type PluginRepoPreview_Serialize = {
+	url: string,
+	host: string,
+	/**  `nuvio` or `skystream`. */
+	format: string,
+	name: string,
+	version: string | null,
+	description: string | null,
+	author: string | null,
+	/**  As they would be installed: on unless the repository turns them off or excludes desktop. */
+	providers: PluginProvider_Serialize[],
+	/**  Already added: adding updates it. */
+	added: boolean,
+	/**
+	 *  A bundle of repositories (`{"repos": […]}`): the repository links it adds, each on its own. Empty for one
+	 *  repository.
+	 */
+	bundle: string[],
+};
+
+export type PluginRepo_Deserialize = {
+	url: string,
+	host: string,
+	/**  `nuvio` or `skystream`. */
+	format: string,
+	name: string,
+	version?: string | null,
+	description?: string | null,
+	author?: string | null,
+	providers: PluginProvider_Deserialize[],
+	updatedAt: number | null,
+};
+
+export type PluginRepo_Serialize = {
+	url: string,
+	host: string,
+	/**  `nuvio` or `skystream`. */
+	format: string,
+	name: string,
+	version: string | null,
+	description: string | null,
+	author: string | null,
+	providers: PluginProvider_Serialize[],
+	updatedAt: number | null,
 };
 
 export type Profile = Profile_Serialize | Profile_Deserialize;
@@ -2123,6 +2535,25 @@ export type SearchHit_Serialize = {
 	englishTitle: string | null,
 };
 
+/**  One season's own art and name, for the season cards. `number` 0 is Specials. */
+export type SeasonArt = SeasonArt_Serialize | SeasonArt_Deserialize;
+
+/**  One season's own art and name, for the season cards. `number` 0 is Specials. */
+export type SeasonArt_Deserialize = {
+	number: number,
+	/**  Nil when it is only the generic "Season 2". */
+	name?: string | null,
+	posterUrl?: string | null,
+};
+
+/**  One season's own art and name, for the season cards. `number` 0 is Specials. */
+export type SeasonArt_Serialize = {
+	number: number,
+	/**  Nil when it is only the generic "Season 2". */
+	name: string | null,
+	posterUrl: string | null,
+};
+
 export type SettingOption = {
 	value: string,
 	label: string,
@@ -2171,6 +2602,9 @@ export type SourceInfo_Deserialize = {
 	iconUrl?: string | null,
 	nsfw: boolean,
 	isLocal: boolean,
+	/**  A source on a Suwayomi server: the server's id and name ("Suwayomi · <name>"). */
+	serverId?: string | null,
+	serverName?: string | null,
 };
 
 export type SourceInfo_Serialize = {
@@ -2183,6 +2617,36 @@ export type SourceInfo_Serialize = {
 	iconUrl: string | null,
 	nsfw: boolean,
 	isLocal: boolean,
+	/**  A source on a Suwayomi server: the server's id and name ("Suwayomi · <name>"). */
+	serverId: string | null,
+	serverName: string | null,
+};
+
+/**  "Matched: <title> · <source>" with its note, or "Couldn't find it on <source>" (`title` none). */
+export type SourceMatch = SourceMatch_Serialize | SourceMatch_Deserialize;
+
+/**  "Matched: <title> · <source>" with its note, or "Couldn't find it on <source>" (`title` none). */
+export type SourceMatch_Deserialize = {
+	providerId: string,
+	sourceName: string,
+	/**  The source's title that was matched; none when the source has no match. */
+	title?: string | null,
+	/**  "Verified by MAL id", "92% title match", "Your choice", or the AniList fallback label. */
+	note: string,
+	/**  AniList couldn't identify the title: the match came from the source's own search. */
+	fallback: boolean,
+};
+
+/**  "Matched: <title> · <source>" with its note, or "Couldn't find it on <source>" (`title` none). */
+export type SourceMatch_Serialize = {
+	providerId: string,
+	sourceName: string,
+	/**  The source's title that was matched; none when the source has no match. */
+	title: string | null,
+	/**  "Verified by MAL id", "92% title match", "Your choice", or the AniList fallback label. */
+	note: string,
+	/**  AniList couldn't identify the title: the match came from the source's own search. */
+	fallback: boolean,
 };
 
 export type StorageInfo = {
@@ -2200,6 +2664,17 @@ export type StreamList_Deserialize = {
 	streams: StreamOption_Deserialize[],
 	hiddenTorrents: number,
 	links: Link[],
+	/**  An AniList title: each anime source's match (`docs/anime-match.md`); empty otherwise. */
+	matches: SourceMatch_Deserialize[],
+	/**  Providers asked that haven't answered yet ("Still searching: …"). */
+	pending: PendingProvider[],
+	/**  Every provider has answered or timed out. */
+	complete: boolean,
+	/**
+	 *  The provider this title last played from (any episode), whether or not it is listed: "When I press Play:
+	 *  Continue with last source" starts its best stream, or asks when it has none.
+	 */
+	rememberedProvider?: string | null,
 };
 
 export type StreamList_Serialize = {
@@ -2207,6 +2682,17 @@ export type StreamList_Serialize = {
 	streams: StreamOption_Serialize[],
 	hiddenTorrents: number,
 	links: Link[],
+	/**  An AniList title: each anime source's match (`docs/anime-match.md`); empty otherwise. */
+	matches: SourceMatch_Serialize[],
+	/**  Providers asked that haven't answered yet ("Still searching: …"). */
+	pending: PendingProvider[],
+	/**  Every provider has answered or timed out. */
+	complete: boolean,
+	/**
+	 *  The provider this title last played from (any episode), whether or not it is listed: "When I press Play:
+	 *  Continue with last source" starts its best stream, or asks when it has none.
+	 */
+	rememberedProvider: string | null,
 };
 
 export type StreamOption = StreamOption_Serialize | StreamOption_Deserialize;
@@ -2274,6 +2760,8 @@ export type StreamProvider_Deserialize = {
 	remembered: boolean,
 	/**  Every stream of this provider is a torrent (listed after the others). */
 	p2p: boolean,
+	/**  It didn't answer in time (`error` is "Timed out"): the list offers Retry. */
+	timedOut: boolean,
 };
 
 export type StreamProvider_Serialize = {
@@ -2287,6 +2775,8 @@ export type StreamProvider_Serialize = {
 	remembered: boolean,
 	/**  Every stream of this provider is a torrent (listed after the others). */
 	p2p: boolean,
+	/**  It didn't answer in time (`error` is "Timed out"): the list offers Retry. */
+	timedOut: boolean,
 };
 
 /**  The parsed release text ([`ReleaseInfo`]) as the stream list shows it. */
@@ -2349,10 +2839,11 @@ export type StremioAddon_Deserialize = {
 	position: number | null,
 	/**  The add-on returns torrent streams (seen in its answers, or its manifest says "torrent"). */
 	returnsTorrents: boolean,
-	/**  How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`). */
+	/**
+	 *  How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`). Every add-on that
+	 *  takes them is asked for anime episodes.
+	 */
 	anime: string,
-	/**  Asked for anime episodes (Anime › Sources › Add-ons): the user's switch, else on for `kitsu`. */
-	useForAnime: boolean,
 };
 
 export type StremioAddon_Serialize = {
@@ -2372,10 +2863,11 @@ export type StremioAddon_Serialize = {
 	position: number | null,
 	/**  The add-on returns torrent streams (seen in its answers, or its manifest says "torrent"). */
 	returnsTorrents: boolean,
-	/**  How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`). */
+	/**
+	 *  How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`). Every add-on that
+	 *  takes them is asked for anime episodes.
+	 */
 	anime: string,
-	/**  Asked for anime episodes (Anime › Sources › Add-ons): the user's switch, else on for `kitsu`. */
-	useForAnime: boolean,
 };
 
 export type StremioPreview = StremioPreview_Serialize | StremioPreview_Deserialize;
@@ -2404,6 +2896,39 @@ export type StremioPreview_Serialize = {
 	resources: string[],
 	configurationRequired: boolean,
 	replaces: string | null,
+};
+
+export type SubtitleCatFile = {
+	/**  The site's code ("en", "pt-BR", "zh-CN"). */
+	lang: string,
+	/**  The site's name for it ("English"). */
+	name: string,
+	/**  The .srt (absolute). */
+	url: string,
+};
+
+export type SubtitleCatRelease = SubtitleCatRelease_Serialize | SubtitleCatRelease_Deserialize;
+
+export type SubtitleCatRelease_Deserialize = {
+	/**  The release page (absolute). */
+	url: string,
+	title: string,
+	/**  "English": the language the release was translated from (its original). */
+	original?: string | null,
+	size?: string | null,
+	downloads?: number | null,
+	languages?: number | null,
+};
+
+export type SubtitleCatRelease_Serialize = {
+	/**  The release page (absolute). */
+	url: string,
+	title: string,
+	/**  "English": the language the release was translated from (its original). */
+	original: string | null,
+	size: string | null,
+	downloads: number | null,
+	languages: number | null,
 };
 
 export type SubtitleColor = "white" | "yellow" | "cyan" | "green" | "pink" | "gray";
@@ -2490,6 +3015,98 @@ export type SurfaceRect = {
 	y: number | null,
 	width: number | null,
 	height: number | null,
+};
+
+export type SuwayomiAbout = {
+	name: string,
+	version: string,
+	buildType: string,
+	/**  The address as it will be stored. */
+	url: string,
+};
+
+export type SuwayomiExtension = SuwayomiExtension_Serialize | SuwayomiExtension_Deserialize;
+
+export type SuwayomiExtension_Deserialize = {
+	pkgName: string,
+	name: string,
+	lang: string,
+	versionName: string,
+	iconUrl?: string | null,
+	installed: boolean,
+	hasUpdate: boolean,
+	obsolete: boolean,
+	nsfw: boolean,
+};
+
+export type SuwayomiExtension_Serialize = {
+	pkgName: string,
+	name: string,
+	lang: string,
+	versionName: string,
+	iconUrl: string | null,
+	installed: boolean,
+	hasUpdate: boolean,
+	obsolete: boolean,
+	nsfw: boolean,
+};
+
+/**  A server as Sources › Servers shows it. */
+export type SuwayomiServer = SuwayomiServer_Serialize | SuwayomiServer_Deserialize;
+
+/**  A server as Sources › Servers shows it. */
+export type SuwayomiServer_Deserialize = {
+	serverId: string,
+	name: string,
+	url: string,
+	/**  Host and path, for the quiet line under the name. */
+	host: string,
+	userName: string,
+	/**  False when the keychain lost the password: add the server again. */
+	signedIn: boolean,
+	sources: SuwayomiSource_Deserialize[],
+};
+
+/**  A server as Sources › Servers shows it. */
+export type SuwayomiServer_Serialize = {
+	serverId: string,
+	name: string,
+	url: string,
+	/**  Host and path, for the quiet line under the name. */
+	host: string,
+	userName: string,
+	/**  False when the keychain lost the password: add the server again. */
+	signedIn: boolean,
+	sources: SuwayomiSource_Serialize[],
+};
+
+/**  A source on a server, as the server page lists it. */
+export type SuwayomiSource = SuwayomiSource_Serialize | SuwayomiSource_Deserialize;
+
+/**  A source on a server, as the server page lists it. */
+export type SuwayomiSource_Deserialize = {
+	/**  The Yorin source id (the manga source page is `/sources/<id>`). */
+	id: string,
+	remoteId: string,
+	name: string,
+	lang: string,
+	displayName: string,
+	iconUrl?: string | null,
+	nsfw: boolean,
+	supportsLatest: boolean,
+};
+
+/**  A source on a server, as the server page lists it. */
+export type SuwayomiSource_Serialize = {
+	/**  The Yorin source id (the manga source page is `/sources/<id>`). */
+	id: string,
+	remoteId: string,
+	name: string,
+	lang: string,
+	displayName: string,
+	iconUrl: string | null,
+	nsfw: boolean,
+	supportsLatest: boolean,
 };
 
 export type SyncDeviceInfo = {
@@ -2610,21 +3227,42 @@ export type TitleUsage = {
 	count: number,
 };
 
+export type TorBoxAccount = TorBoxAccount_Serialize | TorBoxAccount_Deserialize;
+
+export type TorBoxAccount_Deserialize = {
+	/**  "Pro", "Essential"…; `None` for a plan Yorin doesn't know. */
+	plan?: string | null,
+	/**  ISO 8601, when the plan ends. */
+	premiumExpiresAt?: string | null,
+};
+
+export type TorBoxAccount_Serialize = {
+	/**  "Pro", "Essential"…; `None` for a plan Yorin doesn't know. */
+	plan: string | null,
+	/**  ISO 8601, when the plan ends. */
+	premiumExpiresAt: string | null,
+};
+
+export type TorBoxStatus = {
+	/**  A key is stored. */
+	connected: boolean,
+};
+
 /**
- *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). Off until the user turns it on and accepts
- *  the explanation sheet.
+ *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). On by default (the owner's call), but a
+ *  torrent starts only after the explanation sheet was accepted once. "Only when a VPN is connected" is opt-in.
  */
 export type TorrentPrefs = TorrentPrefs_Serialize | TorrentPrefs_Deserialize;
 
 /**
- *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). Off until the user turns it on and accepts
- *  the explanation sheet.
+ *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). On by default (the owner's call), but a
+ *  torrent starts only after the explanation sheet was accepted once. "Only when a VPN is connected" is opt-in.
  */
 export type TorrentPrefs_Deserialize = {
 	enabled?: boolean,
 	/**  The one-time explanation sheet was accepted ("Turn on"). */
 	acknowledged?: boolean,
-	/**  Torrent streams start only while a VPN is detected (on by default). */
+	/**  Torrent streams start only while a VPN is detected (off by default). */
 	requireVpn?: boolean,
 	/**  Upload cap in KB/s; 0 is no upload at all. One of [`UPLOAD_KBPS`]. */
 	uploadKbps?: number,
@@ -2632,17 +3270,27 @@ export type TorrentPrefs_Deserialize = {
 	cacheGb?: number,
 	/**  Keep a torrent's data until Yorin quits (default: delete it when playback ends). */
 	keepUntilQuit?: boolean,
+	/**
+	 *  Set once the on-by-default change was applied to prefs saved while the default was off. A saved section
+	 *  without it predates the change, so it reads as false (not the struct default, which is for new installs).
+	 */
+	defaultOnApplied?: boolean,
+	/**
+	 *  Set once "Only when a VPN is connected" was turned off for prefs saved before it became opt-in (the old
+	 *  explanation sheet switched it on when accepted, so a saved "on" wasn't the user's choice). Missing means older.
+	 */
+	vpnDefaultOffApplied?: boolean,
 };
 
 /**
- *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). Off until the user turns it on and accepts
- *  the explanation sheet.
+ *  Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). On by default (the owner's call), but a
+ *  torrent starts only after the explanation sheet was accepted once. "Only when a VPN is connected" is opt-in.
  */
 export type TorrentPrefs_Serialize = {
 	enabled: boolean,
 	/**  The one-time explanation sheet was accepted ("Turn on"). */
 	acknowledged: boolean,
-	/**  Torrent streams start only while a VPN is detected (on by default). */
+	/**  Torrent streams start only while a VPN is detected (off by default). */
 	requireVpn: boolean,
 	/**  Upload cap in KB/s; 0 is no upload at all. One of [`UPLOAD_KBPS`]. */
 	uploadKbps: number,
@@ -2650,6 +3298,16 @@ export type TorrentPrefs_Serialize = {
 	cacheGb: number,
 	/**  Keep a torrent's data until Yorin quits (default: delete it when playback ends). */
 	keepUntilQuit: boolean,
+	/**
+	 *  Set once the on-by-default change was applied to prefs saved while the default was off. A saved section
+	 *  without it predates the change, so it reads as false (not the struct default, which is for new installs).
+	 */
+	defaultOnApplied: boolean,
+	/**
+	 *  Set once "Only when a VPN is connected" was turned off for prefs saved before it became opt-in (the old
+	 *  explanation sheet switched it on when accepted, so a saved "on" wasn't the user's choice). Missing means older.
+	 */
+	vpnDefaultOffApplied: boolean,
 };
 
 export type TorrentStatus = TorrentStatus_Serialize | TorrentStatus_Deserialize;

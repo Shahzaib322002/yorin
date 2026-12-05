@@ -5,10 +5,18 @@ import SwiftUI
 struct WatchingSettingsView: View {
     @Bindable var settings: PlayerSettings = .shared
     @Bindable var discover: DiscoverPreferences = .shared
+    var torrents: TorrentSettings = .shared
 
     var body: some View {
         Form {
             Section {
+                Picker(selection: $settings.playPress) {
+                    ForEach(PlayPressBehavior.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Text("When I press Play")
+                    Text(settings.playPress.detail)
+                }
+                .accessibilityIdentifier("settings.watching.playPress")
                 Picker("When an episode opens", selection: $settings.resume) {
                     ForEach(ResumeBehavior.allCases) { Text($0.title).tag($0) }
                 }
@@ -96,6 +104,26 @@ struct WatchingSettingsView: View {
             .themedRows()
             Section {
                 NavigationLink {
+                    TorrentSettingsView()
+                } label: {
+                    LabeledContent("Torrent streaming", value: torrents.enabled ? "On" : "Off")
+                }
+                .accessibilityIdentifier("settings.watching.torrent")
+                NavigationLink {
+                    TorBoxSettingsView()
+                } label: {
+                    LabeledContent("TorBox", value: TorBoxService.shared.connected ? "On" : "Off")
+                }
+                .accessibilityIdentifier("settings.watching.torbox")
+            } header: {
+                Text("Stremio add-ons")
+            } footer: {
+                Text("Peer-to-peer (P2P) playback of the torrent and magnet streams add-ons return, with a VPN "
+                    + "by default. TorBox (debrid) plays the ones it has cached from its servers instead.")
+            }
+            .themedRows()
+            Section {
+                NavigationLink {
                     EditDiscoverPage()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -154,68 +182,72 @@ struct WatchingSettingsView: View {
     }
 }
 
-/// The ordered list of subtitle languages: drag to reorder, swipe to remove, add from a list.
+/// The subtitle languages (`docs/subtitle-languages.md`): yours first, in order (drag to reorder, swipe to remove),
+/// then every language to tick, with search.
 struct SubtitleLanguagesView: View {
     @Bindable var settings: PlayerSettings
+    @State private var query = ""
 
-    static let choices = [
-        "en",
-        "es",
-        "es-419",
-        "pt-br",
-        "pt",
-        "fr",
-        "de",
-        "it",
-        "ru",
-        "ar",
-        "tr",
-        "pl",
-        "id",
-        "vi",
-        "th",
-        "ja",
-        "ko",
-        "zh",
-        "nl",
-        "sv",
-        "cs",
-        "hu",
-        "ro",
-        "el",
-        "he",
-        "hi",
-        "uk",
-        "et",
-        "fi",
-    ]
+    /// Every language, alphabetical by name.
+    static let choices: [String] = MediaLanguage.pickerCodes
+        .sorted { MediaLanguage.displayName($0) < MediaLanguage.displayName($1) }
+
+    static func matches(_ code: String, query: String) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || MediaLanguage.displayName(code).localizedCaseInsensitiveContains(text)
+            || code.localizedCaseInsensitiveContains(text)
+    }
 
     var body: some View {
         List {
             Section {
-                ForEach(settings.subtitleLanguages, id: \.self) { code in
-                    Text(MediaLanguage.displayName(code))
+                ForEach(settings.subtitleLanguages.filter { Self.matches($0, query: query) }, id: \.self) { code in
+                    row(code, chosen: true)
                 }
                 .onMove { settings.subtitleLanguages.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { settings.subtitleLanguages.remove(atOffsets: $0) }
+                .moveDisabled(!query.isEmpty)
+            } header: {
+                Text("Your languages")
             } footer: {
-                Text("The first language a stream has is picked. Without any, subtitles start off.")
+                Text("The player lists subtitles in these languages. Others stay one tap away under Show all "
+                    + "languages. Subtitles without a language are always shown under Other. The first one a stream "
+                    + "has is picked; without any, subtitles start off.")
             }
             .themedRows()
-            Section("Add") {
-                ForEach(Self.choices.filter { !settings.subtitleLanguages.contains($0) }, id: \.self) { code in
+            Section("All languages") {
+                let others = Self.choices.filter { code in
+                    !settings.subtitleLanguages.contains { MediaLanguage.matches($0, code) }
+                        && Self.matches(code, query: query)
+                }
+                ForEach(others, id: \.self) { code in
                     Button {
+                        Haptics.play(.selection)
                         settings.subtitleLanguages.append(code)
                     } label: {
-                        Label(MediaLanguage.displayName(code), systemImage: "plus.circle.fill")
+                        row(code, chosen: false)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.subtitleLanguages.add.\(code)")
                 }
             }
             .themedRows()
         }
         .environment(\.editMode, .constant(.active))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search languages")
         .navigationTitle("Subtitle languages")
         .themedBackground()
+    }
+
+    private func row(_ code: String, chosen: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(SubtitleLanguages.flag(code) ?? "💬").frame(width: 28)
+            Text(MediaLanguage.displayName(code))
+            Spacer(minLength: 0)
+            Image(systemName: chosen ? "checkmark.circle.fill" : "plus.circle")
+                .foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        }
+        .contentShape(Rectangle())
     }
 }
 

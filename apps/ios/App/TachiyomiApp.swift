@@ -25,6 +25,8 @@ struct TachiyomiApp: App {
         // Episode downloads: the background sessions reconnect and unfinished items carry on.
         MediaDownloadCenter.shared.configure(app: model)
         MediaCaches.trimAtLaunch()
+        // Torrent streaming's cache is emptied at every launch (nothing else starts until a torrent plays).
+        TorrentStreaming.shared.launch()
         // Siri and Shortcuts run in this process and act on the same app.
         AppIntentContext.model = model
         AppIntentContext.preferences = preferences
@@ -113,6 +115,7 @@ struct TachiyomiApp: App {
                         await LibraryTrackingDebugSeed.runIfRequested(app: model)
                         await MediaDebugSeed.runIfRequested(app: model)
                         await BrowseDebugSeed.runIfRequested(app: model, preferences: preferences)
+                        await ServersDebugSeed.runIfRequested(app: model)
                     #endif
                     // The Yorin account's saved session and a sync, beside the rest of startup.
                     Task { await model.account.start(app: model) }

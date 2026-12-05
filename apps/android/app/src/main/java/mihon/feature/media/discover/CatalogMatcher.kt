@@ -63,13 +63,28 @@ object CatalogMatchScoring {
         return romanSuffix.find(title.trim())?.let { roman[it.groupValues[1]] }
     }
 
-    fun score(media: CatalogMedia, item: MediaItem): Int {
-        val ours = media.titles.ifEmpty { listOf(media.title) }
-        val theirs = listOfNotNull(item.title, item.englishTitle).filter(String::isNotBlank)
+    fun score(media: CatalogMedia, item: MediaItem): Int = score(
+        ours = media.titles.ifEmpty { listOf(media.title) },
+        startYear = media.startYear,
+        format = media.format,
+        theirs = listOfNotNull(item.title, item.englishTitle).filter(String::isNotBlank),
+        theirYear = item.year,
+        type = item.type,
+    )
+
+    /** [ours] main title first; [theirs] the result's title, then its English title. */
+    fun score(
+        ours: List<String>,
+        startYear: Int?,
+        format: String?,
+        theirs: List<String>,
+        theirYear: Int?,
+        type: String?,
+    ): Int {
+        if (ours.isEmpty() || theirs.isEmpty()) return 0
         var score = TitleMatcher.score(ours, theirs)
-        val year = media.startYear
-        if (year != null && item.year != null) {
-            val diff = abs(year - item.year)
+        if (startYear != null && theirYear != null) {
+            val diff = abs(startYear - theirYear)
             score += when {
                 diff == 0 -> 4
                 diff == 1 -> 0
@@ -84,9 +99,7 @@ object CatalogMatchScoring {
             (theirSeason ?: 1) > 1 && ourSeason == null -> 15
             else -> 0
         }
-        val movie = media.format == "MOVIE"
-        val theirMovie = item.type?.contains("movie", ignoreCase = true)
-        if (theirMovie != null && item.type.isNotBlank() && movie != theirMovie) score -= 10
+        if (!type.isNullOrBlank() && (format == "MOVIE") != type.contains("movie", ignoreCase = true)) score -= 10
         return score.coerceIn(0, 100)
     }
 
@@ -159,6 +172,18 @@ class CatalogMatcher(
         return bestOn(media, matchable(source))?.first
     }
 
+    /** The remembered match for AniList title [anilistId] on [sourceId], if any. */
+    suspend fun storedOn(anilistId: Int, sourceId: Long): MediaMapping? =
+        repository.getMappings(PROVIDER, anilistId.toString()).firstOrNull { it.sourceId == sourceId }
+
+    /** [sourceId]'s search results for [query], best match for [media] first (the source's order without it). */
+    suspend fun searchOn(media: CatalogMedia?, sourceId: Long, query: String): List<MediaItem> {
+        val source = animeSources().firstOrNull { it.id == sourceId } ?: return emptyList()
+        val items = source.host.search(query)
+        val identity = media?.let(AnimeIdentity::from) ?: return items
+        return items.sortedByDescending { AnimeMatch.score(identity, AnimeCandidate.from(it)) }
+    }
+
     /** "Change": the user's pick replaces every earlier match for this title. */
     suspend fun choose(media: CatalogMedia, sourceId: Long, url: String) = remember(media, sourceId, url)
 
@@ -174,7 +199,8 @@ class CatalogMatcher(
                     } catch (_: Exception) {
                         emptyList()
                     }
-                    source to items.sortedByDescending { CatalogMatchScoring.score(media, it) }
+                    val identity = AnimeIdentity.from(media)
+                    source to items.sortedByDescending { AnimeMatch.score(identity, AnimeCandidate.from(it)) }
                 }
             }.awaitAll().filter { it.second.isNotEmpty() }
         }
@@ -184,7 +210,7 @@ class CatalogMatcher(
         return animeOnly(manager.installed.value.orEmpty().values)
     }
 
-    private suspend fun remember(media: CatalogMedia, sourceId: Long, url: String) {
+    suspend fun remember(media: CatalogMedia, sourceId: Long, url: String) {
         val now = System.currentTimeMillis()
         repository.getMappings(PROVIDER, media.id.toString())
             .filter { it.sourceId != sourceId }
@@ -206,7 +232,6 @@ class CatalogMatcher(
         fun animeOnly(sources: Collection<InstalledMediaSource>): List<InstalledMediaSource> = sources
             .filter { source -> source.entry.type.isEmpty() || source.entry.type.any { it.equals("anime", true) } }
             .sortedBy { it.entry.name.lowercase() }
-        private const val CANDIDATES_TO_VERIFY = 2
 
         /**
          * Searches every source with AniList's titles (stopping per source at the first strong hit), then checks the
@@ -219,9 +244,11 @@ class CatalogMatcher(
                 ?.first
         }
 
+        /** [source]'s match for [media] by the AniList rules ([AnimeMatch], docs/anime-match.md), with its score. */
         internal suspend fun bestOn(media: CatalogMedia, source: MatchableSource): Pair<CatalogMatch, Int>? {
-            val scored = mutableListOf<Pair<MediaItem, Int>>()
-            for (query in CatalogMatchScoring.queries(media)) {
+            val identity = AnimeIdentity.from(media)
+            val found = mutableListOf<AnimeCandidate>()
+            for (query in identity.queries()) {
                 val results = try {
                     source.search(query)
                 } catch (e: CancellationException) {
@@ -229,31 +256,20 @@ class CatalogMatcher(
                 } catch (_: Exception) {
                     emptyList()
                 }
-                scored += results.take(8).map { it to CatalogMatchScoring.score(media, it) }
-                if (scored.any { it.second >= CatalogMatchScoring.ACCEPT }) break
+                found += results.take(8).map(AnimeCandidate::from)
+                if (found.any { AnimeMatch.score(identity, it) >= CatalogMatchScoring.ACCEPT }) break
             }
-            val candidates = scored.distinctBy { it.first.url }
-                .filter { it.second >= CatalogMatchScoring.VERIFY_FLOOR }
-                .sortedByDescending { it.second }
-                .take(CANDIDATES_TO_VERIFY)
-            for ((item, score) in candidates) {
-                val malId = if (media.idMal != null) {
-                    try {
-                        source.malId(item.url)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else {
+            val match = AnimeMatch.pick(identity, found) { candidate ->
+                try {
+                    source.malId(candidate.url)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     null
                 }
-                if (CatalogMatchScoring.accept(media, score, malId)) {
-                    val verified = malId != null && malId == media.idMal
-                    return CatalogMatch(source.id, source.name, item.url, item.title, item.cover, verified) to score
-                }
-            }
-            return null
+            } ?: return null
+            val c = match.candidate
+            return CatalogMatch(source.id, source.name, c.url, c.title, c.cover, match.verified) to match.score
         }
     }
 }

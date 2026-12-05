@@ -60,20 +60,17 @@ struct AnimeStremioTests {
     @Test func capabilityAndDefaults() throws {
         let streams = try #require(StremioManifest.parse(Fixtures.data("stremio-anime/stream_addon_manifest.json")))
         #expect(AnimeStremio.support(streams) == .kitsu)
-        #expect(AnimeStremio.useForAnime(streams, stored: nil))
-        #expect(!AnimeStremio.useForAnime(streams, stored: false))
+        #expect(AnimeStremio.usedForAnime(streams))
         let imdbOnly = try manifest(
             #"{"id":"x.imdb","name":"IMDb","types":["movie","series"],"idPrefixes":["tt"],"resources":["stream"]}"#
         )
         #expect(AnimeStremio.support(imdbOnly) == .imdbOnly)
-        #expect(!AnimeStremio.useForAnime(imdbOnly, stored: nil))
-        #expect(AnimeStremio.useForAnime(imdbOnly, stored: true))
+        #expect(AnimeStremio.usedForAnime(imdbOnly))
         let cinemeta = try manifest(
             #"{"id":"c","name":"Cinemeta","types":["movie","series"],"idPrefixes":["tt"],"resources":["catalog","meta"]}"#
         )
         #expect(AnimeStremio.support(cinemeta) == .none)
-        #expect(!AnimeStremio.useForAnime(cinemeta, stored: true))
-        #expect(AnimeStremio.defaultsKey("com.stremio.streams.addon") == "stremio.anime.com.stremio.streams.addon")
+        #expect(!AnimeStremio.usedForAnime(cinemeta))
     }
 
     @Test func eachAddonIsAskedForTheIdItTakes() throws {
@@ -136,5 +133,18 @@ struct AnimeStremioTests {
         ])
         let kinds = AnimeStremio.classified(result, title: "Show", asked: .sub).playable.map(\.stream.kind)
         #expect(kinds == [.sub, .dub, .sub])
+    }
+
+    @Test func cinemetaSearchNeedsTheExactTitleAndYear() {
+        let json = Data("""
+        {"metas":[{"id":"tt0000001","name":"Overgeared Origins","releaseInfo":"2024-"},
+        {"id":"tt0000002","name":"Overgeared","releaseInfo":"2019"},
+        {"id":"tt0000003","imdb_id":"tt0000003","name":"overgeared","releaseInfo":"2024-"}]}
+        """.utf8)
+        #expect(AnimeStremio.cinemetaIMDb(searchJSON: json, titles: ["Overgeared"], year: 2024) == "tt0000003")
+        #expect(AnimeStremio.cinemetaIMDb(searchJSON: json, titles: ["Overgeared"], year: 2023) == nil)
+        #expect(AnimeStremio.cinemetaIMDb(searchJSON: json, titles: ["Overgeared"], year: nil) == nil)
+        #expect(AnimeStremio.cinemetaSearchURL(title: "Re:Zero 2", movie: false)?.absoluteString
+            == "https://v3-cinemeta.strem.io/catalog/series/top/search=Re%3AZero%202.json")
     }
 }

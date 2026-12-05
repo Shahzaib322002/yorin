@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Captions from '@lucide/svelte/icons/captions';
   import Check from '@lucide/svelte/icons/check';
   import Layers from '@lucide/svelte/icons/layers';
   import ListVideo from '@lucide/svelte/icons/list-video';
@@ -11,14 +10,16 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { keys } from '$lib/keys/scopes.svelte';
-  import { episodeCode } from '$lib/media/format';
+  import SourcePicker from '$lib/media/SourcePicker.svelte';
   import StreamList from '$lib/media/StreamList.svelte';
+  import EpisodesPanel from '$lib/player/EpisodesPanel.svelte';
   import IntroScreen from '$lib/player/IntroScreen.svelte';
   import PlayerView from '$lib/player/PlayerView.svelte';
   import SidePanel from '$lib/player/SidePanel.svelte';
   import { formatTime } from '$lib/player/model.svelte';
   import { isPopout, playback } from '$lib/player/playback.svelte';
   import { skipLabel } from '$lib/player/logic';
+  import { isSubtitleFile } from '$lib/player/subtitle-langs';
   import { isTauri } from '$lib/platform';
   import { mediaApi } from '$lib/media';
   import type { WatchChoices } from '$lib/media/types';
@@ -41,7 +42,9 @@
     if (p.session && model.ticking) startedSession = p.session.sessionId;
   });
   const intro = $derived(
-    !p.fatal && model.phase !== 'error' && (!p.session || startedSession !== p.session.sessionId),
+    !p.fatal &&
+      (model.phase !== 'error' || p.p2pHolding) &&
+      (!p.session || startedSession !== p.session.sessionId),
   );
 
   let tracksOpen = $state(false);
@@ -100,11 +103,43 @@
     await p.popOut();
   }
 
+  // Where to watch over the player (Play pressed with "Always ask", or the last source had nothing or failed).
+  let askOpen = $state(false);
+  $effect(() => {
+    if (p.ask) askOpen = true;
+  });
+
   function openSources() {
     tracksOpen = false;
     p.langNotice = null;
     sourcesOpen = true;
   }
+
+  // A subtitle file dropped on the player loads like "Load subtitle file…" (Tauri gives real paths).
+  let dropping = $state(false);
+  $effect(() => {
+    if (!isTauri) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
+      const un = await getCurrentWebview().onDragDropEvent((e) => {
+        const d = e.payload;
+        if (d.type === 'enter') dropping = d.paths.some(isSubtitleFile);
+        else if (d.type === 'leave') dropping = false;
+        else if (d.type === 'drop') {
+          dropping = false;
+          const file = d.paths.find(isSubtitleFile);
+          if (file) void p.loadSubtitleFile(file);
+        }
+      });
+      if (gone) un();
+      else off = un;
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  });
 
   $effect(() =>
     keys.push('watch', [
@@ -133,6 +168,8 @@
         category: (query.get('category') as 'sub' | 'dub' | null) ?? null,
         at: t != null && t !== '' ? Number(t) : null,
         engine: query.get('engine'),
+        press: (query.get('press') as 'play' | 'ask' | null) ?? null,
+        mediaId: query.get('media') ? Number(query.get('media')) : null,
       });
     }
     return () => {
@@ -154,6 +191,7 @@
   keepAwake={episodesOpen || sourcesOpen || p.countdown != null}
   bind:tracksOpen
   bind:statsOpen
+  subtitleTools={p}
 >
   {#snippet tools()}
     {#if isPopout}
@@ -223,7 +261,7 @@
         title={p.seriesTitle || p.intro?.title || ''}
         logoUrl={p.intro?.logoUrl}
         backdropUrl={p.intro?.backdropUrl}
-        status={p.p2pText}
+        status={p.p2pLoading ?? p.p2pText}
       />
     {/if}
     {#if p.fatal}
@@ -277,51 +315,40 @@
         <span class="cur">{p.badge}</span>
       </button>
     </section>
-    <section class="more">
-      <h3>More subtitles</h3>
-      {#if p.moreSubs === null}
-        <button class="prow" onclick={() => void p.findMoreSubtitles()} disabled={p.moreLoading}>
-          <Captions size={16} />
-          <span>{p.moreLoading ? 'Searching OpenSubtitles…' : 'More subtitles…'}</span>
-        </button>
-      {:else if p.moreSubs.length === 0}
-        <p class="empty">No other subtitles found</p>
-      {:else}
-        {#each p.moreSubs as s (s.id)}
-          <button
-            class="prow"
-            onclick={() => {
-              tracksOpen = false;
-              void p.addSubtitle(s);
-            }}
-          >
-            <span>{s.label}</span>
-            {#if p.extraSubs.some((x) => x.id === s.id)}<Check size={15} />{/if}
-          </button>
-        {/each}
-      {/if}
-    </section>
   {/snippet}
 </PlayerView>
 
-<SidePanel bind:open={episodesOpen} title="Episodes">
-  {#each p.ordered as e (e.id)}
-    <button
-      class="prow ep"
-      class:on={e.id === p.episodeId}
-      onclick={() => {
-        if (e.id === p.episodeId) return;
-        episodesOpen = false;
-        void p.playEpisode(e.id);
-      }}
-    >
-      <span class="code">{p.session ? episodeCode(p.session.kind, e) : ''}</span>
-      <span class="name">{e.name}</span>
-      {#if e.id === p.episodeId}<span class="now">Playing</span>{:else if e.seen}<Check size={15} />{/if}
-    </button>
-  {:else}
-    <p class="empty">Loading episodes…</p>
-  {/each}
+{#if p.ask}
+  <SourcePicker
+    bind:open={askOpen}
+    mediaId={p.ask.mediaId}
+    episodeId={p.episodeId}
+    heading={p.intro?.title ? `Where to watch ${p.intro.title}` : 'Where to watch'}
+    category={p.category}
+    autoplay={p.ask.autoplay}
+    note={p.ask.note}
+    onchoose={(s) => p.chooseFromSheet(s)}
+    ondismiss={() => void close()}
+  />
+{/if}
+
+{#if dropping}
+  <div class="subdrop" aria-hidden="true">
+    <div>
+      <strong>Drop to load subtitles</strong><span>.srt, .vtt, .ass, .ssa, .sub or a zipped .srt</span>
+    </div>
+  </div>
+{/if}
+
+<SidePanel bind:open={episodesOpen} title="Episodes" width={420}>
+  <EpisodesPanel
+    episodes={p.episodes}
+    playingId={p.episodeId}
+    onplay={(id) => {
+      episodesOpen = false;
+      void p.playEpisode(id);
+    }}
+  />
 </SidePanel>
 
 <SidePanel bind:open={sourcesOpen} title="Sources" width={520}>
@@ -342,6 +369,9 @@
   {#if p.session}
     <StreamList
       streams={p.allStreams}
+      providers={p.sourceProviders}
+      pending={p.sourcesPending}
+      onretry={() => p.refreshSources()}
       currentId={p.session.stream.id}
       tone="glass"
       onchoose={(s) => {
@@ -372,6 +402,29 @@
 </SidePanel>
 
 <style>
+  .subdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 0.55);
+    pointer-events: none;
+  }
+  .subdrop div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 28px 40px;
+    border: 2px dashed rgb(255 255 255 / 0.6);
+    border-radius: 22px;
+    color: #fff;
+    font: 500 13px/1.3 var(--font-sans);
+  }
+  .subdrop strong {
+    font-size: 18px;
+  }
   .switch-head {
     margin: 18px 4px 6px;
     font-size: 12px;
@@ -564,33 +617,6 @@
   }
   .dead span {
     color: rgb(255 255 255 / 0.7);
-  }
-  .ep .code {
-    min-width: 54px;
-    font-weight: 700;
-    color: rgb(255 255 255 / 0.65);
-  }
-  .ep.on .code {
-    color: #fff;
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .now {
-    font: 700 11px/1 var(--font-sans);
-    padding: 4px 8px;
-    border-radius: 8px;
-    background: #fff;
-    color: #111;
-  }
-  .empty {
-    padding: 8px 10px;
-    color: rgb(255 255 255 / 0.55);
-    font-size: 13px;
   }
   .seg {
     display: flex;

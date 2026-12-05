@@ -29,7 +29,7 @@ let package = Package(
         // Models, the `Source` protocol and source-ID generation.
         .target(name: "MangaCore"),
 
-        // HTTP, HTML, JavaScript, WebView and image-transform services that sources run on.
+        // HTTP, HTML, JavaScript, WebView and image-transform services that sources run on, and the ZIP reader.
         .target(
             name: "SourceRuntime",
             dependencies: ["MangaCore", "SwiftSoup"]
@@ -73,11 +73,18 @@ let package = Package(
 
         // Media (anime) sources: one JavaScriptCore context per source running the extension repo's
         // media prelude (docs/MEDIA-HOST.md there), the `__mediaHost` bridge, and the media repo client.
-        // See docs/media-runtime.md.
+        // See docs/media-runtime.md. Also the host for Nuvio-format stream plugins (`Nuvio/`).
         .target(
             name: "MediaRuntime",
-            dependencies: ["MediaCore", "SourceRuntime", "MangaData"],
-            resources: [.copy("Resources/media-prelude.js"), .copy("Resources/media-prelude.sha256")]
+            dependencies: ["MediaCore", "SourceRuntime", "MangaData", "SwiftSoup"],
+            resources: [
+                .copy("Resources/media-prelude.js"), .copy("Resources/media-prelude.sha256"),
+                // Nuvio-format plugins (docs/NUVIO_PLUGINS.md): the desktop's prelude and crypto-js 4.2.0, unmodified.
+                .copy("Resources/nuvio-prelude.js"), .copy("Resources/crypto-js.js"),
+                .copy("Resources/crypto-js.LICENSE"),
+                // SkyStream-format plugins (docs/CLOUDSTREAM_SKYSTREAM.md): the desktop's adapter, byte for byte.
+                .copy("Resources/skystream.js"),
+            ]
         ),
 
         // Optional Yorin accounts (both app builds): sign-in (OAuth PKCE, QR sign-in), the session in the Keychain,
@@ -100,7 +107,7 @@ let package = Package(
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore"]),
         .testTarget(
             name: "MediaRuntimeTests",
-            dependencies: ["MediaRuntime", "MediaCore", "MangaData", "TestSupport"],
+            dependencies: ["MediaRuntime", "MediaCore", "MangaData", "SourceRuntime", "TestSupport"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(name: "MangaSyncTests", dependencies: ["MangaSync", "MangaData"]),
@@ -110,7 +117,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AixRuntimeTests",
-            dependencies: ["AixRuntime", "TestSupport"],
+            dependencies: ["AixRuntime", "SourceRuntime", "TestSupport"],
             resources: [.copy("Fixtures")]
         ),
     ],

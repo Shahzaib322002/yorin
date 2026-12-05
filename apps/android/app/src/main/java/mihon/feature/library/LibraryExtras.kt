@@ -88,9 +88,13 @@ enum class TrackBadge {
 
         /** The most settled status among a series' tracker entries. */
         fun summary(tracks: List<Track>, trackerManager: TrackerManager): TrackBadge? =
-            tracks.mapNotNull { track ->
+            all(tracks, trackerManager).maxOrNull()
+
+        /** Every status a series has on its trackers. */
+        fun all(tracks: List<Track>, trackerManager: TrackerManager): Set<TrackBadge> =
+            tracks.mapNotNullTo(HashSet()) { track ->
                 from(trackerManager.get(track.trackerId)?.getStatus(track.status))
-            }.maxOrNull()
+            }
     }
 }
 

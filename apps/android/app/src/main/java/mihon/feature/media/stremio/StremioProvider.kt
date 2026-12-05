@@ -6,6 +6,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.SharedStep
+import mihon.feature.media.core.StreamLane
 import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.core.SubtitleRef
 import mihon.feature.media.core.VideoFileHints
@@ -98,6 +100,46 @@ class StremioProvider(
                 }
             }
         }.awaitAll().fold(StreamOffer.EMPTY, StreamOffer::plus)
+    }
+
+    /**
+     * One lane per add-on that answers one of [refs] (asked for the first it answers), in add-on order; [only] narrows
+     * the add-ons asked and [could] drops those that answer none of the ids [refs] can hold. [refs] may be worked out
+     * later: the lanes show at once and wait for them.
+     */
+    suspend fun lanes(
+        refs: SharedStep<List<StremioRef>>,
+        keyPrefix: String,
+        only: ((InstalledAddon) -> Boolean)? = null,
+        could: (InstalledAddon) -> Boolean = { true },
+    ): List<StreamLane> = addons.enabled()
+        .filter { it.manifest.has("stream") && only?.invoke(it) != false && could(it) }
+        .map { addon ->
+            StreamLane(key = "addon:${addon.url}|$keyPrefix", name = addon.name, timeoutMs = streamTimeoutMs) {
+                val ref = refs.get().firstOrNull { addon.manifest.answers("stream", it.type, it.id) }
+                    ?: return@StreamLane StreamOffer.EMPTY
+                try {
+                    val streams = client.streams(addon.url, ref.type, ref.id)
+                    addons.record(addon, null)
+                    StremioStreams.offer(addon.name, streams)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    addons.record(addon, e)
+                    throw e
+                }
+            }
+        }
+
+    /** Lanes for a library url (`type/id`). */
+    suspend fun lanes(episodeUrl: String): List<StreamLane> {
+        val ref = StremioRef.parse(episodeUrl) ?: return emptyList()
+        return lanes(
+            SharedStep {
+                listOf(ref)
+            },
+            ref.url,
+        ) { addon -> addon.manifest.answers("stream", ref.type, ref.id) }
     }
 
     /** Enabled stream add-ons, in the user's order. */

@@ -1,0 +1,131 @@
+{
+  "about": "Anime where-to-watch matching (docs/anime-match.md): an AniList identity against one source's search results. 'malIds' is what the source's detail page reports per result URL (asked only for the results the rules check). The answer key is answers.json. Titles are public AniList data; URLs are synthetic.",
+  "cases": [
+    {
+      "name": "exact-romaji",
+      "identity": { "anilistId": 154587, "malId": 52991, "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "synonyms": ["Frieren at the Funeral"], "year": 2023, "format": "TV", "episodes": 28 },
+      "candidates": [
+        { "url": "/a/frieren-mini", "title": "Sousou no Frieren: Mini Anime", "year": "2023", "type": "ONA", "episodes": 10 },
+        { "url": "/a/frieren", "title": "Sousou no Frieren", "year": "2023", "type": "TV", "episodes": 28 }
+      ],
+      "malIds": { "/a/frieren": 52991, "/a/frieren-mini": 56885 }
+    },
+    {
+      "name": "english-listing",
+      "identity": { "anilistId": 154587, "malId": 52991, "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "synonyms": [], "year": 2023, "format": "TV", "episodes": 28 },
+      "candidates": [
+        { "url": "/e/frieren", "title": "Frieren: Beyond Journey's End", "year": "2023" }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "native-listing",
+      "identity": { "anilistId": 154587, "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "synonyms": [], "year": 2023, "format": "TV", "episodes": 28 },
+      "candidates": [
+        { "url": "/n/other", "title": "薬屋のひとりごと" },
+        { "url": "/n/frieren", "title": "葬送のフリーレン" }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "second-season",
+      "identity": { "anilistId": 145064, "malId": 51009, "romaji": "Jujutsu Kaisen 2nd Season", "english": "JUJUTSU KAISEN Season 2", "native": "呪術廻戦 第2期", "synonyms": [], "year": 2023, "format": "TV", "episodes": 23 },
+      "candidates": [
+        { "url": "/j/1", "title": "Jujutsu Kaisen", "year": "2020", "type": "TV", "episodes": 24 },
+        { "url": "/j/0", "title": "Jujutsu Kaisen 0", "year": "2021", "type": "Movie", "episodes": 1 },
+        { "url": "/j/2", "title": "Jujutsu Kaisen Season 2", "year": "2023", "type": "TV", "episodes": 23 }
+      ],
+      "malIds": { "/j/2": 51009, "/j/1": 40748 }
+    },
+    {
+      "name": "movie-format",
+      "identity": { "anilistId": 131573, "malId": 48561, "romaji": "Jujutsu Kaisen 0", "english": "JUJUTSU KAISEN 0", "native": "劇場版 呪術廻戦 0", "synonyms": [], "year": 2021, "format": "MOVIE", "episodes": 1 },
+      "candidates": [
+        { "url": "/j/1", "title": "Jujutsu Kaisen", "year": "2020", "type": "TV", "episodes": 24 },
+        { "url": "/j/0", "title": "Jujutsu Kaisen 0", "year": "2021", "type": "Movie", "episodes": 1 }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "mal-verifies-a-weak-title",
+      "identity": { "anilistId": 108465, "malId": 39535, "romaji": "Mushoku Tensei: Isekai Ittara Honki Dasu", "english": "Mushoku Tensei: Jobless Reincarnation", "native": "無職転生 ～異世界行ったら本気だす～", "synonyms": [], "year": 2021, "format": "TV", "episodes": 11 },
+      "candidates": [
+        { "url": "/m/1", "title": "Mushoku Tensei", "year": "2021", "type": "TV" }
+      ],
+      "malIds": { "/m/1": 39535 }
+    },
+    {
+      "name": "weak-title-without-mal-id",
+      "identity": { "anilistId": 108465, "romaji": "Mushoku Tensei: Isekai Ittara Honki Dasu", "english": "Mushoku Tensei: Jobless Reincarnation", "native": "無職転生 ～異世界行ったら本気だす～", "synonyms": [], "year": 2021, "format": "TV", "episodes": 11 },
+      "candidates": [
+        { "url": "/m/1", "title": "Mushoku Tensei", "year": "2021", "type": "TV" }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "different-mal-id-rejects-a-perfect-title",
+      "identity": { "anilistId": 1, "malId": 1, "romaji": "Cowboy Bebop", "english": "Cowboy Bebop", "native": "カウボーイビバップ", "synonyms": [], "year": 1998, "format": "TV", "episodes": 26 },
+      "candidates": [
+        { "url": "/c/movie", "title": "Cowboy Bebop", "year": "1998" },
+        { "url": "/c/tv", "title": "Cowboy Bebop", "year": "1998", "type": "TV" }
+      ],
+      "malIds": { "/c/movie": 5, "/c/tv": 1 }
+    },
+    {
+      "name": "remake-by-year",
+      "identity": { "anilistId": 105334, "malId": 38680, "romaji": "Fruits Basket (2019)", "english": "Fruits Basket", "native": "フルーツバスケット", "synonyms": [], "year": 2019, "format": "TV", "episodes": 25 },
+      "candidates": [
+        { "url": "/f/2001", "title": "Fruits Basket", "year": "2001", "type": "TV", "episodes": 26 },
+        { "url": "/f/2019", "title": "Fruits Basket", "year": "2019", "type": "TV", "episodes": 25 }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "episode-count-tells-versions-apart",
+      "identity": { "anilistId": 136, "malId": 136, "romaji": "HUNTER×HUNTER", "english": "Hunter x Hunter", "native": "HUNTER×HUNTER", "synonyms": [], "year": 1999, "format": "TV", "episodes": 62 },
+      "candidates": [
+        { "url": "/h/2011", "title": "Hunter x Hunter", "episodes": 148 },
+        { "url": "/h/1999", "title": "Hunter x Hunter", "episodes": 62 }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "repeated-url-counts-once",
+      "identity": { "anilistId": 21, "malId": 21, "romaji": "ONE PIECE", "english": "ONE PIECE", "native": "ONE PIECE", "synonyms": [], "year": 1999, "format": "TV" },
+      "candidates": [
+        { "url": "/o/1", "title": "One Piece", "year": "1999" },
+        { "url": "/o/1", "title": "One Piece (Dub)", "year": "1999" },
+        { "url": "/o/film", "title": "One Piece Film: Red", "year": "2022", "type": "Movie" }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "nothing-confident",
+      "identity": { "anilistId": 19, "malId": 19, "romaji": "MONSTER", "english": "Monster", "native": "MONSTER", "synonyms": [], "year": 2004, "format": "TV", "episodes": 74 },
+      "candidates": [
+        { "url": "/x/1", "title": "Monster Musume no Iru Nichijou", "year": "2015" },
+        { "url": "/x/2", "title": "Monster Strike", "year": "2016" }
+      ],
+      "malIds": { "/x/1": 30307, "/x/2": 32182 }
+    },
+    {
+      "name": "synonym-hit",
+      "identity": { "anilistId": 101922, "malId": 38000, "romaji": "Kimetsu no Yaiba", "english": "Demon Slayer: Kimetsu no Yaiba", "native": "鬼滅の刃", "synonyms": ["KnY"], "year": 2019, "format": "TV", "episodes": 26 },
+      "candidates": [
+        { "url": "/k/1", "title": "Demon Slayer", "englishTitle": "Demon Slayer: Kimetsu no Yaiba", "year": "2019", "type": "TV", "episodes": 26 }
+      ],
+      "malIds": {}
+    },
+    {
+      "name": "no-results",
+      "identity": { "anilistId": 1, "malId": 1, "romaji": "Cowboy Bebop", "year": 1998, "format": "TV", "episodes": 26, "synonyms": [] },
+      "candidates": [],
+      "malIds": {}
+    }
+  ],
+  "queries": [
+    { "name": "skips-repeated-words", "identity": { "anilistId": 101922, "romaji": "Kimetsu no Yaiba", "english": "Demon Slayer: Kimetsu no Yaiba", "native": "鬼滅の刃", "synonyms": ["KnY", "Kimetsu no Yaiba"] }, "max": 3 },
+    { "name": "same-title-twice", "identity": { "anilistId": 1, "romaji": "Cowboy Bebop", "english": "Cowboy Bebop", "synonyms": ["COWBOY BEBOP"] }, "max": 3 },
+    { "name": "at-most-max", "identity": { "anilistId": 2, "romaji": "Alpha", "english": "Beta", "synonyms": ["Gamma", "Delta"] }, "max": 3 }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "comment": "What the test server answers, in the format of contracts/fixtures/nuvio/server/routes.json: a request matches a route by method and full URL (query included); a route with requireHeaders answers 403 when one is missing or different (names case-insensitive). Anything else is 404 with an empty body. Bodies are files next to this one.",
+  "routes": [
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/repo.json",
+      "contentType": "application/json",
+      "file": "../repo/repo.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/plugins.json",
+      "contentType": "application/json",
+      "file": "../repo/dist/plugins.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/more.json",
+      "contentType": "application/json",
+      "file": "../repo/dist/more.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/anime-only.json",
+      "contentType": "application/json",
+      "file": "../repo/dist/anime-only.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.json.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.json.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.html.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.html.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.torrent.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.torrent.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.fails.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.fails.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.captcha.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.captcha.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.slow.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.slow.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.bundle.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.bundle.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://sky.example.test/repo/dist/test.yorin.sky.anime.sky",
+      "contentType": "application/zip",
+      "file": "../repo/dist/test.yorin.sky.anime.sky"
+    },
+    {
+      "method": "GET",
+      "url": "https://cs.example.test/cloudstream/repo.json",
+      "contentType": "application/json",
+      "file": "../cloudstream/repo.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://cs.example.test/cloudstream/plugins.json",
+      "contentType": "application/json",
+      "file": "../cloudstream/plugins.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/search?q=Example%20Movie",
+      "contentType": "application/json",
+      "file": "api-search-example-movie.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/search?q=Example%20Show",
+      "contentType": "application/json",
+      "file": "api-search-example-show.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/search?q=Exemplo%20de%20S%C3%A9rie",
+      "contentType": "application/json",
+      "file": "api-search-empty.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/search?q=Nothing%20Here",
+      "contentType": "application/json",
+      "file": "api-search-empty.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/title/m1",
+      "contentType": "application/json",
+      "file": "api-title-m1.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/title/s1",
+      "contentType": "application/json",
+      "file": "api-title-s1.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/title/s7",
+      "contentType": "application/json",
+      "file": "api-title-s7.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/streams/m1-full",
+      "contentType": "application/json",
+      "file": "api-streams-m1-full.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/streams/s2e1",
+      "contentType": "application/json",
+      "file": "api-streams-s2e1.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://api.sky.example.test/streams/s7e2",
+      "contentType": "application/json",
+      "file": "api-streams-s7e2.json",
+      "requireHeaders": {
+        "X-Sky-Key": "fixture"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://www.sky.example.test/?s=Example%20Movie",
+      "contentType": "text/html; charset=utf-8",
+      "file": "html-search.html",
+      "requireHeaders": {
+        "User-Agent": "SkyFixture/1.0"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://www.sky.example.test/movie/example-movie-2020/",
+      "contentType": "text/html; charset=utf-8",
+      "file": "html-movie-2020.html",
+      "requireHeaders": {
+        "User-Agent": "SkyFixture/1.0"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://torrent.sky.example.test/api?query=Example%20Movie",
+      "contentType": "application/json",
+      "file": "torrent-search.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://one.sky.example.test/find?q=Example%20Show",
+      "contentType": "application/json",
+      "file": "bundle-one.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://two.sky.example.test/Feed%20Two!/find?q=Example%20Show",
+      "contentType": "application/json",
+      "file": "bundle-two.json"
+    }
+  ]
+}

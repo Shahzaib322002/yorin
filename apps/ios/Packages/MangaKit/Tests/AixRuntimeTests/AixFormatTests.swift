@@ -2,6 +2,7 @@ import Foundation
 import MangaCore
 import Testing
 @testable import AixRuntime
+import SourceRuntime
 
 /// Package, source list, filter, setting and defaults formats, without running any WebAssembly.
 struct AixFormatTests {

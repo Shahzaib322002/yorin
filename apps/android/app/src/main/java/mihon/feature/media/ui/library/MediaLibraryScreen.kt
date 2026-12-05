@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.account.LibraryFriendsRow
+import mihon.feature.media.jellyfin.ui.AddServerSheet
 import mihon.feature.media.seasons.SeasonBadge
 import mihon.feature.media.tracking.ui.TrackBadgeDot
 import mihon.feature.media.ui.MediaMode
@@ -128,6 +130,21 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val showContinue by prefs.libraryShowContinue.collectAsState()
     val groupSeasons by prefs.libraryGroupSeasons.collectAsState()
     val launcher = graph.mediaPlaybackLauncher
+    val servers = rememberLibraryServers()
+    val serverIds = remember(servers) { servers.map { it.sourceId }.toSet() }
+    val serversById = remember(servers) { servers.associateBy { it.sourceId } }
+    val sourcePreference = remember(mode) { prefs.librarySource(mode) }
+    val sourceRaw by sourcePreference.collectAsState()
+    val sourceFilter = remember(sourceRaw, serverIds) { LibraryServers.parse(sourceRaw, serverIds) }
+    var addingServer by rememberSaveable { mutableStateOf(false) }
+    // A server chip shows that server's own library, not only the titles saved from it.
+    val shownServer = (sourceFilter as? SourceFilter.Server)?.let { serversById[it.sourceId] }
+    val serverLibrary = shownServer?.let { server ->
+        key(server.sourceId) { rememberServerLibrary(server, mode, tvFilter) }
+    }
+    val savedOnServer = remember(state.entries, shownServer) {
+        shownServer?.let { ServerLibrary.saved(state.entries, it.sourceId) }.orEmpty()
+    }
     val refreshing by remember { MediaUpdateJob.isRunning(context) }.collectAsState(initial = false)
 
     LifecycleResumeEffect(Unit) {
@@ -135,8 +152,12 @@ fun MediaLibraryScreen(mode: MediaMode) {
         onPauseOrDispose {}
     }
 
-    val entries = remember(state.entries, mode, tvFilter) {
-        state.entries.filter { MediaLibraryGrouping.matches(it.media, mode, tvFilter) }
+    val entries = remember(state.entries, mode, tvFilter, sourceFilter, serverIds) {
+        LibraryServers.filter(
+            state.entries.filter { MediaLibraryGrouping.matches(it.media, mode, tvFilter) },
+            sourceFilter,
+            serverIds,
+        )
     }
     val allLabel = stringResource(MR.strings.all)
     val titles by rememberTitleAliasState()
@@ -165,7 +186,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val play: (MediaLibraryEntry) -> Unit = { entry ->
         scope.launch {
             try {
-                launcher.play(context, entry.media, entry.resume?.id)
+                launcher.pressPlay(context, entry.media, entry.resume?.id)
             } catch (e: Exception) {
                 snackbar.showSnackbar(mediaErrorMessage(context, e))
             }
@@ -218,9 +239,10 @@ fun MediaLibraryScreen(mode: MediaMode) {
     ) { padding ->
         when {
             state.loading -> LoadingScreen(Modifier.padding(padding))
-            state.entries.none { it.media.kind in mode.kinds } -> MediaLibraryEmpty(mode, Modifier.padding(padding)) {
-                navigator.push(MediaExtensionsScreen())
-            }
+            state.entries.none { it.media.kind in mode.kinds } && servers.isEmpty() ->
+                MediaLibraryEmpty(mode, Modifier.padding(padding)) {
+                    navigator.push(MediaExtensionsScreen())
+                }
             else -> PullRefresh(
                 refreshing = refreshing,
                 enabled = true,
@@ -252,6 +274,15 @@ fun MediaLibraryScreen(mode: MediaMode) {
                             )
                         }
                     }
+                    if (servers.isNotEmpty() && selection.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "servers") {
+                            YourServersRow(
+                                servers = servers,
+                                onOpen = { navigator.openServer(it) },
+                                onAdd = { addingServer = true },
+                            )
+                        }
+                    }
                     if (selection.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "friends") { LibraryFriendsRow() }
                     }
@@ -259,6 +290,19 @@ fun MediaLibraryScreen(mode: MediaMode) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
                             ContinueWatchingRow(continueWatching, onPlay = play, onOpen = open)
                         }
+                    }
+                    if (servers.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "sources") {
+                            SourceFilterCapsules(
+                                servers = servers,
+                                selected = sourceFilter,
+                                onSelect = { sourcePreference.set(LibraryServers.format(it)) },
+                            )
+                        }
+                    }
+                    if (shownServer != null && serverLibrary != null) {
+                        serverTitleItems(shownServer, serverLibrary, savedOnServer) { navigator.push(it) }
+                        return@LazyVerticalGrid
                     }
                     item(span = { GridItemSpan(maxLineSpan) }, key = "tabs") {
                         CategoryCapsules(
@@ -292,6 +336,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
                             onClick = { if (selection.isEmpty()) open(entry) else toggle(entry) },
                             onLongClick = { toggle(entry) },
                             overlay = {
+                                serversById[entry.media.sourceId]?.let { SourceBadge(it) }
                                 TrackBadgeDot(entry.trackBadge)
                                 if (entry.media.id in selection) SelectedOverlay()
                             },
@@ -317,6 +362,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
             onEditCategories = { navigator.push(MediaCategoriesScreen()) },
         )
     }
+    if (addingServer) AddServerSheet(onDismissRequest = { addingServer = false })
     if (displaySheet) {
         MediaLibraryDisplaySheet(
             sort = sort,
@@ -413,69 +459,6 @@ private fun RowScope.SelectionAction(icon: ImageVector, label: String, onClick: 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp),
-        )
-    }
-}
-
-@Composable
-internal fun ContinueWatchingRow(
-    entries: List<MediaLibraryEntry>,
-    onPlay: (MediaLibraryEntry) -> Unit,
-    onOpen: (MediaLibraryEntry) -> Unit,
-    showHeader: Boolean = true,
-    horizontalPadding: Dp = 4.dp,
-) {
-    Column(Modifier.padding(bottom = 8.dp)) {
-        if (showHeader) GroupedSectionHeader(stringResource(MR.strings.media_continue_watching))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(entries, key = { it.media.id }) { entry ->
-                ContinueCard(entry, onPlay = { onPlay(entry) }, onOpen = { onOpen(entry) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueCard(entry: MediaLibraryEntry, onPlay: () -> Unit, onOpen: () -> Unit) {
-    val episode = entry.resume ?: return
-    val haptic = LocalHapticFeedback.current
-    val label = episodeLabel(episode.seasonNumber, episode.episodeNumber)
-    val left = remainingText(episode.positionMs, episode.durationMs)
-    val line = listOfNotNull(label, left?.let { stringResource(MR.strings.media_time_left, it) }).joinToString(" · ")
-    val description = stringResource(MR.strings.media_resume_description, entry.media.title, line)
-    Column(
-        modifier = Modifier
-            .width(232.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onPlay()
-            }
-            .semantics(mergeDescendants = true) { contentDescription = description },
-    ) {
-        val progress = if (episode.durationMs > 0) episode.positionMs.toFloat() / episode.durationMs else 0f
-        MediaStill(
-            url = episode.previewUrl ?: entry.media.backgroundUrl ?: entry.media.thumbnailUrl,
-            progress = progress,
-            showPlay = true,
-        )
-        Text(
-            text = displayTitle(entry.media.title, entry.media.titleKind),
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .clickable(onClick = onOpen),
-        )
-        Text(
-            text = line,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
     }
 }

@@ -370,6 +370,11 @@ export const mockTrackingApi: TrackingApi = {
     ),
   because: async (mode) =>
     ['Spring', 'Agent 327'].map((n) => card(n, mode === 'manga' ? 'manga' : 'anime', 'Sintel')),
+  trending: async (mode, page) => {
+    const names = ['Sintel', 'Spring', 'Agent 327', 'Cosmos Laundromat', 'Pepper&Carrot', 'Big Buck Bunny'];
+    if (page > 3) return [];
+    return names.map((n) => card(page > 1 ? `${n} ${page}` : n, mode === 'manga' ? 'manga' : 'anime'));
+  },
   tmdbKeySet: async () => false,
   setTmdbKey: async () => {},
   // Made-up English titles for two of the mock library's series, so the switch shows something in the browser.

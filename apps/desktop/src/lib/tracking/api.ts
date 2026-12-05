@@ -44,6 +44,8 @@ export interface TrackingApi {
   discoverRows(mode: string): Promise<DiscoverRow[]>;
   schedule(from: number, days: number): Promise<AiringSlot[]>;
   because(mode: string): Promise<DiscoverCard[]>;
+  /** AniList trending for `anime` or `manga`, one 1-based page (Search's "Popular anime"). */
+  trending(mode: string, page: number): Promise<DiscoverCard[]>;
   tmdbKeySet(): Promise<boolean>;
   setTmdbKey(key: string | null): Promise<void>;
 

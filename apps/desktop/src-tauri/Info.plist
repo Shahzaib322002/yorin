@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Tauri merges this into the macOS bundle's Info.plist. macOS 15+ asks before an app talks to devices on the
+	     local network (Suwayomi, Jellyfin/Emby, WebDAV/SMB shares, Continue on…); this is the text of that prompt. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Yorin connects to servers on your network, such as Suwayomi, Jellyfin, Emby and shared folders.</string>
+</dict>
+</plist>

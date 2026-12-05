@@ -50,6 +50,45 @@ yorin.account.key=sb_publishable_YOUR_KEY
 the file. The key is the project's publishable key, never a service-role key. Please don't point forks at the
 official Yorin project.
 
+## Torrent streaming
+
+The same feature as desktop's (`apps/desktop/README.md`, "Torrent streaming"), with one difference the owner chose:
+it is on by default, but "Only when a VPN is connected" is on by default too, so without a VPN torrents stay hidden.
+The first torrent the user picks shows a one-time warning that everyone in the torrent can see their IP address
+(Play or Cancel). Settings › Anime, Movies & TV › Torrent streaming (also found by searching settings for "torrent",
+"magnet", "P2P" or "VPN") turns it off. Only streams that Stremio add-ons already return are played (`infoHash` +
+`fileIdx` + `sources`, or `magnet:` links); there is no torrent search and downloads never use torrents.
+
+- **Engine:** `torrent-core/` (Rust, `libyorin_torrent_jni.so`) wraps the desktop's `yorin-torrent` crate (librqbit
+  9.1.0): the session never listens (no port, UPnP or local discovery), upload is off (`disable-upload`), only the
+  chosen file is downloaded, and closing a stream deletes the torrent and its data. A loopback server serves the file
+  at `http://127.0.0.1:<port>/t/<random token>/<name>` with byte ranges for ExoPlayer. HTTPS trackers are not used
+  (the engine has no TLS on Android); UDP trackers and DHT find the peers.
+- **Gate** (`mihon.feature.media.torrent`): torrents are listed and started only with the setting on and, with "Only
+  when a VPN is connected", while the active network has `TRANSPORT_VPN`. Otherwise the picker keeps
+  "N torrent streams hidden" ("· Needs a VPN" when the VPN is why). While a torrent plays the VPN is checked every
+  4 s; losing it pauses the torrent (the player then moves on to a web stream), its return resumes it.
+- **Picker and player:** torrents are listed under "Torrents (P2P)" after every web and debrid stream (phone sheet
+  and TV panel), never autoplay, prefetch or fail over into each other; picking one starts it, the player shows a P2P
+  chip (peers, speed, downloaded %) and lets the torrent go as soon as it plays something else or closes.
+- **Data:** `<cache>/torrents/<info hash>/`, cap 2 GB (1–10 GB in Settings; older torrents go first, the playing one
+  never). Deleted when a stream closes, when the engine stops (a minute after the last torrent) and at launch.
+- **Try it:** debug builds' "Test Streams" add-on returns Sintel (Blender, CC BY) as a torrent and a dead one.
+
+### Building the engine
+
+Gradle builds `torrent-core` with `torrent-core/build-android.sh` (task `buildTorrentCore`) for the ABIs in
+`-Pyorin.torrentAbis` (default `arm64-v8a,armeabi-v7a`, the release APKs; add `x86_64` for an emulator; empty
+skips it, and torrent streaming then shows as unavailable). It needs:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi   # x86_64-linux-android for an emulator
+sdkmanager "ndk;29.0.14206865"   # the NDK in gradle/mihon.versions.toml; or set ANDROID_NDK_HOME
+```
+
+Host checks: `cd torrent-core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
+(the engine's own tests and live check are in `apps/desktop/crates/yorin-torrent`).
+
 ## Contributing
 
 [Code of conduct](./CODE_OF_CONDUCT.md) · [Contributing guide](./CONTRIBUTING.md)

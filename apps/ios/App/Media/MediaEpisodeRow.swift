@@ -8,12 +8,22 @@ struct MediaEpisodeRow: View {
     var fallbackArt: String?
     var showAirDate = false
     var showRating = true
+    /// While selecting episodes: whether this one is ticked (nil: not selecting).
+    var selected: Bool?
     var download: () -> Void = {}
+    var chooseDownloadSource: (() -> Void)?
 
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 14) {
+            if let selected {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? palette.primary : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
             MediaStill(url: row.still ?? fallbackArt, seed: row.title, cornerRadius: 8)
                 .frame(width: 128)
                 .opacity(row.episode.seen ? 0.5 : 1)
@@ -60,7 +70,11 @@ struct MediaEpisodeRow: View {
                 }
             }
             Spacer(minLength: 4)
-            MediaEpisodeDownloadButton(episodeID: row.episode.id, start: download)
+            MediaEpisodeDownloadButton(
+                episodeID: row.episode.id,
+                start: download,
+                chooseSource: chooseDownloadSource
+            )
         }
         .padding(.leading, 20)
         .padding(.trailing, 10)
@@ -68,8 +82,8 @@ struct MediaEpisodeRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Plays the episode")
+        .accessibilityAddTraits(selected == true ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(selected == nil ? "Plays the episode" : "Selects the episode")
     }
 
     /// `26 min · Sep 29, 2023 · ★ 8.3`; time left instead of the length once started.

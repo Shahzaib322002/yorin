@@ -38,6 +38,7 @@ generated at runtime).
 | [rqbit / librqbit](https://github.com/ikatson/rqbit) 9.1.0 and its `librqbit-*` crates (bencode, core, dht, peer-protocol, tracker-comms, utp, upnp, lsd, …) | Opt-in torrent streaming (`yorin-torrent`) | Apache-2.0 (no NOTICE file upstream) |
 | [aws-lc-rs](https://github.com/aws/aws-lc-rs) / aws-lc-sys | SHA-1 for torrent pieces (rqbit's `sha1-ring` backend) | ISC AND (Apache-2.0 OR ISC); AWS-LC includes OpenSSL-licensed and BSD/MIT code (see its LICENSE) |
 | [netdev](https://github.com/shellrow/netdev) | Network interfaces for the "VPN connected" check | MIT |
+| [crypto-js](https://github.com/brix/crypto-js) 4.2.0 (`crates/yorin-nuvio/src/vendor/crypto-js.js`, unmodified, licence next to it) | `CryptoJS` for Nuvio-format plugins (`yorin-nuvio`) | MIT |
 | governor, dashmap, bitvec, memmap2, intervaltree, backon, nix and the rest of rqbit's tree | Torrent engine internals | MIT or Apache-2.0 (a few MIT-only / BSD; see `cargo tree -p yorin-torrent`) |
 | serde, serde_json, thiserror and the rest of the Rust dependency tree | Rust core | MIT or Apache-2.0 (see `cargo tree`; `cargo deny` arrives with CI) |
 

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamKind
+import mihon.feature.media.torrent.TorrentStatus
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -52,6 +53,9 @@ data class PlayerEpisode(
  *   Dub switch made in the player as the title's choice (the one the show page shows).
  * - [notices] are the caller's messages over the video (a tracker update with Undo); [onNoticeAction] runs the
  *   notice's action and [onNoticeDismiss] closes it.
+ * - [onStreamClosed] says the player stopped using a stream (another one plays, it failed for good, or the player
+ *   closed); a started torrent is removed then. [torrentStatus] feeds the P2P chip while a torrent plays. [onClose]
+ *   runs when the player closes, also when it closed before the stream it was opened with ever played.
  */
 class PlaybackSession(
     val mediaId: String,
@@ -81,6 +85,8 @@ class PlaybackSession(
     /** Poster and backdrop: the watch page's ambient colour and the fallback for episodes without a still. */
     val posterUrl: String? = null,
     val backdropUrl: String? = null,
+    /** The title's logo for the loading screen; the title stands in when it is missing or fails to load. */
+    val logoUrl: String? = null,
     val description: String? = null,
     val notices: Flow<PlayerNotice?> = flowOf(null),
     val onNoticeAction: suspend (PlayerNotice) -> Unit = {},
@@ -90,10 +96,38 @@ class PlaybackSession(
     val onKindChosen: (StreamKind) -> Unit = {},
     /** "Switch source for this show" in the Sources panel (anime); null when the title can't switch. */
     val sourceSwitch: SourceSwitch? = null,
+    val onStreamClosed: (MediaStream) -> Unit = {},
+    val torrentStatus: (MediaStream) -> Flow<TorrentStatus?> = { flowOf(null) },
+    /** Bytes free for torrent data: a P2P torrent that can't fit is never started on its own; null when unknown. */
+    val torrentFreeSpace: () -> Long? = { null },
+    val onClose: () -> Unit = {},
+    /**
+     * Starts a listed torrent (a [MediaStream.torrent] or [MediaStream.debrid] not started yet) and returns the stream
+     * that plays.
+     */
+    val startOffer: (suspend (PlayerEpisode, MediaStream) -> MediaStream)? = null,
+    /** Whether the one-time torrent explanation was accepted; [acceptTorrentWarning] records it. */
+    val torrentWarningSeen: () -> Boolean = { true },
+    val acceptTorrentWarning: () -> Unit = {},
+    /**
+     * The episode's providers as they answer, after [resolve] returned the first streams: their streams join the list
+     * and Sources shows who is still being asked.
+     */
+    val live: ((PlayerEpisode, StreamKind?) -> Flow<LiveSources>)? = null,
+    /**
+     * Play's "Continue with last source": the start episode plays only from this provider (`StreamGroups.provider`)
+     * until a stream of it starts. When it has none ([onSourceUnavailable] with missing) or all of them fail, the
+     * player closes instead of trying another source.
+     */
+    val onlySource: String? = null,
+    val onSourceUnavailable: (episode: PlayerEpisode, source: String, missing: Boolean) -> Unit = { _, _, _ -> },
 ) {
     val startEpisode: PlayerEpisode
         get() = episodes.firstOrNull { it.id == startEpisodeId } ?: episodes.first()
 }
+
+/** What a live lookup has: every answered provider's streams, and the names of those still being asked. */
+data class LiveSources(val streams: List<MediaStream>, val pending: List<String>)
 
 /** One "Switch source for this show" choice: an anime source, or the Stremio add-ons. */
 data class SourceChoice(val key: String, val name: String)

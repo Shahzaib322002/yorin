@@ -67,7 +67,10 @@ final class HybridPlaybackEngine: PlaybackEngine {
             return
         }
         activate(mpv)
-        let remote = !item.url.isFileURL && ["http", "https"].contains(item.url.scheme?.lowercased() ?? "")
+        // Loopback URLs (a torrent served by the engine) are already local: mpv opens them directly.
+        let loopback = ["127.0.0.1", "localhost"].contains(item.url.host()?.lowercased() ?? "")
+        let remote = !item.url.isFileURL && !loopback
+            && ["http", "https"].contains(item.url.scheme?.lowercased() ?? "")
         guard remote, !item.proxied, let proxy else {
             mpv.load(item, startMs: startMs)
             return

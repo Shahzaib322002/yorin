@@ -14,6 +14,9 @@ final class MPVEngine: PlaybackEngine {
     let view = MPVVideoView()
     let mpv: MPVHandle
     private let wakeup = MPVWakeup()
+    /// The fit mode last set, applied again when the view changes size.
+    private var fit: VideoFit = .fit
+    private var redraw: Task<Void, Never>?
 
     var player: AVPlayer? {
         nil
@@ -62,6 +65,7 @@ final class MPVEngine: PlaybackEngine {
         wakeup.engine = self
         mpv_set_wakeup_callback(raw, mpvWakeupCallback, Unmanaged.passUnretained(wakeup).toOpaque())
         observeLifecycle()
+        view.onResize = { [weak self] _ in self?.viewResized() }
     }
 
     deinit {
@@ -135,6 +139,8 @@ final class MPVEngine: PlaybackEngine {
         resetItem()
         pendingStartMs = startMs
         applyHeaders(item)
+        // A torrent's first bytes wait for the magnet and peers (the stream server holds the request up to 90 s).
+        mpv.set("network-timeout", item.waitsForPeers ? "100" : "20")
         mpv.set("start", startMs > 0 ? String(format: "%.3f", Double(startMs) / 1000) : "0")
         mpv.set("pause", flag: true)
         mpv.set("sid", "no")
@@ -189,6 +195,7 @@ final class MPVEngine: PlaybackEngine {
     }
 
     func setVideoFit(_ fit: VideoFit) {
+        self.fit = fit
         switch fit {
         case .fit:
             mpv.set("panscan", double: 0)
@@ -199,6 +206,30 @@ final class MPVEngine: PlaybackEngine {
         case .stretch:
             mpv.set("panscan", double: 0)
             mpv.set("video-aspect-override", String(format: "%.4f", view.aspect))
+        }
+    }
+
+    /// A new size (rotation, full screen, back to portrait). mpv's MoltenVK context has no resize event: it reads the
+    /// layer's drawable size only when the video output reconfigures, so until then it keeps drawing at the old size
+    /// (a small picture in the corner of full screen, an offset one back in portrait). A tiny aspect change and back
+    /// makes it reconfigure at the new size; then a paused video is drawn again (a panscan nudge and back).
+    private func viewResized() {
+        redraw?.cancel()
+        let fit = fit
+        if let aspect = mpv.double("video-params/aspect"), aspect > 0 {
+            mpv.set("video-aspect-override", String(format: "%.6f", MPVResize.nudgedAspect(aspect)))
+        }
+        let panscan: Double = fit == .fill ? 1 : 0
+        redraw = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(MPVResize.settleMs))
+            guard let self, !Task.isCancelled else { return }
+            // The real aspect (or Stretch's new one) again: a second reconfiguration, at the settled size.
+            setVideoFit(fit)
+            for nudge in [panscan == 1 ? 0.999 : 0.001, panscan] {
+                guard !Task.isCancelled else { return }
+                mpv.set("panscan", double: nudge)
+                try? await Task.sleep(for: .milliseconds(60))
+            }
         }
     }
 

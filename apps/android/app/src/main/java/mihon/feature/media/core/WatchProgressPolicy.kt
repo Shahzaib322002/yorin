@@ -63,15 +63,31 @@ data class EpisodeCandidate(
     val number: Double,
     val playable: Boolean = true,
     val filler: Boolean = false,
+    /** Null for absolute numbering (most anime); 0 is Specials. */
+    val season: Int? = null,
 )
 
 object NextEpisodeRule {
     /**
-     * The next playable episode after [currentId] by number (ties keep list order). With [skipFiller], filler is
-     * passed over unless only filler remains, in which case the first playable one is returned rather than stopping.
+     * The episodes in watching order around [currentId]: by season, then by number (ties keep list order). Specials
+     * (season 0) only follow each other, so a regular season never runs into them and they never run into one.
+     * Episodes without a season come after the numbered seasons. Empty when [currentId] isn't in [episodes].
+     */
+    fun <T> ordered(currentId: String, episodes: List<T>, candidate: (T) -> EpisodeCandidate): List<T> {
+        val current = episodes.firstOrNull { candidate(it).id == currentId } ?: return emptyList()
+        val specials = candidate(current).season == 0
+        return episodes
+            .filter { (candidate(it).season == 0) == specials }
+            .sortedWith(compareBy<T> { candidate(it).season ?: Int.MAX_VALUE }.thenBy { candidate(it).number })
+    }
+
+    /**
+     * The next playable episode after [currentId] in [ordered] order: the rest of its season, then the next season.
+     * With [skipFiller], filler is passed over unless only filler remains, in which case the first playable one is
+     * returned rather than stopping.
      */
     fun next(currentId: String, episodes: List<EpisodeCandidate>, skipFiller: Boolean): EpisodeCandidate? {
-        val ordered = episodes.sortedBy { it.number }
+        val ordered = ordered(currentId, episodes) { it }
         val index = ordered.indexOfFirst { it.id == currentId }
         if (index < 0) return null
         val following = ordered.drop(index + 1).filter { it.playable }

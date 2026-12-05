@@ -1,0 +1,63 @@
+{
+  "Name": "Paper Lanterns",
+  "OriginalTitle": "Paper Lanterns",
+  "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "Id": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+  "Container": "mkv",
+  "PremiereDate": "2019-04-12T00:00:00.0000000Z",
+  "OfficialRating": "PG-13",
+  "CommunityRating": 7.4,
+  "RunTimeTicks": 61200000000,
+  "ProductionYear": 2019,
+  "Overview": "A synthetic film about a town that lights its way home with paper lanterns.",
+  "Genres": ["Drama", "Family"],
+  "Studios": [{ "Name": "Sample Pictures", "Id": "51515151515151515151515151515151" }],
+  "People": [
+    { "Name": "Avery Sample", "Id": "p1", "Role": "Mara", "Type": "Actor", "PrimaryImageTag": "pp1" },
+    { "Name": "Jordan Example", "Id": "p2", "Role": "Theo", "Type": "Actor" },
+    { "Name": "Casey Placeholder", "Id": "p3", "Type": "Director" }
+  ],
+  "ProviderIds": { "Imdb": "tt0000001", "Tmdb": "100001" },
+  "Type": "Movie",
+  "UserData": { "PlaybackPositionTicks": 18000000000, "PlayCount": 0, "IsFavorite": false, "Played": false },
+  "ImageTags": { "Primary": "p0ster5c2f", "Logo": "l0g05c2f" },
+  "BackdropImageTags": ["b4ckdr0p5c2f"],
+  "MediaSources": [
+    {
+      "Protocol": "File",
+      "Id": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+      "Type": "Default",
+      "Container": "mkv",
+      "Size": 4294967296,
+      "Name": "Paper Lanterns - 1080p",
+      "RunTimeTicks": 61200000000,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        { "Codec": "hevc", "Type": "Video", "Index": 0, "Height": 800, "Width": 1920, "IsDefault": true, "DisplayTitle": "1080p HEVC SDR" },
+        { "Codec": "eac3", "Language": "eng", "Type": "Audio", "Index": 1, "IsDefault": true, "DisplayTitle": "English - Dolby Digital+ - 5.1 - Default" },
+        { "Codec": "aac", "Language": "jpn", "Type": "Audio", "Index": 2, "IsDefault": false, "DisplayTitle": "Japanese - AAC - Stereo" },
+        { "Codec": "subrip", "Language": "eng", "Type": "Subtitle", "Index": 3, "IsExternal": false, "IsTextSubtitleStream": true, "DisplayTitle": "English - SUBRIP" },
+        { "Codec": "srt", "Language": "spa", "Type": "Subtitle", "Index": 4, "IsExternal": true, "IsTextSubtitleStream": true, "DisplayTitle": "Spanish - SRT - External" },
+        { "Codec": "PGSSUB", "Language": "fre", "Type": "Subtitle", "Index": 5, "IsExternal": true, "IsTextSubtitleStream": false, "DisplayTitle": "French - PGSSUB - External" }
+      ]
+    },
+    {
+      "Protocol": "File",
+      "Id": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "Type": "Grouping",
+      "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "Size": 1073741824,
+      "Name": "Paper Lanterns - 720p",
+      "RunTimeTicks": 61200000000,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        { "Codec": "h264", "Type": "Video", "Index": 0, "Height": 720, "Width": 1280, "IsDefault": true },
+        { "Codec": "aac", "Language": "eng", "Type": "Audio", "Index": 1, "IsDefault": true }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import Foundation
+import MediaCore
 import MediaRuntime
 
 /// Everything the show page knows beyond the source: AniList for anime, Cinemeta for Movies & TV.

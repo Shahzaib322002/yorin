@@ -17,5 +17,9 @@ librqbit-sha1-wrapper = { version = "=9.1.0", default-features = false, features
 netdev = { version = "=0.48.1", default-features = false }
 tokio = { version = "1", features = ["sync", "time", "rt", "io-util", "macros"] }
 
+# statvfs for the free-space check before a torrent starts (cache::free_bytes).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util"] }

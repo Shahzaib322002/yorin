@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -52,9 +53,12 @@ import cafe.adriel.voyager.navigator.Navigator
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
+import kotlinx.coroutines.delay
 import mihon.app.di.appGraph
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.extensions.MediaExtensionsScreen
+import mihon.feature.media.ui.search.SearchScope
+import mihon.feature.media.ui.search.SearchScopes
 import mihon.feature.transfer.TransferFirstRunPrompt
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Book
@@ -105,6 +109,8 @@ private fun TvShell() {
     val context = LocalContext.current
     var section by rememberSaveable { mutableStateOf(TvSection.HOME) }
     var reselected by remember { mutableIntStateOf(0) }
+    // Search opened from Anime, Movies & TV or Manga starts in that section's scope.
+    var searchScope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     val hidden by context.appGraph.mediaPreferences.hiddenModes.collectAsState()
     val sections = TvSection.entries.filter { it.mode == null || it.mode.name !in hidden }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -155,6 +161,13 @@ private fun TvShell() {
                     )
                     .padding(start = 20.dp, end = 12.dp, top = TvDimens.SafeVertical, bottom = TvDimens.SafeVertical)
                     .onFocusChanged { menuFocused = it.hasFocus }
+                    // Right from the menu goes back into the page, to where the user was. The drawer's own focus
+                    // search finds nothing there (the open drawer covers the page).
+                    .onPreviewKeyEvent { event ->
+                        if (event.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) runCatching { content.requestFocus() }
+                        true
+                    }
                     .focusRestorer(requesters.getValue(section))
                     .selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
@@ -163,6 +176,9 @@ private fun TvShell() {
                     NavigationDrawerItem(
                         selected = section == item,
                         onClick = {
+                            if (item == TvSection.SEARCH && section != item) {
+                                searchScope = section.mode?.let(SearchScopes::default) ?: SearchScope.ALL
+                            }
                             if (section == item) reselected++ else section = item
                         },
                         leadingContent = { Icon(item.icon, contentDescription = null) },
@@ -196,12 +212,13 @@ private fun TvShell() {
                         true
                     }
                     .focusRequester(content)
+                    .focusRestorer()
                     .focusGroup(),
             ) {
                 key(section) {
                     when (section) {
                         TvSection.HOME -> TvHomePage()
-                        TvSection.SEARCH -> TvSearchPage()
+                        TvSection.SEARCH -> TvSearchPage(searchScope)
                         TvSection.LIBRARY -> TvLibraryPage()
                         TvSection.ANIME -> TvAnimePage()
                         TvSection.MOVIES -> TvMoviesPage()
@@ -228,6 +245,30 @@ private fun TvPhonePage(root: () -> Screen) {
                 bottom = TvDimens.SafeVertical - 8.dp,
             ),
     ) {
-        Navigator(remember { root() }) { CurrentScreen() }
+        val focus = remember { FocusRequester() }
+        Navigator(remember { root() }) { navigator ->
+            // A screen opened or closed here starts with nothing focused, and the remote would land in the menu: move
+            // into the new screen once it has something to focus. Not on the first screen, which the menu opens.
+            var first by remember { mutableStateOf(true) }
+            LaunchedEffect(navigator.lastItem.key) {
+                if (first) {
+                    first = false
+                    return@LaunchedEffect
+                }
+                repeat(20) {
+                    withFrameNanos {}
+                    if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                    delay(50)
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .focusRequester(focus)
+                    .focusGroup(),
+            ) {
+                CurrentScreen()
+            }
+        }
     }
 }

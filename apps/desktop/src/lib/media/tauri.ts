@@ -1,7 +1,8 @@
 import { listen } from '@tauri-apps/api/event';
-import { commands } from '$lib/ipc/bindings';
+import { Channel } from '@tauri-apps/api/core';
+import { commands, type StreamList as CoreStreamList } from '$lib/ipc/bindings';
 import type { MediaApi } from './api';
-import type { MediaSettingDef, MediaSourceSettings } from './types';
+import type { MediaSettingDef, MediaSourceSettings, StreamList } from './types';
 
 /** f64 fields come out of specta as `number | null` (NaN); the core never sends NaN, so the shapes are the same. */
 const cast = <T>(p: Promise<unknown>) => p as Promise<T>;
@@ -43,6 +44,7 @@ export const tauriMediaApi: MediaApi = {
     done(commands.mediaSourceSetSetting(sourceId, key, JSON.stringify(value ?? null))),
 
   sourceHome: (provider) => cast(commands.mediaSourceHome(provider)),
+  catalogPage: (rowId, skip) => cast(commands.mediaCatalogPage(rowId, skip)),
   search: (provider, query, page) => cast(commands.mediaSearch(provider, query, page)),
   searchAll: (mode, query) => cast(commands.mediaSearchAll(mode, query)),
 
@@ -51,8 +53,14 @@ export const tauriMediaApi: MediaApi = {
   installAddon: (link) => cast(commands.stremioInstall(link)),
   removeAddon: (key) => done(commands.stremioRemove(key)),
   setAddonEnabled: (key, enabled) => done(commands.stremioSetEnabled(key, enabled)),
-  setAddonAnime: (key, on) => done(commands.stremioSetAnime(key, on)),
   reorderAddons: (keys) => done(commands.stremioReorder(keys)),
+
+  pluginRepos: () => cast(commands.pluginRepos()),
+  previewPluginRepo: (link) => cast(commands.pluginPreview(link)),
+  addPluginRepo: (link) => cast(commands.pluginAdd(link)),
+  updatePluginRepo: (url) => cast(commands.pluginUpdate(url)),
+  removePluginRepo: (url) => done(commands.pluginRemove(url)),
+  setPluginEnabled: (repoUrl, id, enabled) => done(commands.pluginSetEnabled(repoUrl, id, enabled)),
 
   open: (card) =>
     commands.mediaOpen({
@@ -72,6 +80,8 @@ export const tauriMediaApi: MediaApi = {
 
   library: (mode) => cast(commands.mediaLibrary(mode)),
   continueWatching: (mode, limit) => cast(commands.mediaContinue(mode, limit)),
+  hideContinue: (mediaId) => done(commands.mediaHideContinue(mediaId)),
+  unhideContinue: (mediaId) => done(commands.mediaUnhideContinue(mediaId)),
   categories: () => cast(commands.mediaCategories()),
   createCategory: (name) => cast(commands.mediaCategoryCreate(name)),
   renameCategory: (id, name) => done(commands.mediaCategoryRename(id, name)),
@@ -82,20 +92,36 @@ export const tauriMediaApi: MediaApi = {
   onLibraryChanged: (listener) => listen('media-changed', () => listener()),
 
   streams: (episodeId, category, audio) => cast(commands.mediaStreams(episodeId, category, audio ?? null)),
+  streamsLive: (episodeId, category, audio, onList) => {
+    const channel = new Channel<CoreStreamList>();
+    channel.onmessage = (list) => onList(list as unknown as StreamList);
+    return done(commands.mediaStreamsLive(episodeId, category, audio, channel));
+  },
   play: (episodeId, streamId, category, online, audio) =>
     cast(commands.mediaPlay(episodeId, streamId, category, online ?? null, audio ?? null)),
   playIntro: (episodeId) => cast(commands.mediaPlayIntro(episodeId)),
   reportProgress: (report) => done(commands.mediaReportProgress(report)),
   moreSubtitles: (sessionId) => cast(commands.mediaMoreSubtitles(sessionId)),
   endSession: (sessionId) => done(commands.mediaEndSession(sessionId)),
+  loadSubtitleFile: (sessionId, path) => cast(commands.mediaLoadSubtitleFile(sessionId, path)),
+  subtitleCatSearch: (sessionId, query) => cast(commands.mediaSubtitlecatSearch(sessionId, query)),
+  subtitleCatFiles: (url) => cast(commands.mediaSubtitlecatFiles(url)),
+  subtitleCatLoad: (sessionId, f) => cast(commands.mediaSubtitlecatLoad(sessionId, f.url, f.lang, f.name)),
   rememberStream: (mediaId, providerId, quality) =>
     done(commands.mediaRememberStream(mediaId, providerId, quality)),
+  pickDownloadStream: (episodeId, streamId, remember) =>
+    done(commands.mediaPickDownloadStream(episodeId, streamId, remember)),
+  downloadSource: (mediaId) => cast(commands.mediaDownloadSource(mediaId)),
+  forgetDownloadSource: (mediaId) => done(commands.mediaForgetDownloadSource(mediaId)),
 
-  matchCandidates: (mediaId, providerId) => cast(commands.mediaMatchCandidates(mediaId, providerId)),
+  matchCandidates: (mediaId, providerId, query) =>
+    cast(commands.mediaMatchCandidates(mediaId, providerId, query)),
   setMatch: (mediaId, providerId, url) => done(commands.mediaSetMatch(mediaId, providerId, url)),
 
   anilistCandidates: (mediaId, query) => cast(commands.mediaAnilistCandidates(mediaId, query)),
   linkAniList: (mediaId, anilistId, malId) => done(commands.mediaLinkAnilist(mediaId, anilistId, malId)),
+  detectAnime: (mediaId) => cast(commands.mediaDetectAnime(mediaId)),
+  moveToAnime: (mediaId) => done(commands.mediaMoveToAnime(mediaId)),
   watchChoices: (mediaId) => cast(commands.mediaWatchChoices(mediaId)),
   switchSource: (mediaId, key) => done(commands.mediaSwitchSource(mediaId, key)),
 };

@@ -1,12 +1,21 @@
 //! Media IPC commands. `src/lib/media/types.ts` is the TypeScript side of every shape here; `src/lib/media/tauri.ts`
 //! maps the `MediaApi` methods onto these commands.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    time::{Duration, Instant},
+};
+
+use futures_util::FutureExt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use specta::Type;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{ipc::Channel, AppHandle, Emitter, Runtime, State};
 use yorin_db::media::{self as db, ContinueItem, EpisodeRow, MediaCategory, MediaKind, MediaLibraryEntry};
 use yorin_media_core::{
     audio::{self, AudioPrefs},
@@ -18,13 +27,16 @@ use yorin_media_src::CallOptions;
 use yorin_stremio::{addons, anime, library as slib, models::Ref, routes, AddonRef};
 
 use super::quick::{QualityPref, ReleaseKey};
-use super::{anilist, MediaState, Resolved, Session};
+use super::{
+    anilist, anime_detect, jellyfin, nuvio, people, people::SeasonArt, shares, subfiles, subtitlecat, torbox,
+    MediaState, Offer, Resolved, Session,
+};
 use crate::{
     commands::AppError,
     manga::protocol::img_url,
     torrent::{TorrentService, TorrentSource, TorrentStatus},
 };
-use yorin_stremio::streams::TorrentRef;
+use yorin_stremio::streams::Playable;
 
 type St<'a> = State<'a, Arc<MediaState>>;
 
@@ -44,6 +56,10 @@ fn img(u: Option<&str>) -> Option<String> {
     img_url(u)
 }
 
+pub(super) fn img_of(u: Option<&str>) -> Option<String> {
+    img(u)
+}
+
 fn kinds(mode: &str) -> Vec<MediaKind> {
     if mode == "anime" {
         vec![MediaKind::Anime]
@@ -52,7 +68,13 @@ fn kinds(mode: &str) -> Vec<MediaKind> {
     }
 }
 
-fn provider_of(source_id: i64) -> String {
+fn provider_of(state: &MediaState, source_id: i64) -> String {
+    if jellyfin::is_server(state, source_id) {
+        return jellyfin::provider_of(source_id);
+    }
+    if shares::is_share(state, source_id) {
+        return shares::provider_of(source_id);
+    }
     if source_id == slib::SOURCE_ID {
         "stremio".into()
     } else if source_id == anilist::SOURCE_ID {
@@ -63,6 +85,9 @@ fn provider_of(source_id: i64) -> String {
 }
 
 fn source_id_of(provider: &str) -> Result<i64, AppError> {
+    if let Some(id) = jellyfin::source_of_provider(provider).or_else(|| shares::source_of_provider(provider)) {
+        return Ok(id);
+    }
     if provider == "stremio" {
         return Ok(slib::SOURCE_ID);
     }
@@ -72,7 +97,15 @@ fn source_id_of(provider: &str) -> Result<i64, AppError> {
     sid(provider.strip_prefix("source:").unwrap_or(provider))
 }
 
+/// Locks the media connection for server and share names: never call it while holding that connection.
 fn source_name(state: &MediaState, source_id: i64) -> String {
+    jellyfin::name_of(state, source_id)
+        .or_else(|| shares::name_of(state, source_id))
+        .unwrap_or_else(|| source_name_without_db(state, source_id))
+}
+
+/// Built-in and installed sources only (no database lookup).
+fn source_name_without_db(state: &MediaState, source_id: i64) -> String {
     if source_id == slib::SOURCE_ID {
         return "Cinemeta".into();
     }
@@ -359,11 +392,15 @@ fn source_kind(state: &MediaState, source_id: i64, item: &Value) -> MediaKind {
     }
 }
 
-fn mark_stored(state: &MediaState, mut card: MediaCard) -> MediaCard {
+pub(super) fn mark_stored(state: &MediaState, mut card: MediaCard) -> MediaCard {
     if let Ok(source) = source_id_of(&card.provider) {
         if let Ok(Some(row)) = db::media_by_url(&state.conn(), source, &card.url) {
             card.media_id = Some(row.id as u32);
             card.in_library = row.favorite;
+            // A Stremio title stored as anime (`docs/stremio-anime-detect.md`).
+            if row.kind == MediaKind::Anime {
+                card.kind = MediaKind::Anime;
+            }
         }
     }
     card
@@ -395,6 +432,18 @@ fn source_card(state: &MediaState, source_id: i64, item: &Value) -> Option<Media
     ))
 }
 
+/// What a catalog card says about the title, for anime detection (catalog previews carry no country).
+fn stremio_title(m: &yorin_stremio::models::MetaPreview) -> yorin_media_core::anime_detect::StremioTitle {
+    yorin_media_core::anime_detect::StremioTitle {
+        imdb_id: m.id.split(':').next().unwrap_or(&m.id).to_string(),
+        movie: m.kind == "movie",
+        name: m.name.clone(),
+        year: m.year(),
+        genres: m.genres.clone(),
+        country: None,
+    }
+}
+
 fn stremio_card(state: &MediaState, m: &yorin_stremio::models::MetaPreview) -> MediaCard {
     let mut caption = vec![];
     if let Some(y) = m.year() {
@@ -409,7 +458,9 @@ fn stremio_card(state: &MediaState, m: &yorin_stremio::models::MetaPreview) -> M
             provider: "stremio".into(),
             url: slib::entry_url(&m.kind, &m.id),
             title: m.name.clone(),
-            kind: if m.kind == "movie" {
+            kind: if anime_detect::cached_anime(state, m.id.split(':').next().unwrap_or(&m.id)) {
+                MediaKind::Anime
+            } else if m.kind == "movie" {
                 MediaKind::Movie
             } else {
                 MediaKind::Tv
@@ -448,6 +499,10 @@ pub async fn media_source_home(state: St<'_>, provider: String) -> Result<Vec<Me
                     caption: Some(format!("{kind} · {}", addon.name())),
                     items: metas.iter().take(20).map(|m| stremio_card(&state, m)).collect(),
                 });
+                anime_detect::warm(
+                    state.inner().clone(),
+                    metas.iter().take(20).map(stremio_title).collect(),
+                );
             }
         }
         return Ok(rows);
@@ -478,8 +533,47 @@ pub async fn media_source_home(state: St<'_>, provider: String) -> Result<Vec<Me
         .collect())
 }
 
+/// More of a Stremio catalog row from `media_source_home` (`catalog:<add-on id>/<type>/<catalog id>`): the page
+/// starting at `skip` (Search's "Show all" grid pages through it). Catalogs without `skip` answer only `skip` 0.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_catalog_page(state: St<'_>, row_id: String, skip: u32) -> Result<Vec<MediaCard>, AppError> {
+    let missing = || AppError::NotFound(format!("Catalog {row_id}"));
+    let mut parts = row_id.strip_prefix("catalog:").ok_or_else(missing)?.splitn(3, '/');
+    let (Some(addon_id), Some(kind), Some(catalog_id)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(missing());
+    };
+    let addons = state.addons();
+    let addon = addons
+        .iter()
+        .find(|a| a.is_usable() && a.manifest.id == addon_id)
+        .ok_or_else(missing)?;
+    let catalog = addon
+        .manifest
+        .catalogs
+        .iter()
+        .find(|c| c.kind == kind && c.id == catalog_id)
+        .ok_or_else(missing)?;
+    if skip > 0 && !catalog.pages_with_skip() {
+        return Ok(vec![]);
+    }
+    let skip_text = skip.to_string();
+    let extras: Vec<(&str, &str)> = if skip > 0 {
+        vec![("skip", skip_text.as_str())]
+    } else {
+        vec![]
+    };
+    let metas = state
+        .stremio
+        .catalog(&addon.manifest_url, catalog, &extras)
+        .await
+        .map_err(|e| AppError::Source(e.to_string()))?;
+    anime_detect::warm(state.inner().clone(), metas.iter().map(stremio_title).collect());
+    Ok(metas.iter().map(|m| stremio_card(&state, m)).collect())
+}
+
 async fn search_provider(
-    state: &MediaState,
+    state: &Arc<MediaState>,
     provider: &str,
     query: &str,
     page: u32,
@@ -493,6 +587,8 @@ async fn search_provider(
                 .catalog(&addon.manifest_url, catalog, &[("search", query)])
                 .await
             {
+                // Search results say Anime too once checked (in the background, a few per answer).
+                anime_detect::warm(state.clone(), metas.iter().map(stremio_title).collect());
                 for m in metas {
                     let card = stremio_card(state, &m);
                     if !out.iter().any(|c: &MediaCard| c.url == card.url) {
@@ -505,6 +601,9 @@ async fn search_provider(
     }
     if provider == anilist::PROVIDER {
         return Ok(anilist_cards(state, query, false).await);
+    }
+    if let Some(server) = jellyfin::source_of_provider(provider) {
+        return jellyfin::search(state, server, query).await;
     }
     let source_id = source_id_of(provider)?;
     let installed = state
@@ -574,6 +673,8 @@ pub async fn media_search_all<R: Runtime>(
     };
     let mut providers: Vec<(String, String)> = vec![];
     if mode != "anime" {
+        // Your own servers first: what you have beats what you could find.
+        providers.extend(jellyfin::search_providers(&state));
         providers.push(("stremio".into(), "Stremio catalogs".into()));
     }
     for i in state.sources.installed() {
@@ -582,7 +683,7 @@ pub async fn media_search_all<R: Runtime>(
             providers.push((format!("source:{}", i.id()), i.entry.name.clone()));
         }
     }
-    let state_ref: &MediaState = &state;
+    let state_ref: &Arc<MediaState> = &state;
     let (catalog, results) = futures_util::future::join(
         catalog,
         futures_util::future::join_all(providers.iter().map(|(p, _)| search_provider(state_ref, p, &query, 1))),
@@ -629,30 +730,9 @@ pub struct StremioAddon {
     pub position: f64,
     /// The add-on returns torrent streams (seen in its answers, or its manifest says "torrent").
     pub returns_torrents: bool,
-    /// How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`).
+    /// How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (`docs/stremio-anime.md`). Every add-on that
+    /// takes them is asked for anime episodes.
     pub anime: String,
-    /// Asked for anime episodes (Anime › Sources › Add-ons): the user's switch, else on for `kitsu`.
-    pub use_for_anime: bool,
-}
-
-/// The database flags behind "Use for anime", per manifest id (they survive a reconfigured URL).
-fn anime_flag(manifest_id: &str, on: bool) -> String {
-    format!("stremio.anime.{}:{manifest_id}", if on { "on" } else { "off" })
-}
-
-/// The user's "Use for anime" choice; `None` when they never touched it.
-fn anime_choice(conn: &yorin_db::rusqlite::Connection, manifest_id: &str) -> Option<bool> {
-    if db::flag(conn, &anime_flag(manifest_id, false)).unwrap_or(false) {
-        Some(false)
-    } else if db::flag(conn, &anime_flag(manifest_id, true)).unwrap_or(false) {
-        Some(true)
-    } else {
-        None
-    }
-}
-
-fn use_for_anime(conn: &yorin_db::rusqlite::Connection, manifest: &yorin_stremio::Manifest) -> bool {
-    anime::use_for_anime(manifest, anime_choice(conn, &manifest.id))
 }
 
 /// The database flag set when an add-on answered with torrent streams.
@@ -702,7 +782,6 @@ pub async fn stremio_addons(state: St<'_>) -> Result<Vec<StremioAddon>, AppError
                     anime::Support::None => "none",
                 }
                 .into(),
-                use_for_anime: use_for_anime(&state.conn(), &manifest),
             })
         })
         .collect())
@@ -823,20 +902,6 @@ pub async fn stremio_set_enabled(state: St<'_>, key: String, enabled: bool) -> R
     Ok(())
 }
 
-/// "Use for anime" for an add-on (Anime › Sources).
-#[tauri::command]
-#[specta::specta]
-pub async fn stremio_set_anime(state: St<'_>, key: String, on: bool) -> Result<(), AppError> {
-    let conn = state.conn();
-    if let Some(row) = db::addons(&conn)?.into_iter().find(|r| r.transport_url == key) {
-        if let Some(m) = yorin_stremio::Manifest::parse_str(&row.manifest_json) {
-            db::clear_flag(&conn, &anime_flag(&m.id, !on))?;
-            db::set_flag(&conn, &anime_flag(&m.id, on))?;
-        }
-    }
-    Ok(())
-}
-
 #[tauri::command]
 #[specta::specta]
 pub async fn stremio_reorder(state: St<'_>, keys: Vec<String>) -> Result<(), AppError> {
@@ -918,32 +983,46 @@ pub struct Rating {
 /// What `desktop_media_meta` keeps for the page beyond the `media` columns.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StoredMeta {
+pub(super) struct StoredMeta {
     #[serde(default)]
-    year_range: Option<String>,
+    pub(super) year_range: Option<String>,
     #[serde(default)]
-    studio: Option<String>,
+    pub(super) studio: Option<String>,
     #[serde(default)]
-    director: Option<String>,
+    pub(super) director: Option<String>,
     #[serde(default)]
-    runtime_minutes: Option<f64>,
+    pub(super) runtime_minutes: Option<f64>,
     #[serde(default)]
-    rating: Option<Rating>,
+    pub(super) rating: Option<Rating>,
     #[serde(default)]
-    cast: Vec<CastMember>,
+    pub(super) cast: Vec<CastMember>,
     #[serde(default)]
-    facts: Vec<Fact>,
+    pub(super) facts: Vec<Fact>,
     #[serde(default)]
-    links: Vec<Link>,
+    pub(super) links: Vec<Link>,
     #[serde(default)]
-    trailer_url: Option<String>,
+    pub(super) trailer_url: Option<String>,
     #[serde(default)]
-    web_url: Option<String>,
+    pub(super) web_url: Option<String>,
     #[serde(default)]
-    has_dub: bool,
+    pub(super) has_dub: bool,
     #[serde(default)]
-    status: Option<String>,
+    pub(super) status: Option<String>,
+    #[serde(default)]
+    pub(super) logo_url: Option<String>,
+    #[serde(default)]
+    pub(super) directors: Vec<String>,
+    #[serde(default)]
+    pub(super) writers: Vec<String>,
+    #[serde(default)]
+    pub(super) seasons: Vec<SeasonArt>,
+    /// `META_VERSION` when written; an older row is fetched again once (it lacks cast photos, logo, season art).
+    #[serde(default)]
+    pub(super) version: u32,
 }
+
+/// Bumped when `StoredMeta` gains data an earlier fetch didn't store.
+pub(super) const META_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -976,6 +1055,14 @@ pub struct MediaDetails {
     pub category_ids: Vec<u32>,
     pub has_dub: bool,
     pub initialized: bool,
+    /// The title's logo (Cinemeta / TMDB), shown instead of the text title when it loads.
+    pub logo_url: Option<String>,
+    pub directors: Vec<String>,
+    pub writers: Vec<String>,
+    /// Season names and posters by number (0 = Specials), for the season cards.
+    pub seasons: Vec<SeasonArt>,
+    /// Fetched before the page stored cast photos, logos and season art: the page fetches it again once, quietly.
+    pub meta_stale: bool,
 }
 
 fn status_text(status: i64) -> Option<String> {
@@ -1017,7 +1104,7 @@ pub async fn media_details(state: St<'_>, id: u32) -> Result<MediaDetails, AppEr
     Ok(MediaDetails {
         id,
         kind: m.kind,
-        provider: provider_of(m.source_id),
+        provider: provider_of(&state, m.source_id),
         source_name: source_name(&state, m.source_id),
         url: m.url.clone(),
         web_url: meta.web_url.clone(),
@@ -1051,6 +1138,21 @@ pub async fn media_details(state: St<'_>, id: u32) -> Result<MediaDetails, AppEr
         category_ids,
         has_dub: meta.has_dub,
         initialized: m.initialized,
+        logo_url: img(meta.logo_url.as_deref()),
+        directors: meta.directors,
+        writers: meta.writers,
+        seasons: meta
+            .seasons
+            .into_iter()
+            .map(|s| SeasonArt {
+                poster_url: img(s.poster_url.as_deref()),
+                ..s
+            })
+            .collect(),
+        meta_stale: m.initialized
+            && meta.version < META_VERSION
+            && !jellyfin::is_server(&state, m.source_id)
+            && !shares::is_share(&state, m.source_id),
     })
 }
 
@@ -1148,6 +1250,12 @@ fn network_episodes(list: &[Value]) -> Vec<db::NetworkEpisode> {
 
 pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppError> {
     let m = db::media(&state.conn(), id)?.ok_or_else(|| AppError::NotFound(format!("media {id}")))?;
+    if jellyfin::is_server(state, m.source_id) {
+        return jellyfin::refresh(state, &m).await;
+    }
+    if shares::is_share(state, m.source_id) {
+        return shares::refresh(state, &m).await;
+    }
     if m.source_id == slib::SOURCE_ID {
         let reference = yorin_stremio::models::Ref::parse(&m.url).ok_or_else(|| AppError::NotFound(m.url.clone()))?;
         let addons = state.addons();
@@ -1163,22 +1271,24 @@ pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppErro
             }
         }
         let meta = meta.ok_or_else(|| AppError::NotFound("No add-on has information for this title".into()))?;
-        let mut conn = state.conn();
-        db::update_details(
-            &conn,
-            id,
-            &db::NetworkMedia {
-                title: meta.name.clone(),
-                description: meta.description.clone(),
-                genre: (!meta.genres.is_empty()).then(|| meta.genres.join(", ")),
-                status: status_number(meta.status.as_deref()),
-                thumbnail_url: meta.poster.clone(),
-                background_url: meta.background.clone(),
-                year: meta.year(),
-            },
-        )?;
-        for (k, v) in slib::external_ids(&meta) {
-            db::set_external_id(&conn, id, &k, &v)?;
+        {
+            let conn = state.conn();
+            db::update_details(
+                &conn,
+                id,
+                &db::NetworkMedia {
+                    title: meta.name.clone(),
+                    description: meta.description.clone(),
+                    genre: (!meta.genres.is_empty()).then(|| meta.genres.join(", ")),
+                    status: status_number(meta.status.as_deref()),
+                    thumbnail_url: meta.poster.clone(),
+                    background_url: meta.background.clone(),
+                    year: meta.year(),
+                },
+            )?;
+            for (k, v) in slib::external_ids(&meta) {
+                db::set_external_id(&conn, id, &k, &v)?;
+            }
         }
         let mut facts = vec![];
         let mut push = |label: &str, value: Option<String>| {
@@ -1200,23 +1310,32 @@ pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppErro
         push("IMDb rating", meta.imdb_rating.map(|r| format!("{r:.1}")));
         push("Awards", meta.awards.clone());
         let imdb = meta.imdb_id.clone().or_else(|| slib::imdb_id_from_url(&m.url));
+        let extras = people::stremio_extras(state, !meta.is_movie(), imdb.as_deref(), meta.tmdb_id).await;
+        let mut conn = state.conn();
         let stored = StoredMeta {
             year_range: meta.release_info.clone(),
             studio: None,
-            director: meta.directors.first().cloned(),
+            director: extras
+                .directors
+                .first()
+                .cloned()
+                .or_else(|| meta.directors.first().cloned()),
             runtime_minutes: runtime_minutes(meta.runtime.as_deref()),
             rating: meta.imdb_rating.map(|v| Rating {
                 value: v,
                 source: "IMDb".into(),
             }),
-            cast: meta
-                .cast
-                .iter()
-                .map(|n| CastMember {
-                    name: n.clone(),
-                    ..Default::default()
-                })
-                .collect(),
+            cast: if extras.cast.is_empty() {
+                meta.cast
+                    .iter()
+                    .map(|n| CastMember {
+                        name: n.clone(),
+                        ..Default::default()
+                    })
+                    .collect()
+            } else {
+                extras.cast
+            },
             facts,
             links: imdb
                 .iter()
@@ -1229,6 +1348,19 @@ pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppErro
             web_url: Some(slib::web_url(&m.url, imdb.as_deref())),
             has_dub: false,
             status: meta.status.clone(),
+            logo_url: extras.logo_url.or_else(|| meta.logo.clone()),
+            directors: if extras.directors.is_empty() {
+                meta.directors.clone()
+            } else {
+                extras.directors
+            },
+            writers: if extras.writers.is_empty() {
+                meta.writers.clone()
+            } else {
+                extras.writers
+            },
+            seasons: extras.seasons,
+            version: META_VERSION,
         };
         db::set_meta_json(&conn, id, &serde_json::to_string(&stored).unwrap_or_default())?;
         let episodes: Vec<db::NetworkEpisode> = slib::episodes(&meta)
@@ -1256,6 +1388,20 @@ pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppErro
         .as_array()
         .map(|g| g.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
+    // An anime's characters and staff (AniList), asked before the database is locked.
+    let anilist_id = text(&detail, "anilistId")
+        .and_then(|v| v.parse::<i64>().ok())
+        .or_else(|| {
+            db::external_ids(&state.conn(), id)
+                .ok()?
+                .into_iter()
+                .find(|(k, _)| k == "anilist")
+                .and_then(|(_, v)| v.parse().ok())
+        });
+    let extras = match anilist_id.filter(|_| m.kind == MediaKind::Anime) {
+        Some(aid) => people::anilist_extras(state, aid).await,
+        None => people::Extras::default(),
+    };
     let mut conn = state.conn();
     db::update_details(
         &conn,
@@ -1308,6 +1454,11 @@ pub async fn refresh_media(state: &MediaState, id: i64) -> Result<usize, AppErro
             .map(|b| format!("{}/{}", b.trim_end_matches('/'), m.url.trim_start_matches('/'))),
         has_dub,
         status: text(&detail, "status"),
+        version: META_VERSION,
+        cast: extras.cast,
+        director: extras.directors.first().cloned(),
+        directors: extras.directors,
+        writers: extras.writers,
         ..Default::default()
     };
     db::set_meta_json(&conn, id, &serde_json::to_string(&stored).unwrap_or_default())?;
@@ -1374,6 +1525,9 @@ pub async fn media_set_favorite<R: Runtime>(
     category_ids: Vec<u32>,
 ) -> Result<(), AppError> {
     let cats: Vec<i64> = category_ids.into_iter().map(i64::from).collect();
+    if favorite {
+        anime_on_add(&app, &state, id as i64).await?;
+    }
     db::set_favorite(&state.conn(), id as i64, favorite, &cats)?;
     changed(&app);
     if favorite {
@@ -1392,6 +1546,7 @@ pub async fn media_set_seen<R: Runtime>(
 ) -> Result<(), AppError> {
     let ids: Vec<i64> = episode_ids.into_iter().map(i64::from).collect();
     db::set_seen(&state.conn(), &ids, seen)?;
+    jellyfin::mark_played(&app, &state, &ids, seen);
     changed(&app);
     if let (true, Some(first)) = (seen, ids.first()) {
         crate::account::unit_finished(&app, yorin_account::keys::Owner::Media, *first);
@@ -1418,7 +1573,18 @@ pub async fn media_mark_previous_seen<R: Runtime>(
 #[tauri::command]
 #[specta::specta]
 pub async fn media_library(state: St<'_>, mode: String) -> Result<Vec<MediaLibraryEntry>, AppError> {
-    let names = |sid: i64| source_name(&state, sid);
+    // `db::library` asks for names while it holds the connection, and server and share names are read from that same
+    // connection: read them first, or the lookup locks it a second time and every command waits forever.
+    let own: HashMap<i64, String> = jellyfin::records(&state)
+        .into_iter()
+        .map(|r| (r.source_id, r.name))
+        .chain(shares::records(&state).into_iter().map(|r| (r.source_id, r.name)))
+        .collect();
+    let names = |sid: i64| {
+        own.get(&sid)
+            .cloned()
+            .unwrap_or_else(|| source_name_without_db(&state, sid))
+    };
     let mut rows = db::library(&state.conn(), &kinds(&mode), &names)?;
     for r in &mut rows {
         r.thumbnail_url = img(r.thumbnail_url.as_deref());
@@ -1429,12 +1595,69 @@ pub async fn media_library(state: St<'_>, mode: String) -> Result<Vec<MediaLibra
 #[tauri::command]
 #[specta::specta]
 pub async fn media_continue(state: St<'_>, mode: String, limit: u32) -> Result<Vec<ContinueItem>, AppError> {
-    let mut rows = db::continue_watching(&state.conn(), &kinds(&mode), limit as i64)?;
+    let conn = state.conn();
+    let hidden = continue_hidden(&conn);
+    let rows = db::continue_watching(&conn, &kinds(&mode), limit as i64 + hidden.len() as i64)?;
+    drop(conn);
+    let mut rows = visible_continue(rows, &hidden, limit as usize);
     for r in &mut rows {
         r.still_url = img(r.still_url.as_deref());
         r.thumbnail_url = img(r.thumbnail_url.as_deref());
     }
     Ok(rows)
+}
+
+const CONTINUE_HIDDEN: &str = "continue-hidden:";
+
+/// Titles removed from Continue watching, with when (ms).
+fn continue_hidden(conn: &yorin_db::rusqlite::Connection) -> HashMap<u32, f64> {
+    db::settings_with_prefix(conn, TITLE_STATE, CONTINUE_HIDDEN)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(k, v)| Some((k[CONTINUE_HIDDEN.len()..].parse().ok()?, v.parse().ok()?)))
+        .collect()
+}
+
+/// Continue watching without the titles the user removed — until they watch them again (a newer `last_seen`).
+fn visible_continue(rows: Vec<ContinueItem>, hidden: &HashMap<u32, f64>, limit: usize) -> Vec<ContinueItem> {
+    rows.into_iter()
+        .filter(|r| hidden.get(&r.media_id).is_none_or(|at| r.last_seen_at > *at))
+        .take(limit)
+        .collect()
+}
+
+/// "Remove from Continue watching" (the × on a card): hides the title there only; its history, progress and
+/// library entry stay, and it comes back when it is watched again.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_hide_continue<R: Runtime>(app: AppHandle<R>, state: St<'_>, media_id: u32) -> Result<(), AppError> {
+    let key = format!("{CONTINUE_HIDDEN}{media_id}");
+    db::set_setting(
+        &state.conn(),
+        TITLE_STATE,
+        &key,
+        Some(&yorin_db::manga::now_ms().to_string()),
+    )?;
+    let _ = app.emit(EVENT_MEDIA_CHANGED, ());
+    Ok(())
+}
+
+/// Undo for `media_hide_continue`.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_unhide_continue<R: Runtime>(
+    app: AppHandle<R>,
+    state: St<'_>,
+    media_id: u32,
+) -> Result<(), AppError> {
+    db::set_setting(
+        &state.conn(),
+        TITLE_STATE,
+        &format!("{CONTINUE_HIDDEN}{media_id}"),
+        None,
+    )?;
+    let _ = app.emit(EVENT_MEDIA_CHANGED, ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -1521,6 +1744,8 @@ pub struct StreamProvider {
     pub remembered: bool,
     /// Every stream of this provider is a torrent (listed after the others).
     pub p2p: bool,
+    /// It didn't answer in time (`error` is "Timed out"): the list offers Retry.
+    pub timed_out: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1639,6 +1864,57 @@ pub struct StreamList {
     pub streams: Vec<StreamOption>,
     pub hidden_torrents: u32,
     pub links: Vec<Link>,
+    /// An AniList title: each anime source's match (`docs/anime-match.md`); empty otherwise.
+    pub matches: Vec<SourceMatch>,
+    /// Providers asked that haven't answered yet ("Still searching: …").
+    pub pending: Vec<PendingProvider>,
+    /// Every provider has answered or timed out.
+    pub complete: bool,
+    /// The provider this title last played from (any episode), whether or not it is listed: "When I press Play:
+    /// Continue with last source" starts its best stream, or asks when it has none.
+    pub remembered_provider: Option<String>,
+}
+
+/// "Matched: <title> · <source>" with its note, or "Couldn't find it on <source>" (`title` none).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMatch {
+    pub provider_id: String,
+    pub source_name: String,
+    /// The source's title that was matched; none when the source has no match.
+    pub title: Option<String>,
+    /// "Verified by MAL id", "92% title match", "Your choice", or the AniList fallback label.
+    pub note: String,
+    /// AniList couldn't identify the title: the match came from the source's own search.
+    pub fallback: bool,
+}
+
+/// The match lines of an AniList title's sources, matched ones first.
+fn source_matches(matches: &anilist::Matches) -> Vec<SourceMatch> {
+    let fallback = matches.identity != anilist::IdentityState::Known;
+    let found = matches.found.iter().map(|f| SourceMatch {
+        provider_id: format!("source:{}", f.source_id),
+        source_name: f.name.clone(),
+        title: Some(f.title.clone()),
+        note: anilist::match_note(matches.identity, &f.name, Some(f)),
+        fallback: fallback && !f.manual,
+    });
+    let missing = matches.missing.iter().map(|(id, name)| SourceMatch {
+        provider_id: format!("source:{id}"),
+        source_name: name.clone(),
+        title: None,
+        note: anilist::match_note(matches.identity, name, None),
+        fallback,
+    });
+    found.chain(missing).collect()
+}
+
+/// A provider still being asked.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingProvider {
+    pub id: String,
+    pub name: String,
 }
 
 fn option_of(id: &str, r: &Resolved, prefs: &AudioPrefs, rank: usize, blocked: Option<&str>) -> StreamOption {
@@ -1648,7 +1924,7 @@ fn option_of(id: &str, r: &Resolved, prefs: &AudioPrefs, rank: usize, blocked: O
         provider_name: r.provider_name.clone(),
         quality: r.stream.quality.clone().unwrap_or_else(|| "auto".into()),
         container: match r.stream.container {
-            StreamContainer::Unknown if r.is_p2p() => "file".into(),
+            StreamContainer::Unknown if r.offer.is_some() => "file".into(),
             StreamContainer::Unknown => "hls".into(),
             c => c.as_str().into(),
         },
@@ -1682,17 +1958,276 @@ fn release_info(raw: Option<&str>, filename: Option<&str>, audio_lang: Option<&s
     info
 }
 
-/// Every provider's streams for an episode: the title's own source (or the Stremio add-ons for Stremio titles),
-/// plus Stremio add-ons through the anime bridge when the title has a MAL id. All asked in parallel.
+/// How long one provider may take: then its row says "Timed out", with Retry (`docs/LIVE_STREAMS.md`).
+pub const PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
+/// A provider's answer is reused this long, so reopening the list (and Play right after it) is instant.
+const ANSWER_TTL: Duration = Duration::from_secs(5 * 60);
+/// Play without a pick waits this much longer after the first stream it could play, for a better one.
+const PLAY_GRACE: Duration = Duration::from_millis(1500);
+
+/// One provider's answer, ready for the list: its rows (a TorBox row next to an add-on's), its streams with ids that
+/// stay the same while the answer is cached, the torrents it hid and its links.
+#[derive(Clone, Default)]
+struct Part {
+    providers: Vec<StreamProvider>,
+    resolved: Vec<(String, Resolved)>,
+    hidden: usize,
+    links: Vec<Link>,
+}
+
+/// Recent answers by provider and request (`ANSWER_TTL`); failures are not kept, so Retry asks again.
+fn answers() -> &'static Mutex<HashMap<String, (Instant, Part)>> {
+    static ANSWERS: OnceLock<Mutex<HashMap<String, (Instant, Part)>>> = OnceLock::new();
+    ANSWERS.get_or_init(Default::default)
+}
+
+/// Forgets every remembered answer (plugins or add-ons changed).
+pub fn forget_answers() {
+    answers().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn next_stream_id(episode_id: i64) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    format!("{episode_id}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// What a lookup tells the list as it goes.
+enum Msg {
+    /// A provider was asked; `order` keeps the list in a stable order whatever answers first.
+    Asked {
+        key: String,
+        name: String,
+        order: (u8, usize),
+    },
+    Answered {
+        key: String,
+        order: (u8, usize),
+        part: Part,
+    },
+    /// The title's own source needs the user (a Cloudflare check): the whole lookup fails with it.
+    Fatal(AppError),
+    /// Every provider has answered or timed out.
+    AllAnswered,
+    /// An AniList title's match lines (`docs/anime-match.md`), once AniList and the sources have been searched.
+    Matches(Vec<SourceMatch>),
+}
+
+/// What every provider of one lookup shares.
+struct Lookup<'a> {
+    state: &'a MediaState,
+    episode_id: i64,
+    m: db::MediaRow,
+    e: EpisodeRow,
+    external: HashMap<String, String>,
+    category: Option<String>,
+    hint: String,
+    torrents_on: bool,
+    /// A playback list (TorBox is asked); downloads list no torrents at all.
+    playback: bool,
+    is_anime: bool,
+    stremio_video: Option<(String, String)>,
+    tx: tokio::sync::mpsc::UnboundedSender<Msg>,
+}
+
+impl Lookup<'_> {
+    fn cache_key(&self, key: &str) -> String {
+        format!(
+            "{}|{}|{}|{}|{key}",
+            self.episode_id,
+            self.category.as_deref().unwrap_or(""),
+            self.torrents_on,
+            self.playback
+        )
+    }
+
+    /// Asks one provider: its remembered answer when there is one, else `answer` under [`PROVIDER_TIMEOUT`]. A
+    /// failure (or the timeout) becomes the provider's error row.
+    async fn ask<F>(&self, key: String, name: String, icon: Option<String>, order: (u8, usize), answer: F)
+    where
+        F: std::future::Future<Output = Result<Part, String>>,
+    {
+        let cache_key = self.cache_key(&key);
+        let hit = {
+            let mut cache = answers().lock().unwrap_or_else(|e| e.into_inner());
+            cache.retain(|_, (at, _)| at.elapsed() < ANSWER_TTL);
+            cache.get(&cache_key).map(|(_, part)| part.clone())
+        };
+        if let Some(part) = hit {
+            let _ = self.tx.send(Msg::Answered { key, order, part });
+            return;
+        }
+        let _ = self.tx.send(Msg::Asked {
+            key: key.clone(),
+            name: name.clone(),
+            order,
+        });
+        let part = match tokio::time::timeout(PROVIDER_TIMEOUT, answer).await {
+            Ok(Ok(part)) => {
+                answers()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(cache_key, (Instant::now(), part.clone()));
+                part
+            }
+            Ok(Err(error)) => error_part(&key, &name, icon, None, error, false),
+            Err(_) => error_part(&key, &name, icon, None, "Timed out".into(), true),
+        };
+        let _ = self.tx.send(Msg::Answered { key, order, part });
+    }
+
+    /// The streams of one provider row, resolved with ids.
+    fn resolve(&self, provider_id: &str, provider_name: &str, list: Vec<Found>) -> Vec<(String, Resolved)> {
+        list.into_iter()
+            .map(|(stream, binge, hints, raw, offer)| {
+                let mut info = release_info(
+                    raw.as_deref(),
+                    hints.as_ref().and_then(|h| h.filename.as_deref()),
+                    stream.audio_lang.as_deref(),
+                    &self.hint,
+                );
+                // How it plays decides the source: a torrent is P2P whatever its text says (TorBox debrid when TorBox
+                // has it cached), a URL never is.
+                let hinted_size = || {
+                    hints
+                        .as_ref()
+                        .and_then(|h| h.video_size)
+                        .and_then(|b| u64::try_from(b).ok())
+                };
+                match &offer {
+                    Some(Offer::Torrent(t)) => {
+                        info.source = Some("p2p".into());
+                        info.seeders = info.seeders.or(t.seeders);
+                        info.size_bytes = info.size_bytes.or_else(hinted_size);
+                    }
+                    Some(Offer::TorBox(_)) => {
+                        info.source = Some("debrid".into());
+                        info.debrid = Some(torbox::DEBRID_CODE.into());
+                        info.cached = Some(true);
+                        info.size_bytes = info.size_bytes.or_else(hinted_size);
+                    }
+                    None if info.source.is_none() || info.source.as_deref() == Some("p2p") => {
+                        info.source = Some("http".into());
+                    }
+                    None => {}
+                }
+                (
+                    next_stream_id(self.episode_id),
+                    Resolved {
+                        episode_id: self.episode_id,
+                        provider_id: provider_id.into(),
+                        provider_name: provider_name.into(),
+                        stream,
+                        binge_group: binge,
+                        hints,
+                        raw,
+                        info,
+                        offer,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// A provider's row with its streams.
+    fn found_part(
+        &self,
+        id: &str,
+        name: &str,
+        icon: Option<String>,
+        matched: Option<String>,
+        list: Vec<Found>,
+    ) -> Part {
+        let mut part = Part::default();
+        self.push_found(&mut part, id, name, icon, matched, list);
+        part
+    }
+
+    fn push_found(
+        &self,
+        part: &mut Part,
+        id: &str,
+        name: &str,
+        icon: Option<String>,
+        matched: Option<String>,
+        list: Vec<Found>,
+    ) {
+        part.providers.push(StreamProvider {
+            id: id.into(),
+            name: name.into(),
+            icon_url: icon,
+            qualities: qualities(list.iter().map(|(s, _, _, _, _)| s)),
+            matched_title: matched,
+            count: list.len() as u32,
+            error: None,
+            remembered: false,
+            p2p: !list.is_empty() && list.iter().all(|(_, _, _, _, t)| matches!(t, Some(Offer::Torrent(_)))),
+            timed_out: false,
+        });
+        part.resolved.extend(self.resolve(id, name, list));
+    }
+}
+
+fn error_part(
+    id: &str,
+    name: &str,
+    icon: Option<String>,
+    matched: Option<String>,
+    error: String,
+    timed_out: bool,
+) -> Part {
+    Part {
+        providers: vec![StreamProvider {
+            id: id.into(),
+            name: name.into(),
+            icon_url: icon,
+            qualities: vec![],
+            matched_title: matched,
+            count: 0,
+            error: Some(error),
+            remembered: false,
+            p2p: false,
+            timed_out,
+        }],
+        ..Default::default()
+    }
+}
+
+/// A media source's answer (a list of the prelude's video sources) as streams.
+fn source_found(value: &Value) -> Vec<Found> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| serde_json::from_value::<SourceStream>(s.clone()).ok())
+        .map(|s| {
+            let stream = s.into_stream();
+            let raw = stream.label.clone();
+            (stream, None, None, raw, None)
+        })
+        .collect()
+}
+
+/// How a lookup goes on after an update.
+enum Next {
+    Continue,
+    /// Stop at this time (Play has something to play).
+    StopBy(Instant),
+}
+
+/// Every provider's streams for an episode, as they answer: the title's own source (or the Stremio add-ons for
+/// Stremio titles), the anime sources an AniList entry matches, every Stremio add-on that takes anime ids through the
+/// anime bridge, the user's server, and the plugins. All are asked at once, each under [`PROVIDER_TIMEOUT`];
+/// `update` gets the list so far after each answer (and once the providers are asked), and can end the lookup early.
 ///
 /// Torrent streams are listed only with `torrents` (playback, never downloads) and torrent streaming on; otherwise
 /// they are counted in `hidden_torrents`. They always come after HTTP/debrid streams.
-async fn collect_streams(
+async fn lookup_streams(
     state: &MediaState,
     episode_id: i64,
     category: Option<String>,
     audio: Option<AudioPreference>,
     torrents: Option<&TorrentService>,
+    mut update: impl FnMut(&StreamList) -> Next,
 ) -> Result<(Vec<(String, Resolved)>, StreamList, AudioPrefs), AppError> {
     let torrents_on = torrents.is_some_and(|t| t.prefs().enabled);
     let blocked = torrents.and_then(|t| if torrents_on { t.blocked() } else { None });
@@ -1705,310 +2240,133 @@ async fn collect_streams(
         (m, e, external, pref)
     };
     let prefs = audio_prefs(state, m.kind, audio);
-    let hint = format!("{} {}", m.title, e.name);
-    let mut providers = vec![];
-    let mut resolved: Vec<(String, Resolved)> = vec![];
-    let mut hidden = 0usize;
-    let mut links = vec![];
-    let mut next = 0usize;
-    let mut add = |provider_id: &str, provider_name: &str, list: Vec<Found>| {
-        for (stream, binge, hints, raw, torrent) in list {
-            next += 1;
-            let id = format!("{episode_id}-{next}-{}", yorin_db::manga::now_ms() % 100_000);
-            let mut info = release_info(
-                raw.as_deref(),
-                hints.as_ref().and_then(|h| h.filename.as_deref()),
-                stream.audio_lang.as_deref(),
-                &hint,
-            );
-            // How it plays decides the source: a torrent is P2P whatever its text says, a URL never is.
-            match &torrent {
-                Some(t) => {
-                    info.source = Some("p2p".into());
-                    info.seeders = info.seeders.or(t.seeders);
-                    info.size_bytes = info.size_bytes.or_else(|| {
-                        hints
-                            .as_ref()
-                            .and_then(|h| h.video_size)
-                            .and_then(|b| u64::try_from(b).ok())
-                    });
-                }
-                None if info.source.is_none() || info.source.as_deref() == Some("p2p") => {
-                    info.source = Some("http".into());
-                }
-                None => {}
-            }
-            resolved.push((
-                id,
-                Resolved {
-                    episode_id,
-                    provider_id: provider_id.into(),
-                    provider_name: provider_name.into(),
-                    stream,
-                    binge_group: binge,
-                    hints,
-                    raw,
-                    info,
-                    torrent,
-                },
-            ));
-        }
-    };
     let stremio_video: Option<(String, String)> = if m.source_id == slib::SOURCE_ID {
         yorin_stremio::models::Ref::parse(&e.url).map(|r| (r.kind, r.id))
     } else {
         None
     };
-    let addons = state.addons();
-    let is_anime = stremio_video.is_none() && m.kind == MediaKind::Anime;
-    // Stremio titles: every add-on that answers the video. Anime: the add-ons on for anime, each with its own id
-    // (`docs/stremio-anime.md`). Asked while the title's own source answers.
-    let addon_outcomes = async {
-        let targets: Vec<(AddonRef, Ref)> = match &stremio_video {
-            Some((kind, id)) => addons::answering(&addons, "stream", kind, Some(id))
-                .into_iter()
-                .map(|a| (a.clone(), Ref::new(kind, id)))
-                .collect(),
-            None if is_anime => anime_targets(state, &addons, &external, e.number).await,
-            None => vec![],
-        };
-        state.stremio.streams_for(targets).await
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let lookup = Lookup {
+        state,
+        episode_id,
+        hint: format!("{} {}", m.title, e.name),
+        is_anime: stremio_video.is_none() && m.kind == MediaKind::Anime,
+        m,
+        e,
+        external,
+        category,
+        torrents_on,
+        playback: torrents.is_some(),
+        stremio_video,
+        tx,
     };
-    let installed =
-        (m.source_id != slib::SOURCE_ID && m.source_id != anilist::SOURCE_ID).then(|| state.sources.get(m.source_id));
-    // An AniList-backed title: every anime source that strictly matches it, its episode with the same number
-    // (none with "Watching from: Stremio add-ons").
-    let matched_answers = async {
-        if m.source_id != anilist::SOURCE_ID {
-            return vec![];
-        }
-        let addons_only = db::flag(&state.conn(), &anilist::addons_only_flag(m.id)).unwrap_or(false);
-        let Some(aid) = anilist::id_of(&m.url).filter(|_| !addons_only) else {
-            return vec![];
-        };
-        let number = e.number.max(1.0) as i64;
-        let found = anilist::matches(state, aid).await;
-        futures_util::future::join_all(found.into_iter().map(|found| {
-            let category = category.clone();
-            async move {
-                let answer = async {
-                    let installed = state.sources.get(found.source_id).ok_or("Not installed".to_string())?;
-                    let (_, list, _, _) = fetch_detail(state, found.source_id, &found.url)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    let episode = anilist::source_episode(&list, number)
-                        .and_then(|ep| text(&ep, "url"))
-                        .ok_or_else(|| format!("{} has no episode {number}", found.title))?;
-                    installed
-                        .source
-                        .get_video_sources(&episode, &CallOptions { category })
-                        .await
-                        .map_err(|e| e.to_string())
-                }
-                .await;
-                (found, answer)
-            }
-        }))
-        .await
+    let ask_all = async {
+        ask_providers(&lookup).await;
+        let _ = lookup.tx.send(Msg::AllAnswered);
     };
-    let source_answer = async {
-        match &installed {
-            Some(Some(installed)) => {
-                let options = CallOptions {
-                    category: category.clone(),
-                };
-                Some(installed.source.get_video_sources(&e.url, &options).await)
+    let q = *state.quality.lock().unwrap_or_else(|e| e.into_inner());
+    let consume = async {
+        let mut asked: Vec<(String, String, (u8, usize))> = vec![];
+        let mut parts: Vec<((u8, usize), String, Part)> = vec![];
+        let mut stop_by: Option<Instant> = None;
+        let mut fatal = None;
+        let mut finished = false;
+        let mut matches: Vec<SourceMatch> = vec![];
+        while !finished {
+            let first = match stop_by {
+                Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
+                    Ok(m) => m,
+                    Err(_) => break,
+                },
+                None => rx.recv().await,
+            };
+            let Some(first) = first else { break };
+            // Everything that is already there goes into one update.
+            let mut batch = vec![first];
+            while let Ok(more) = rx.try_recv() {
+                batch.push(more);
             }
-            _ => None,
-        }
-    };
-    let (source_answer, addon_outcomes, matched_answers) =
-        futures_util::future::join3(source_answer, addon_outcomes, matched_answers).await;
-
-    for (found, answer) in matched_answers {
-        let pid = format!("source:{}", found.source_id);
-        let icon_url = state
-            .sources
-            .get(found.source_id)
-            .and_then(|i| img(i.entry.icon_url.as_deref()));
-        match answer {
-            Ok(value) => {
-                let list: Vec<Found> = value
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|s| serde_json::from_value::<SourceStream>(s.clone()).ok())
-                    .map(|s| {
-                        let stream = s.into_stream();
-                        let raw = stream.label.clone();
-                        (stream, None, None, raw, None)
-                    })
-                    .collect();
-                providers.push(StreamProvider {
-                    id: pid.clone(),
-                    name: found.name.clone(),
-                    icon_url,
-                    qualities: qualities(list.iter().map(|(s, _, _, _, _)| s)),
-                    matched_title: Some(found.title.clone()),
-                    count: list.len() as u32,
-                    error: None,
-                    remembered: pref.provider.as_deref() == Some(pid.as_str()),
-                    p2p: false,
-                });
-                add(&pid, &found.name, list);
-            }
-            Err(error) => providers.push(StreamProvider {
-                id: pid,
-                name: found.name.clone(),
-                icon_url,
-                qualities: vec![],
-                matched_title: Some(found.title.clone()),
-                count: 0,
-                error: Some(error),
-                remembered: false,
-                p2p: false,
-            }),
-        }
-    }
-
-    // The title's own media source.
-    if let Some(installed) = installed {
-        let pid = format!("source:{}", m.source_id);
-        match installed {
-            Some(installed) => match source_answer.expect("asked when installed") {
-                Ok(value) => {
-                    let list: Vec<Found> = value
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|s| serde_json::from_value::<SourceStream>(s.clone()).ok())
-                        .map(|s| {
-                            let stream = s.into_stream();
-                            let raw = stream.label.clone();
-                            (stream, None, None, raw, None)
-                        })
-                        .collect();
-                    let qualities = qualities(list.iter().map(|(s, _, _, _, _)| s));
-                    providers.push(StreamProvider {
-                        id: pid.clone(),
-                        name: installed.entry.name.clone(),
-                        icon_url: img(installed.entry.icon_url.as_deref()),
-                        qualities,
-                        matched_title: None,
-                        count: list.len() as u32,
-                        error: None,
-                        remembered: pref.provider.as_deref() == Some(pid.as_str()),
-                        p2p: false,
-                    });
-                    add(&pid, &installed.entry.name, list);
-                }
-                Err(err) => {
-                    if let yorin_media_src::MediaError::Challenge { .. } = err {
-                        return Err(err.into());
+            for msg in batch {
+                match msg {
+                    Msg::Asked { key, name, order } => asked.push((key, name, order)),
+                    Msg::Answered { key, order, part } => {
+                        asked.retain(|(k, _, _)| *k != key);
+                        {
+                            let mut map = state.resolved.lock().unwrap_or_else(|e| e.into_inner());
+                            if map.len() > 20_000 {
+                                map.retain(|_, r| r.episode_id == episode_id);
+                            }
+                            map.extend(part.resolved.iter().cloned());
+                        }
+                        parts.retain(|(_, k, _)| *k != key);
+                        parts.push((order, key, part));
                     }
-                    providers.push(StreamProvider {
-                        id: pid.clone(),
-                        name: installed.entry.name.clone(),
-                        icon_url: img(installed.entry.icon_url.as_deref()),
-                        qualities: vec![],
-                        matched_title: None,
-                        count: 0,
-                        error: Some(err.to_string()),
-                        remembered: false,
-                        p2p: false,
-                    });
+                    Msg::Fatal(e) => fatal = Some(e),
+                    Msg::AllAnswered => finished = true,
+                    Msg::Matches(m) => matches = m,
                 }
-            },
-            None => providers.push(StreamProvider {
-                id: pid,
-                name: "Missing source".into(),
-                icon_url: None,
-                qualities: vec![],
-                matched_title: None,
-                count: 0,
-                error: Some("This title's source is not installed".into()),
-                remembered: false,
-                p2p: false,
-            }),
+            }
+            if fatal.is_some() {
+                break;
+            }
+            let (_, mut list) = snapshot(&lookup, &pref, &prefs, &q, blocked, &mut parts, &asked);
+            list.matches = matches.clone();
+            if let Next::StopBy(at) = update(&list) {
+                stop_by = Some(stop_by.map_or(at, |s| s.min(at)));
+            }
         }
+        (fatal, parts, matches)
+    };
+    futures_util::pin_mut!(ask_all);
+    futures_util::pin_mut!(consume);
+    let (fatal, mut parts, matches) = match futures_util::future::select(consume, ask_all).await {
+        futures_util::future::Either::Left((out, _)) => out,
+        futures_util::future::Either::Right(((), consume)) => consume.await,
+    };
+    if let Some(e) = fatal {
+        return Err(e);
     }
+    // The final list: nothing pending (a lookup that stopped early leaves the rest out).
+    let (resolved, mut list) = snapshot(&lookup, &pref, &prefs, &q, blocked, &mut parts, &[]);
+    list.complete = true;
+    list.matches = matches;
+    // The pinned lookup still borrows the preference.
+    Ok((resolved, list, prefs.clone()))
+}
 
-    // Stremio add-ons. Anime streams get Sub/Dub from their text; "both" counts as the kind asked for.
-    let asked = category
-        .as_deref()
-        .map(|c| StreamKind::parse(Some(c)))
-        .filter(|k| matches!(k, StreamKind::Sub | StreamKind::Dub));
-    {
-        for o in addon_outcomes {
-            let pid = format!("addon:{}", addon_key(&o.addon.manifest_url));
-            if providers.iter().any(|p| p.id == pid) {
+/// The list from the answers so far, in a stable order: HTTP/debrid before torrents, the remembered provider first,
+/// then the order providers were asked in; each stream ranked as Play would try it.
+fn snapshot(
+    lookup: &Lookup<'_>,
+    pref: &db::StreamPref,
+    prefs: &AudioPrefs,
+    q: &QualityPref,
+    blocked: Option<&str>,
+    parts: &mut [((u8, usize), String, Part)],
+    asked: &[(String, String, (u8, usize))],
+) -> (Vec<(String, Resolved)>, StreamList) {
+    parts.sort_by_key(|p| p.0);
+    let mut providers: Vec<StreamProvider> = vec![];
+    let mut resolved: Vec<(String, Resolved)> = vec![];
+    let mut hidden = 0usize;
+    let mut links: Vec<Link> = vec![];
+    for (_, _, part) in parts.iter() {
+        for p in &part.providers {
+            if providers.iter().any(|x| x.id == p.id) {
                 continue;
             }
-            let name = o.addon.name().to_string();
-            match &o.value {
-                Some(result) => {
-                    if result.hidden_torrents > 0 {
-                        let _ = db::set_flag(&state.conn(), &torrents_flag(&addon_key(&o.addon.manifest_url)));
-                    }
-                    let shown = if torrents_on { result.torrents.len() } else { 0 };
-                    hidden += result.hidden_torrents - shown;
-                    for l in result.trailers.iter().chain(&result.external_links) {
-                        links.push(Link {
-                            label: format!("{} · {}", l.title, l.addon_name),
-                            url: l.url.clone(),
-                        });
-                    }
-                    let list: Vec<Found> = result
-                        .playable
-                        .iter()
-                        .chain(result.torrents.iter().take(shown))
-                        .map(|p| {
-                            let mut stream = p.stream.clone();
-                            let hints = p.file_hints();
-                            if is_anime {
-                                let text = [p.raw.as_deref(), hints.as_ref().and_then(|h| h.filename.as_deref())]
-                                    .into_iter()
-                                    .flatten()
-                                    .collect::<Vec<_>>()
-                                    .join("\n");
-                                stream.kind = release::anime_audio(&text, Some(&m.title)).kind(asked);
-                            }
-                            (stream, p.binge_group.clone(), hints, p.raw.clone(), p.torrent.clone())
-                        })
-                        .collect();
-                    if list.is_empty() {
-                        continue;
-                    }
-                    let p2p = list.iter().all(|(_, _, _, _, t)| t.is_some());
-                    providers.push(StreamProvider {
-                        id: pid.clone(),
-                        name: name.clone(),
-                        icon_url: img(o.addon.manifest.logo.as_deref()),
-                        qualities: qualities(list.iter().map(|(s, _, _, _, _)| s)),
-                        matched_title: None,
-                        count: list.len() as u32,
-                        error: None,
-                        remembered: pref.provider.as_deref() == Some(pid.as_str()),
-                        p2p,
-                    });
-                    add(&pid, &name, list);
-                }
-                None => providers.push(StreamProvider {
-                    id: pid,
-                    name,
-                    icon_url: img(o.addon.manifest.logo.as_deref()),
-                    qualities: vec![],
-                    matched_title: None,
-                    count: 0,
-                    error: o.error_text.clone(),
-                    remembered: false,
-                    p2p: false,
-                }),
+            let mut p = p.clone();
+            p.remembered = p.error.is_none() && pref.provider.as_deref() == Some(p.id.as_str());
+            providers.push(p);
+        }
+        resolved.extend(part.resolved.iter().cloned());
+        hidden += part.hidden;
+        for l in &part.links {
+            if !links.iter().any(|x| x.url == l.url) {
+                links.push(l.clone());
             }
         }
     }
-
-    // HTTP/debrid before torrents; then providers in the order asked (remembered first), best quality first.
     providers.sort_by_key(|p| (p.p2p, !p.remembered));
     let order: Vec<String> = providers.iter().map(|p| p.id.clone()).collect();
     resolved.sort_by(|(_, a), (_, b)| {
@@ -2020,64 +2378,575 @@ async fn collect_streams(
         })
     });
     let quality = pref.quality.as_deref().and_then(|q| ranker::quality_height(Some(q)));
-    let q = *state.quality.lock().unwrap_or_else(|e| e.into_inner());
-    let order: Vec<String> = play_order(resolved.clone(), &pref, category.as_deref(), quality, &prefs, &q)
+    let ranked: Vec<String> = play_order(resolved.clone(), pref, lookup.category.as_deref(), quality, prefs, q)
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    let rank_of = |id: &str| order.iter().position(|x| x == id).unwrap_or(usize::MAX);
+    let rank_of = |id: &str| ranked.iter().position(|x| x == id).unwrap_or(usize::MAX);
+    let mut pending: Vec<&(String, String, (u8, usize))> = asked.iter().collect();
+    pending.sort_by_key(|(_, _, o)| *o);
     let list = StreamList {
         streams: resolved
             .iter()
-            .map(|(id, r)| option_of(id, r, &prefs, rank_of(id), blocked))
+            .map(|(id, r)| option_of(id, r, prefs, rank_of(id), blocked))
             .collect(),
         providers,
         hidden_torrents: hidden as u32,
         links,
+        matches: vec![],
+        pending: pending
+            .into_iter()
+            .map(|(id, name, _)| PendingProvider {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect(),
+        complete: asked.is_empty(),
+        remembered_provider: pref.provider.clone(),
     };
-    Ok((resolved, list, prefs))
+    (resolved, list)
+}
+
+/// Every provider's streams for an episode, once all have answered (or timed out).
+async fn collect_streams(
+    state: &MediaState,
+    episode_id: i64,
+    category: Option<String>,
+    audio: Option<AudioPreference>,
+    torrents: Option<&TorrentService>,
+) -> Result<(Vec<(String, Resolved)>, StreamList, AudioPrefs), AppError> {
+    lookup_streams(state, episode_id, category, audio, torrents, |_| Next::Continue).await
+}
+
+/// Asks every provider of the lookup at once; each sends its answer as it comes.
+async fn ask_providers(l: &Lookup<'_>) {
+    let state = l.state;
+    let m = &l.m;
+    let server = jellyfin::is_server(state, m.source_id);
+    let share = shares::is_share(state, m.source_id);
+    // Anime ids (Kitsu, MAL, IMDb, TMDB) for add-ons and plugins, looked up once.
+    let anime_ids = async {
+        if l.is_anime {
+            lookup_anime_ids(state, &l.external, &l.m).await
+        } else {
+            None
+        }
+    }
+    .boxed()
+    .shared();
+
+    // The user's own server (Jellyfin, Emby): one stream per version of the file. A shared folder: the file.
+    let server_answer = async {
+        if !server && !share {
+            return;
+        }
+        let key = if server {
+            jellyfin::provider_of(m.source_id)
+        } else {
+            shares::provider_of(m.source_id)
+        };
+        let name = source_name(state, m.source_id);
+        l.ask(key.clone(), name, None, (0, 0), async {
+            let answer = if server {
+                jellyfin::streams(state, m.source_id, &l.e.url).await
+            } else {
+                shares::streams(state, m.source_id, &l.e.url).await
+            };
+            let (name, streams) = answer.map_err(|e| e.to_string())?;
+            let list: Vec<Found> = streams
+                .into_iter()
+                .map(|s| {
+                    let raw = s.label.clone();
+                    (s, None, None, raw, None)
+                })
+                .collect();
+            Ok(l.found_part(&key, &name, None, None, list))
+        })
+        .await;
+    };
+
+    // An AniList-backed title: every anime source that strictly matches it, its episode with the same number (none
+    // with "Watching from: Stremio add-ons").
+    let matched_answers = async {
+        let aid = if m.source_id == anilist::SOURCE_ID {
+            let addons_only = db::flag(&state.conn(), &anilist::addons_only_flag(m.id)).unwrap_or(false);
+            anilist::id_of(&m.url).filter(|_| !addons_only)
+        } else if m.source_id == slib::SOURCE_ID && m.kind == MediaKind::Anime && l.e.season <= 1.0 {
+            // A Stremio title that is anime (`docs/stremio-anime-detect.md`): its IMDb id maps to the first season's
+            // AniList entry, so the anime sources are asked for season 1 only.
+            l.external.get("anilist").and_then(|v| v.trim().parse::<i64>().ok())
+        } else {
+            None
+        };
+        let Some(aid) = aid else {
+            return;
+        };
+        let number = l.e.number.max(1.0) as i64;
+        let matches = anilist::matches(state, aid, &m.title, m.year).await;
+        let _ = l.tx.send(Msg::Matches(source_matches(&matches)));
+        futures_util::future::join_all(matches.found.into_iter().enumerate().map(|(i, found)| async move {
+            let pid = format!("source:{}", found.source_id);
+            let icon = state
+                .sources
+                .get(found.source_id)
+                .and_then(|i| img(i.entry.icon_url.as_deref()));
+            l.ask(pid.clone(), found.name.clone(), icon.clone(), (1, i), async {
+                let installed = state.sources.get(found.source_id).ok_or("Not installed".to_string())?;
+                let (_, list, _, _) = fetch_detail(state, found.source_id, &found.url)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let episode = anilist::source_episode(&list, number)
+                    .and_then(|ep| text(&ep, "url"))
+                    .ok_or_else(|| format!("{} has no episode {number}", found.title))?;
+                let options = CallOptions {
+                    category: l.category.clone(),
+                };
+                let value = installed
+                    .source
+                    .get_video_sources(&episode, &options)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(l.found_part(&pid, &found.name, icon, Some(found.title.clone()), source_found(&value)))
+            })
+            .await
+        }))
+        .await;
+    };
+
+    // The title's own media source.
+    let source_answer = async {
+        if m.source_id == slib::SOURCE_ID || m.source_id == anilist::SOURCE_ID || server || share {
+            return;
+        }
+        let pid = format!("source:{}", m.source_id);
+        let Some(installed) = state.sources.get(m.source_id) else {
+            let part = error_part(
+                &pid,
+                "Missing source",
+                None,
+                None,
+                "This title's source is not installed".into(),
+                false,
+            );
+            let _ = l.tx.send(Msg::Answered {
+                key: pid,
+                order: (2, 0),
+                part,
+            });
+            return;
+        };
+        let name = installed.entry.name.clone();
+        let icon = img(installed.entry.icon_url.as_deref());
+        l.ask(pid.clone(), name.clone(), icon.clone(), (2, 0), async {
+            let options = CallOptions {
+                category: l.category.clone(),
+            };
+            match installed.source.get_video_sources(&l.e.url, &options).await {
+                Ok(value) => Ok(l.found_part(&pid, &name, icon, None, source_found(&value))),
+                Err(err) => {
+                    if let yorin_media_src::MediaError::Challenge { .. } = err {
+                        let _ = l.tx.send(Msg::Fatal(err.into()));
+                        return Err("Needs a check in the browser".into());
+                    }
+                    Err(err.to_string())
+                }
+            }
+        })
+        .await;
+    };
+
+    // Stremio add-ons: every add-on that answers the video (Stremio titles), or for anime every add-on that takes
+    // anime ids, each with its own id (`docs/stremio-anime.md`).
+    let addon_answers = async {
+        let addons = state.addons();
+        let targets: Vec<(AddonRef, Ref)> = match &l.stremio_video {
+            Some((kind, id)) => addons::answering(&addons, "stream", kind, Some(id))
+                .into_iter()
+                .map(|a| (a.clone(), Ref::new(kind, id)))
+                .collect(),
+            None if l.is_anime => {
+                let capable = addons
+                    .iter()
+                    .any(|a| a.is_usable() && anime::support(&a.manifest) != anime::Support::None);
+                if !capable {
+                    return;
+                }
+                match anime_ids.clone().await {
+                    Some(ids) => {
+                        let targets = anime_targets(&addons, &ids, l.e.number);
+                        if targets.is_empty() {
+                            let _ = l.tx.send(Msg::Answered {
+                                key: "addons".into(),
+                                order: (3, 0),
+                                part: error_part(
+                                    "addons",
+                                    "Stremio add-ons",
+                                    None,
+                                    None,
+                                    "None of your add-ons takes this anime's ids (no Kitsu or IMDb id is known for it)"
+                                        .into(),
+                                    false,
+                                ),
+                            });
+                        }
+                        targets
+                    }
+                    None => {
+                        let _ = l.tx.send(Msg::Answered {
+                            key: "addons".into(),
+                            order: (3, 0),
+                            part: error_part(
+                                "addons",
+                                "Stremio add-ons",
+                                None,
+                                None,
+                                "This anime has no AniList or MAL id to ask add-ons with".into(),
+                                false,
+                            ),
+                        });
+                        return;
+                    }
+                }
+            }
+            None => vec![],
+        };
+        futures_util::future::join_all(targets.into_iter().enumerate().map(|(i, target)| async move {
+            let key = addon_key(&target.0.manifest_url);
+            let pid = format!("addon:{key}");
+            let name = target.0.name().to_string();
+            let icon = img(target.0.manifest.logo.as_deref());
+            l.ask(pid.clone(), name.clone(), icon.clone(), (3, i + 1), async {
+                let outcome = state
+                    .stremio
+                    .streams_for(vec![target])
+                    .await
+                    .into_iter()
+                    .next()
+                    .ok_or("No answer")?;
+                let result = outcome
+                    .value
+                    .as_ref()
+                    .ok_or_else(|| outcome.error_text.clone().unwrap_or_else(|| "No answer".into()))?;
+                Ok(addon_part(l, &key, &pid, &name, icon, result).await)
+            })
+            .await
+        }))
+        .await;
+    };
+
+    // Nuvio- and SkyStream-format plugins: movies, episodes and anime with a TMDB id (`docs/NUVIO_PLUGINS.md`,
+    // `docs/CLOUDSTREAM_SKYSTREAM.md`).
+    let plugin_answers =
+        async {
+            if !nuvio::any_enabled(state, m.kind) {
+                return;
+            }
+            let request = if l.is_anime {
+                nuvio::anime_request(state, m.id, &l.external, anime_ids.clone().await.as_ref(), l.e.number).await
+            } else {
+                nuvio::request_for(
+                    state,
+                    m.id,
+                    m.kind,
+                    &l.external,
+                    l.stremio_video.as_ref(),
+                    l.e.season,
+                    l.e.number,
+                )
+                .await
+            };
+            let request = match request {
+                Ok(r) => r,
+                Err(why) => {
+                    let _ = l.tx.send(Msg::Answered {
+                        key: "plugins".into(),
+                        order: (4, 0),
+                        part: error_part("plugins", "Plugins", None, None, why, false),
+                    });
+                    return;
+                }
+            };
+            let title = nuvio::title_hint(&m.title, m.year, &l.external, &request);
+            futures_util::future::join_all(nuvio::runs(state, &request, &title).into_iter().enumerate().map(
+                |(i, run)| {
+                    let request = &request;
+                    async move {
+                        let icon = img(run.logo.as_deref());
+                        let key = run.key.clone();
+                        let name = run.name.clone();
+                        l.ask(key.clone(), name.clone(), icon.clone(), (4, i + 1), async {
+                            let list = nuvio::run_one(state, &run, request).await?;
+                            Ok(plugin_part(l, &key, &name, icon, &list))
+                        })
+                        .await
+                    }
+                },
+            ))
+            .await;
+        };
+
+    futures_util::future::join5(
+        server_answer,
+        matched_answers,
+        source_answer,
+        addon_answers,
+        plugin_answers,
+    )
+    .await;
+}
+
+/// An add-on's answer: its web streams (and P2P torrents when torrent streaming is on) in one row, the torrents
+/// TorBox has cached in a TorBox row. Anime streams get Sub/Dub from their text.
+async fn addon_part(
+    l: &Lookup<'_>,
+    key: &str,
+    pid: &str,
+    name: &str,
+    icon: Option<String>,
+    result: &yorin_stremio::streams::StreamResult,
+) -> Part {
+    let state = l.state;
+    let mut part = Part::default();
+    if result.hidden_torrents > 0 {
+        let _ = db::set_flag(&state.conn(), &torrents_flag(key));
+    }
+    // TorBox: which of the torrents it has cached (playback lists only, with a key).
+    let on_torbox: BTreeSet<String> = if l.playback {
+        let hashes: Vec<String> = result
+            .torrents
+            .iter()
+            .filter_map(|p| p.torrent.as_ref().map(|t| t.info_hash.clone()))
+            .collect();
+        torbox::cached(state, &hashes).await
+    } else {
+        BTreeSet::new()
+    };
+    let cached_on_torbox = |p: &&Playable| {
+        p.torrent
+            .as_ref()
+            .and_then(|t| yorin_torbox::api::normalize_hash(&t.info_hash))
+            .is_some_and(|h| on_torbox.contains(&h))
+    };
+    let (debrid, p2p_torrents): (Vec<&Playable>, Vec<&Playable>) = result.torrents.iter().partition(cached_on_torbox);
+    let shown = if l.torrents_on { p2p_torrents.len() } else { 0 };
+    part.hidden = result.hidden_torrents.saturating_sub(debrid.len() + shown);
+    for link in result.trailers.iter().chain(&result.external_links) {
+        part.links.push(Link {
+            label: format!("{} · {}", link.title, link.addon_name),
+            url: link.url.clone(),
+        });
+    }
+    let asked = l
+        .category
+        .as_deref()
+        .map(|c| StreamKind::parse(Some(c)))
+        .filter(|k| matches!(k, StreamKind::Sub | StreamKind::Dub));
+    let found = |p: &Playable, offer: Option<Offer>| -> Found {
+        let mut stream = p.stream.clone();
+        let hints = p.file_hints();
+        if l.is_anime {
+            let text = [p.raw.as_deref(), hints.as_ref().and_then(|h| h.filename.as_deref())]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n");
+            stream.kind = release::anime_audio(&text, Some(&l.m.title)).kind(asked);
+        }
+        (stream, p.binge_group.clone(), hints, p.raw.clone(), offer)
+    };
+    if !debrid.is_empty() {
+        let tpid = format!("{}{key}", torbox::PROVIDER_PREFIX);
+        let tname = torbox::label(name);
+        let list: Vec<Found> = debrid
+            .iter()
+            .map(|p| {
+                let mut f = found(p, p.torrent.clone().map(Offer::TorBox));
+                f.0.label = Some(tname.clone());
+                f
+            })
+            .collect();
+        l.push_found(&mut part, &tpid, &tname, icon.clone(), None, list);
+    }
+    let list: Vec<Found> = result
+        .playable
+        .iter()
+        .map(|p| found(p, None))
+        .chain(
+            p2p_torrents
+                .iter()
+                .take(shown)
+                .map(|p| found(p, p.torrent.clone().map(Offer::Torrent))),
+        )
+        .collect();
+    // An add-on that answered nothing playable still gets its row ("No streams"), unless TorBox took them all.
+    if !list.is_empty() || debrid.is_empty() {
+        l.push_found(&mut part, pid, name, icon, None, list);
+    }
+    part
+}
+
+/// A plugin's answer, grouped under the provider like an add-on's, its torrents gated the same way.
+fn plugin_part(
+    l: &Lookup<'_>,
+    key: &str,
+    name: &str,
+    icon: Option<String>,
+    list: &[yorin_nuvio::PluginStream],
+) -> Part {
+    let streams: Vec<_> = list.iter().map(nuvio::to_stremio).collect();
+    let result = yorin_stremio::streams::map(&streams, name);
+    let shown = if l.torrents_on { result.torrents.len() } else { 0 };
+    let found: Vec<Found> = result
+        .playable
+        .iter()
+        .chain(result.torrents.iter().take(shown))
+        .map(|p| {
+            (
+                p.stream.clone(),
+                p.binge_group.clone(),
+                p.file_hints(),
+                p.raw.clone(),
+                p.torrent.clone().map(Offer::Torrent),
+            )
+        })
+        .collect();
+    let mut part = l.found_part(key, name, icon, None, found);
+    part.hidden = result.hidden_torrents.saturating_sub(shown);
+    part
 }
 
 /// A provider's stream: the stream, its binge group, the file hints for subtitle add-ons, the provider's own text,
-/// and the torrent when it is one.
+/// and the torrent offer when it is one (P2P or TorBox).
 type Found = (
     MediaStream,
     Option<String>,
     Option<yorin_stremio::routes::FileHints>,
     Option<String>,
-    Option<TorrentRef>,
+    Option<Offer>,
 );
 
-/// The add-ons to ask for an anime episode and the id each takes: those on for anime, after mapping the entry's
-/// AniList/MAL ids to Kitsu and IMDb (`docs/stremio-anime.md`). Nothing is looked up when no add-on is on.
-async fn anime_targets(
+/// An anime entry's ids (`docs/stremio-anime.md`): AniList/MAL → Kitsu and IMDb, with ani.zip's numbering and TMDB
+/// id. When ani.zip knows no IMDb id but a TMDB one, TMDB's external ids give it (with the user's TMDB key), so
+/// add-ons that take only IMDb ids answer new shows too.
+///
+/// A title with no AniList, MAL or Kitsu id (one opened from a source's search) is identified by AniList from its
+/// title first, and the ids found are saved on it so later episodes don't search again. AniList unavailable or unsure:
+/// `None`, nothing is asked. When AniList knows it but neither Kitsu nor ani.zip map it, Cinemeta's search gives the
+/// IMDb id (exact title and year only).
+async fn lookup_anime_ids(
     state: &MediaState,
-    addons_: &[AddonRef],
     external: &HashMap<String, String>,
-    number: f64,
-) -> Vec<(AddonRef, Ref)> {
-    let on: Vec<String> = {
-        let conn = state.conn();
-        addons_
-            .iter()
-            .filter(|a| a.is_usable() && use_for_anime(&conn, &a.manifest))
-            .map(|a| a.manifest_url.clone())
-            .collect()
+    m: &db::MediaRow,
+) -> Option<anime::AnimeIds> {
+    let mut identified = None;
+    let known = match known_anime_ids(external, None) {
+        Some(known) => known,
+        None => {
+            // No DB lock is held across the AniList request. An AniList title's url holds its id.
+            let own = anilist::id_of(&m.url).filter(|_| m.source_id == anilist::SOURCE_ID);
+            let anilist::Identity::Known(identity) = anilist::identify(state, own, &m.title, m.year).await else {
+                return None;
+            };
+            save_anime_ids(state, m.id, &[("anilist", identity.anilist_id.to_string())]);
+            if let Some(mal) = identity.mal_id {
+                save_anime_ids(state, m.id, &[("mal", mal.to_string())]);
+            }
+            let known = known_anime_ids(external, Some(&identity))?;
+            identified = Some(identity);
+            known
+        }
     };
-    if on.is_empty() {
-        return vec![];
+    let mut ids = state.stremio.anime_ids(&known).await;
+    if ids.ids.imdb.is_none() {
+        let tmdb = ids.tmdb.clone().or_else(|| external.get("tmdb").cloned());
+        if let Some(tmdb) = tmdb {
+            ids.ids.imdb = nuvio::imdb_from_tmdb(state, &tmdb, ids.movie).await;
+        }
     }
+    if let Some(identity) = identified.filter(|_| ids.ids.kitsu.is_none() && ids.ids.imdb.is_none()) {
+        if let Some(imdb) = cinemeta_imdb(state, &identity, ids.movie).await {
+            save_anime_ids(state, m.id, &[("imdb", imdb.clone())]);
+            ids.ids.imdb = Some(imdb);
+        }
+    }
+    Some(ids)
+}
+
+/// The stored AniList, MAL and Kitsu ids, else the ones AniList identified; `None` without any.
+fn known_anime_ids(
+    external: &HashMap<String, String>,
+    identity: Option<&yorin_media_core::anime_match::AnimeIdentity>,
+) -> Option<anime::Known> {
     let id = |k: &str| external.get(k).and_then(|v| v.trim().parse::<i64>().ok());
     let known = anime::Known {
-        anilist: id("anilist"),
-        mal: id("mal"),
+        anilist: id("anilist").or(identity.map(|i| i.anilist_id).filter(|id| *id > 0)),
+        mal: id("mal").or(identity.and_then(|i| i.mal_id)),
         kitsu: id("kitsu"),
         movie: false,
     };
-    if known.anilist.is_none() && known.mal.is_none() && known.kitsu.is_none() {
-        return vec![];
+    (known.anilist.is_some() || known.mal.is_some() || known.kitsu.is_some()).then_some(known)
+}
+
+fn save_anime_ids(state: &MediaState, media_id: i64, ids: &[(&str, String)]) {
+    let conn = state.conn();
+    for (provider, value) in ids {
+        let _ = db::set_external_id(&conn, media_id, provider, value);
     }
-    let ids = state.stremio.anime_ids(&known).await;
+}
+
+/// Cinemeta's IMDb id for an anime AniList knows, searched by its English then romaji title.
+async fn cinemeta_imdb(
+    state: &MediaState,
+    identity: &yorin_media_core::anime_match::AnimeIdentity,
+    movie: bool,
+) -> Option<String> {
+    let year = identity.year?;
+    let titles: Vec<String> = [&identity.english, &identity.romaji]
+        .into_iter()
+        .flatten()
+        .filter(|t| !t.trim().is_empty())
+        .cloned()
+        .collect();
+    let kind = if movie { "movie" } else { "series" };
+    for title in &titles {
+        let mut request = yorin_net::Request::get(format!(
+            "https://v3-cinemeta.strem.io/catalog/{kind}/top/search={}.json",
+            url::form_urlencoded::byte_serialize(title.as_bytes())
+                .collect::<String>()
+                .replace('+', "%20")
+        ));
+        request.timeout = Some(Duration::from_secs(8));
+        let Ok(response) = state.net.send(request).await else {
+            continue;
+        };
+        if response.status != 200 {
+            continue;
+        }
+        let Ok(body) = serde_json::from_slice::<Value>(&response.body) else {
+            continue;
+        };
+        if let Some(imdb) = cinemeta_search_imdb(&body, &titles, year) {
+            return Some(imdb);
+        }
+    }
+    None
+}
+
+/// The first Cinemeta search result named exactly one of `titles` (ignoring case) whose year is `year`.
+fn cinemeta_search_imdb(body: &Value, titles: &[String], year: i64) -> Option<String> {
+    let wanted: Vec<String> = titles.iter().map(|t| t.trim().to_lowercase()).collect();
+    body["metas"].as_array()?.iter().find_map(|meta| {
+        let name = meta["name"].as_str()?.trim().to_lowercase();
+        let released = meta["releaseInfo"].as_str().or(meta["year"].as_str()).unwrap_or("");
+        let id = meta["imdb_id"].as_str().or(meta["id"].as_str())?;
+        (wanted.contains(&name) && released.get(..4) == Some(year.to_string().as_str()) && id.starts_with("tt"))
+            .then(|| id.to_string())
+    })
+}
+
+/// The add-ons to ask for an anime episode and the id each takes: every usable add-on that answers one of the
+/// entry's refs (`docs/stremio-anime.md`).
+fn anime_targets(addons_: &[AddonRef], ids: &anime::AnimeIds, number: f64) -> Vec<(AddonRef, Ref)> {
     // Sources that number episodes absolutely get the entry's own number from ani.zip.
     let n = number.max(1.0) as i64;
     let entry = ids
@@ -2086,7 +2955,7 @@ async fn anime_targets(
         .and_then(|m| m.resolve_source_number(n))
         .unwrap_or(n);
     let refs = ids.refs(entry);
-    anime::requests(addons_, &refs, |a| on.contains(&a.manifest_url))
+    anime::requests(addons_, &refs, |a| anime::support(&a.manifest) != anime::Support::None)
         .into_iter()
         .map(|(a, r)| (a.clone(), r.clone()))
         .collect()
@@ -2193,11 +3062,30 @@ pub async fn media_streams(
     category: Option<String>,
     audio: Option<AudioPreference>,
 ) -> Result<StreamList, AppError> {
-    let (resolved, list, _) = collect_streams(&state, episode_id as i64, category, audio, Some(&torrents)).await?;
-    let mut map = state.resolved.lock().unwrap_or_else(|e| e.into_inner());
-    map.retain(|_, r| r.episode_id != episode_id as i64);
-    map.extend(resolved);
+    let (_, list, _) = collect_streams(&state, episode_id as i64, category, audio, Some(&torrents)).await?;
     Ok(list)
+}
+
+/// "Where to watch" as providers answer: `on_list` gets the list at once (every provider asked shows as pending),
+/// then again after each answer, and a last time with `complete` set. A provider that takes longer than
+/// [`PROVIDER_TIMEOUT`] answers "Timed out"; asking again (Retry) reuses every other provider's answer.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_streams_live(
+    state: St<'_>,
+    torrents: State<'_, Arc<TorrentService>>,
+    episode_id: u32,
+    category: Option<String>,
+    audio: Option<AudioPreference>,
+    on_list: Channel<StreamList>,
+) -> Result<(), AppError> {
+    let (_, list, _) = lookup_streams(&state, episode_id as i64, category, audio, Some(&torrents), |list| {
+        let _ = on_list.send(list.clone());
+        Next::Continue
+    })
+    .await?;
+    let _ = on_list.send(list);
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -2399,18 +3287,33 @@ pub async fn media_play(
                 hints: None,
                 raw: None,
                 info,
-                torrent: None,
+                offer: None,
             },
         )];
     } else if known.is_empty() || stream_id.is_none() {
-        let (resolved, _, p) =
-            collect_streams(&state, episode_id, category.clone(), audio.clone(), Some(&torrents)).await?;
+        // Play starts with the best stream so far: once one could play (web or debrid, or a torrent that can start),
+        // the others get `PLAY_GRACE` more to beat it; the rest are left out (the player's Sources asks again).
+        let can_start = if torrents.prefs().enabled {
+            torrents.blocked().is_none()
+        } else {
+            false
+        };
+        let (resolved, _, p) = lookup_streams(
+            &state,
+            episode_id,
+            category.clone(),
+            audio.clone(),
+            Some(&torrents),
+            |list| {
+                if stream_id.is_none() && list.streams.iter().any(|s| !s.p2p || can_start) {
+                    Next::StopBy(Instant::now() + PLAY_GRACE)
+                } else {
+                    Next::Continue
+                }
+            },
+        )
+        .await?;
         prefs = Some(p);
-        state
-            .resolved
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .extend(resolved.clone());
         known = resolved;
     }
     let (m, e, episodes, external, pref) = {
@@ -2467,6 +3370,9 @@ pub async fn media_play(
 
     let proxy = state.proxy().await?;
     let mut torrent_id = None;
+    // The episode in a season pack (torrents and TorBox pick the file by it).
+    let episode = (m.kind != MediaKind::Movie && e.season >= 0.0 && e.number >= 0.0)
+        .then_some((e.season.max(1.0) as u32, e.number as u32));
     let (token, proxy_url, mut subtitles, mpv_url) = match &local {
         Some((dir, side)) => {
             let token = proxy.register_dir(dir.clone());
@@ -2486,13 +3392,28 @@ pub async fn media_play(
             let url = proxy.file_url(&token, &side.entry, None);
             (token, url, subs, dir.join(&side.entry).display().to_string())
         }
-        None if r.torrent.is_some() => {
-            let t = r.torrent.as_ref().expect("checked");
+        // A TorBox stream: its HTTPS link is fetched now, then it plays like any web stream.
+        None if matches!(r.offer, Some(Offer::TorBox(_))) => {
+            let t = r.torrent().expect("checked");
+            let url = torbox::link(
+                &state,
+                &t.info_hash,
+                t.file_idx,
+                r.hints.as_ref().and_then(|h| h.filename.as_deref()),
+                episode,
+            )
+            .await?;
+            let token = proxy.register(vec![]);
+            let proxied = proxy.url_for(&token, &url, None);
+            let subs = subtitle_options(proxy, &token, &r.stream.subtitles, "s");
+            (token, proxied, subs, url)
+        }
+        None if r.is_p2p() => {
+            let t = r.torrent().expect("checked");
             let mut spec = yorin_torrent::TorrentSpec::new(&t.info_hash, t.file_idx, &t.sources)
                 .ok_or_else(|| AppError::Source("This torrent stream has no valid info hash".into()))?;
             spec.filename = r.hints.as_ref().and_then(|h| h.filename.clone());
-            spec.episode = (m.kind != MediaKind::Movie && e.season >= 0.0 && e.number >= 0.0)
-                .then_some((e.season.max(1.0) as u32, e.number as u32));
+            spec.episode = episode;
             spec.name = Some(m.title.clone());
             let stream = torrents.open(spec).await?;
             torrent_id = Some(stream.id);
@@ -2508,7 +3429,13 @@ pub async fn media_play(
         }
         None => {
             let headers: Vec<(String, String)> = r.stream.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            let token = proxy.register(headers);
+            // The user's own server may be on the home network: its token reaches that origin only.
+            let token = match jellyfin::origin_of_source(&state, m.source_id)
+                .or_else(|| shares::origin_of_source(&state, m.source_id))
+            {
+                Some(origin) => proxy.register_trusted(headers, &origin),
+                None => proxy.register(headers),
+            };
             let url = proxy.url_for(&token, &r.stream.url, None);
             let subs = subtitle_options(proxy, &token, &r.stream.subtitles, "s");
             (token, url, subs, r.stream.url.clone())
@@ -2575,12 +3502,19 @@ pub async fn media_play(
             last_written_ms: e.position_ms as i64,
             seen: e.seen,
             torrent: torrent_id,
+            jellyfin: local
+                .is_none()
+                .then(|| jellyfin::play_of(&state, m.source_id, &e.url, &r.stream.url))
+                .flatten(),
         },
     );
     // Playing a downloaded copy never overwrites the title's remembered stream.
     if local.is_none() {
         let conn = state.conn();
         let mut p = db::stream_pref(&conn, m.id)?;
+        // Whatever starts the session (Where to watch, Continue with, Play best match, the next episode, the
+        // player's Sources, a failover) is the title's last source from now on; the quality stays the picked one.
+        p.provider = Some(r.provider_id.clone());
         p.binge_group = r.binge_group.clone();
         p.release = Some(ReleaseKey::of(&r).to_json());
         p.category = category.clone().or(p.category);
@@ -2631,8 +3565,9 @@ pub async fn media_play(
     })
 }
 
-/// The order Play tries streams in: never a stream clearly in another language while another is left, then the
-/// release the title played last (quick play: the next episode from the same release, a torrent too), HTTP/debrid
+/// The order Play tries streams in: never a stream clearly in another language while another is left, no plugin
+/// stream (Nuvio, SkyStream) unless the title's remembered provider is that plugin, then the release the title played
+/// last (quick play: the next episode from the same release, a torrent too), HTTP/debrid
 /// before torrents, the binge group of the last stream, the remembered provider, the audio language bucket
 /// (preferred, also OK, multi, unknown), cached debrid before uncached, no camera copies, the preferred quality
 /// (Settings) and file size, then the ranker's order (category, quality, container).
@@ -2665,6 +3600,7 @@ fn play_order(
     sorted.sort_by_key(|(_, r)| {
         (
             audio::is_other_language(&r.info, audio),
+            r.is_plugin() && pref.provider.as_deref() != Some(r.provider_id.as_str()),
             !(last.as_ref().is_some_and(|k| k.matches(r)) && !other_kind(r)),
             r.is_p2p(),
             pref.binge_group.is_none() || r.binge_group != pref.binge_group,
@@ -2678,32 +3614,162 @@ fn play_order(
     sorted
 }
 
+/// Rows of `desktop_media_setting` under this source id hold per-title app state, not a source's settings.
+const TITLE_STATE: i64 = -1;
+
+fn download_source_key(media_id: i64) -> String {
+    format!("download-source:{media_id}")
+}
+
+/// "Download from…": the source a title downloads from, remembered when the user picked a stream for a download.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSource {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub quality: Option<String>,
+}
+
+pub fn download_source(conn: &yorin_db::rusqlite::Connection, media_id: i64) -> Option<DownloadSource> {
+    db::setting(conn, TITLE_STATE, &download_source_key(media_id))
+        .ok()
+        .flatten()
+        .and_then(|j| serde_json::from_str(&j).ok())
+}
+
 /// Streams for a download in the order Play would pick them, with the Download quality (`None`: best available)
-/// in place of the remembered quality (iOS `DownloadStreamChoice`).
+/// in place of the remembered quality (iOS `DownloadStreamChoice`). The stream picked in "Download from…" for this
+/// episode goes first; otherwise the title's download source (its provider and quality) leads. Torrents are never
+/// listed; the second value counts the torrent streams left out, for the "why not" message.
 pub async fn download_streams(
     state: &MediaState,
     episode_id: i64,
     quality: Option<i32>,
-) -> Result<Vec<Resolved>, AppError> {
-    let pref = {
+) -> Result<(Vec<Resolved>, u32), AppError> {
+    let (mut pref, source) = {
         let conn = state.conn();
         let e = db::episode(&conn, episode_id)?.ok_or_else(|| AppError::NotFound("episode".into()))?;
-        db::stream_pref(&conn, e.media_id as i64)?
+        (
+            db::stream_pref(&conn, e.media_id as i64)?,
+            download_source(&conn, e.media_id as i64),
+        )
     };
+    let pinned = state
+        .download_picks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&episode_id)
+        .cloned();
     // Downloads never use torrents (no automatic downloads via torrents).
-    let (known, _, prefs) = collect_streams(state, episode_id, pref.category.clone(), None, None).await?;
-    let quality = quality.or(Some(4320));
-    Ok(play_order(
+    let (known, list, prefs) = collect_streams(state, episode_id, pref.category.clone(), None, None).await?;
+    let mut quality = quality.or(Some(4320));
+    if let Some(src) = &source {
+        pref.provider = Some(src.provider_id.clone());
+        pref.binge_group = None;
+        pref.release = None;
+        quality = src
+            .quality
+            .as_deref()
+            .and_then(|q| ranker::quality_height(Some(q)))
+            .or(quality);
+    }
+    let ordered = play_order(
         known,
         &pref,
         pref.category.as_deref(),
         quality,
         &prefs,
         &QualityPref::default(),
-    )
-    .into_iter()
-    .map(|(_, r)| r)
-    .collect())
+    );
+    let mut out: Vec<Resolved> = pinned.into_iter().collect();
+    out.extend(ordered.into_iter().map(|(_, r)| r).filter(|r| !r.is_p2p()));
+    Ok((out, list.hidden_torrents))
+}
+
+/// The URL a download fetches: a TorBox stream's HTTPS link is asked for now; a web stream is its own.
+pub async fn download_url(state: &MediaState, episode_id: i64, r: &Resolved) -> Result<Option<String>, AppError> {
+    match &r.offer {
+        Some(Offer::TorBox(t)) => {
+            let episode = {
+                let conn = state.conn();
+                let e = db::episode(&conn, episode_id)?.ok_or_else(|| AppError::NotFound("episode".into()))?;
+                let m = db::media(&conn, e.media_id as i64)?.ok_or_else(|| AppError::NotFound("media".into()))?;
+                (m.kind != MediaKind::Movie && e.season >= 0.0 && e.number >= 0.0)
+                    .then_some((e.season.max(1.0) as u32, e.number as u32))
+            };
+            let url = torbox::link(
+                state,
+                &t.info_hash,
+                t.file_idx,
+                r.hints.as_ref().and_then(|h| h.filename.as_deref()),
+                episode,
+            )
+            .await?;
+            Ok(Some(url))
+        }
+        Some(Offer::Torrent(_)) => Ok(None),
+        None if r.stream.url.starts_with("http://") || r.stream.url.starts_with("https://") => {
+            Ok(Some(r.stream.url.clone()))
+        }
+        None => Ok(None),
+    }
+}
+
+/// "Download from…": the stream picked for an episode's download (from the last `media_streams` list). With
+/// `remember`, its provider and quality become the title's download source, so later episodes download from it
+/// without asking.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_pick_download_stream(
+    state: St<'_>,
+    episode_id: u32,
+    stream_id: String,
+    remember: bool,
+) -> Result<(), AppError> {
+    let r = state
+        .resolved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&stream_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("That stream is no longer listed. Open the list again.".into()))?;
+    if r.is_p2p() {
+        return Err(AppError::Source(
+            "Torrent streams can't be downloaded. Pick a web or TorBox stream.".into(),
+        ));
+    }
+    if remember {
+        let conn = state.conn();
+        let e = db::episode(&conn, episode_id as i64)?.ok_or_else(|| AppError::NotFound("episode".into()))?;
+        let source = DownloadSource {
+            provider_id: r.provider_id.clone(),
+            provider_name: r.provider_name.clone(),
+            quality: r.stream.quality.clone(),
+        };
+        let json = serde_json::to_string(&source).map_err(|e| AppError::Settings(e.to_string()))?;
+        db::set_setting(&conn, TITLE_STATE, &download_source_key(e.media_id as i64), Some(&json))?;
+    }
+    state
+        .download_picks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(episode_id as i64, r);
+    Ok(())
+}
+
+/// The title's download source ("Downloads from Seeder · 1080p"), if one was picked.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_download_source(state: St<'_>, media_id: u32) -> Result<Option<DownloadSource>, AppError> {
+    Ok(download_source(&state.conn(), media_id as i64))
+}
+
+/// "Change source": forgets the title's download source, so the next download asks again.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_forget_download_source(state: St<'_>, media_id: u32) -> Result<(), AppError> {
+    db::set_setting(&state.conn(), TITLE_STATE, &download_source_key(media_id as i64), None)?;
+    Ok(())
 }
 
 /// Extra subtitles for a downloaded Stremio title (OpenSubtitles v3 and other subtitle add-ons).
@@ -2786,6 +3852,29 @@ pub async fn media_report_progress<R: Runtime>(
         s.last_written_ms = position;
         s.seen = watched;
     }
+    if let Some(play) = &session.jellyfin {
+        let ending = report.reason == "close" || report.reason == "episode";
+        let mut reports = vec![jellyfin::Report::Progress {
+            paused: report.reason == "pause",
+        }];
+        if watched && !session.seen {
+            reports.push(jellyfin::Report::Played(true));
+        }
+        if ending {
+            reports.push(jellyfin::Report::Stopped);
+        }
+        jellyfin::send(&state, play, position, reports);
+        if let Some(s) = state
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(&report.session_id)
+            .and_then(|s| s.jellyfin.as_mut())
+        {
+            s.started = true;
+            s.stopped |= ending;
+        }
+    }
     if watched != session.seen || report.reason == "close" || report.reason == "episode" {
         changed(&app);
     }
@@ -2851,12 +3940,153 @@ pub async fn media_end_session(
         if let Ok(proxy) = state.proxy().await {
             proxy.revoke(&s.token);
         }
+        // A server session that reported progress and wasn't stopped yet ends on the server too.
+        if let Some(play) = s.jellyfin.as_ref().filter(|p| p.started && !p.stopped) {
+            jellyfin::send(&state, play, s.last_written_ms, vec![jellyfin::Report::Stopped]);
+        }
+        let _ = std::fs::remove_dir_all(custom_subtitle_dir(&state, &session_id));
         // The player closed: the torrent stops now (removed, or paused with "keep until quit"). Never seeds.
         if let Some(id) = s.torrent {
             torrents.close(id).await;
         }
     }
     Ok(())
+}
+
+// MARK: subtitle files and SubtitleCat
+
+/// Stores a subtitle file for the session (cache `custom-subtitles/<session>/`) and returns it as a list entry.
+async fn session_subtitle(
+    state: &MediaState,
+    session_id: &str,
+    name: &str,
+    bytes: &[u8],
+    label: String,
+    lang: Option<String>,
+) -> Result<SubtitleOption, AppError> {
+    if !state
+        .sessions
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(session_id)
+    {
+        return Err(AppError::NotFound("This playback session ended".into()));
+    }
+    let prepared = subfiles::prepare(name, bytes).map_err(AppError::Source)?;
+    let dir = custom_subtitle_dir(state, session_id);
+    tokio::fs::create_dir_all(&dir).await?;
+    let n = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
+    let file = format!("{n}.{}", prepared.ext);
+    tokio::fs::write(dir.join(&file), prepared.text.as_bytes()).await?;
+    let proxy = state.proxy().await?;
+    let token = proxy.register_dir(dir);
+    Ok(SubtitleOption {
+        id: format!("c{n}"),
+        label,
+        lang,
+        url: proxy.file_url(&token, &file, Some("vtt")),
+        format: "vtt".into(),
+        is_default: false,
+    })
+}
+
+fn custom_subtitle_dir(state: &MediaState, session_id: &str) -> std::path::PathBuf {
+    let safe: String = session_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    state.cache_dir.join("custom-subtitles").join(safe)
+}
+
+/// "Load subtitle file…" (the file dialog or a file dropped on the player): `Custom · <file name>`.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_load_subtitle_file(
+    state: St<'_>,
+    session_id: String,
+    path: String,
+) -> Result<SubtitleOption, AppError> {
+    let bytes = tokio::fs::read(&path).await?;
+    let name = subfiles::display_name(&path);
+    let file_name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
+    session_subtitle(
+        &state,
+        &session_id,
+        &file_name,
+        &bytes,
+        format!("Custom · {name}"),
+        None,
+    )
+    .await
+}
+
+/// SubtitleCat releases for what the session plays (its title, plus `S01E02` for an episode), or for `query`.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_subtitlecat_search(
+    state: St<'_>,
+    session_id: String,
+    query: Option<String>,
+) -> Result<Vec<subtitlecat::SubtitleCatRelease>, AppError> {
+    let (media_id, episode_id) = {
+        let sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let s = sessions
+            .get(&session_id)
+            .ok_or_else(|| AppError::NotFound("This playback session ended".into()))?;
+        (s.media_id, s.episode_id)
+    };
+    let q = match query.filter(|q| !q.trim().is_empty()) {
+        Some(q) => q,
+        None => {
+            let conn = state.conn();
+            let m = db::media(&conn, media_id)?.ok_or_else(|| AppError::NotFound("media".into()))?;
+            let e = db::episode(&conn, episode_id)?.ok_or_else(|| AppError::NotFound("episode".into()))?;
+            let episode = (m.kind != MediaKind::Movie && e.number >= 0.0)
+                .then_some((e.season.max(1.0) as u32, e.number.max(0.0) as u32));
+            subtitlecat::query(&yorin_media_core::titles::searchable_main_title(&m.title), episode)
+        }
+    };
+    let html = subtitlecat::page(&state.net, &subtitlecat::search_url(&q))
+        .await
+        .map_err(AppError::Source)?;
+    Ok(subtitlecat::parse_search(&html))
+}
+
+/// The languages a SubtitleCat release has as files.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_subtitlecat_files(
+    state: St<'_>,
+    url: String,
+) -> Result<Vec<subtitlecat::SubtitleCatFile>, AppError> {
+    if !url.starts_with(subtitlecat::BASE) {
+        return Err(AppError::Source("Not a SubtitleCat page".into()));
+    }
+    let html = subtitlecat::page(&state.net, &url).await.map_err(AppError::Source)?;
+    Ok(subtitlecat::parse_release(&html, &url))
+}
+
+/// Downloads a SubtitleCat file into the session: `SubtitleCat · <language>`.
+#[tauri::command]
+#[specta::specta]
+pub async fn media_subtitlecat_load(
+    state: St<'_>,
+    session_id: String,
+    url: String,
+    lang: String,
+    name: String,
+) -> Result<SubtitleOption, AppError> {
+    let bytes = subtitlecat::file(&state.net, &url).await.map_err(AppError::Source)?;
+    let file_name = url.rsplit('/').next().unwrap_or("subtitle.srt").to_string();
+    session_subtitle(
+        &state,
+        &session_id,
+        &file_name,
+        &bytes,
+        format!("SubtitleCat · {name}"),
+        Some(lang),
+    )
+    .await
 }
 
 /// The P2P chip: peers, speed, buffered. `None` when the session plays no torrent.
@@ -2896,38 +4126,65 @@ pub async fn media_remember_stream(
 
 #[tauri::command]
 #[specta::specta]
+/// "Not right? Choose another": the source's search results for the title (or `query`), the best match first. An
+/// AniList title is searched with AniList's main title and scored against AniList's identity when AniList answers.
 pub async fn media_match_candidates(
     state: St<'_>,
     media_id: u32,
     provider_id: String,
+    query: Option<String>,
 ) -> Result<Vec<MediaCard>, AppError> {
     let m = db::media(&state.conn(), media_id as i64)?.ok_or_else(|| AppError::NotFound("media".into()))?;
-    let query = yorin_media_core::titles::searchable_main_title(&m.title);
-    let mut cards = search_provider(&state, &provider_id, &query, 1).await?;
-    let catalog = yorin_media_core::titles::CatalogTitle {
-        titles: vec![m.title.clone()],
-        start_year: m.year,
-        format: None,
+    let identity = match anilist::id_of(&m.url).filter(|_| m.source_id == anilist::SOURCE_ID) {
+        Some(aid) => match anilist::identify(&state, Some(aid), &m.title, m.year).await {
+            anilist::Identity::Known(identity) => *identity,
+            _ => title_identity(&m.title, m.year),
+        },
+        None => title_identity(&m.title, m.year),
     };
+    let query = query.filter(|q| !q.trim().is_empty()).unwrap_or_else(|| {
+        identity.queries(1).first().map_or_else(
+            || m.title.clone(),
+            |q| yorin_media_core::titles::searchable_main_title(q),
+        )
+    });
+    let mut cards = search_provider(&state, &provider_id, &query, 1).await?;
     cards.sort_by_key(|c| {
-        std::cmp::Reverse(yorin_media_core::titles::match_score(
-            &catalog,
-            &yorin_media_core::titles::CandidateTitle {
+        std::cmp::Reverse(yorin_media_core::anime_match::score(
+            &identity,
+            &yorin_media_core::anime_match::AnimeCandidate {
+                url: c.url.clone(),
                 title: c.title.clone(),
-                english_title: None,
                 year: c.year.map(|y| (y as i64).to_string()),
-                kind: None,
+                ..Default::default()
             },
         ))
     });
     Ok(cards)
 }
 
+fn title_identity(title: &str, year: Option<i64>) -> yorin_media_core::anime_match::AnimeIdentity {
+    yorin_media_core::anime_match::AnimeIdentity {
+        romaji: Some(title.to_string()),
+        year,
+        ..Default::default()
+    }
+}
+
+/// The user's pick from "Choose another": an AniList title keeps it per source (it wins over the automatic match).
 #[tauri::command]
 #[specta::specta]
 pub async fn media_set_match(state: St<'_>, media_id: u32, provider_id: String, url: String) -> Result<(), AppError> {
     let source = source_id_of(&provider_id)?;
-    db::set_mapping(&state.conn(), "yorin-media", &media_id.to_string(), source, &url, true)?;
+    let conn = state.conn();
+    let m = db::media(&conn, media_id as i64)?.ok_or_else(|| AppError::NotFound("media".into()))?;
+    match anilist::id_of(&m.url).filter(|_| m.source_id == anilist::SOURCE_ID) {
+        Some(aid) => {
+            db::set_mapping(&conn, anilist::MAPPING_PROVIDER, &aid.to_string(), source, &url, true)?;
+            anilist::forget_matches(aid);
+        }
+        None => db::set_mapping(&conn, "yorin-media", &media_id.to_string(), source, &url, true)?,
+    }
     Ok(())
 }
 
@@ -3016,6 +4273,184 @@ pub async fn media_link_anilist<R: Runtime>(
     Ok(())
 }
 
+/// A Stremio title checked for anime (`docs/stremio-anime-detect.md`).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimeCheck {
+    /// The title is (now) anime.
+    pub anime: bool,
+    /// It was stored as anime just now (it wasn't in the library).
+    pub moved: bool,
+    /// It is in the library as a TV show or movie: offer "Move to Anime".
+    pub offer_move: bool,
+}
+
+/// What the stored row and its meta say about a Stremio title.
+fn stored_stremio_title(
+    conn: &yorin_db::rusqlite::Connection,
+    m: &db::MediaRow,
+) -> Result<Option<yorin_media_core::anime_detect::StremioTitle>, AppError> {
+    let external: HashMap<String, String> = db::external_ids(conn, m.id)?.into_iter().collect();
+    let Some(imdb) = external.get("imdb").cloned().or_else(|| slib::imdb_id_from_url(&m.url)) else {
+        return Ok(None);
+    };
+    let meta: StoredMeta = db::meta_json(conn, m.id)?
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default();
+    Ok(Some(yorin_media_core::anime_detect::StremioTitle {
+        imdb_id: imdb,
+        movie: Ref::parse(&m.url).is_some_and(|r| r.kind == "movie"),
+        name: m.title.clone(),
+        year: m.year,
+        genres: m
+            .genre
+            .as_deref()
+            .unwrap_or("")
+            .split(',')
+            .map(|g| g.trim().to_string())
+            .filter(|g| !g.is_empty())
+            .collect(),
+        country: meta.facts.into_iter().find(|f| f.label == "Country").map(|f| f.value),
+    }))
+}
+
+/// Stores a Stremio title as anime with its AniList, MAL and Kitsu ids.
+fn store_as_anime(
+    conn: &yorin_db::rusqlite::Connection,
+    media_id: i64,
+    imdb: &str,
+    ids: &yorin_media_core::anime_detect::AnimeIds,
+) -> Result<(), AppError> {
+    db::set_kind(conn, media_id, MediaKind::Anime)?;
+    db::set_external_id(conn, media_id, "anilist", &ids.anilist_id.to_string())?;
+    if let Some(mal) = ids.mal_id {
+        db::set_external_id(conn, media_id, "mal", &mal.to_string())?;
+    }
+    if let Some(kitsu) = ids.kitsu_id {
+        db::set_external_id(conn, media_id, "kitsu", &kitsu.to_string())?;
+    }
+    db::set_external_id(conn, media_id, "imdb", imdb)?;
+    Ok(())
+}
+
+async fn detect_stored(
+    state: &MediaState,
+    m: &db::MediaRow,
+) -> Result<Option<(String, yorin_media_core::anime_detect::AnimeIds)>, AppError> {
+    let Some(t) = stored_stremio_title(&state.conn(), m)? else {
+        return Ok(None);
+    };
+    // No lock is held across the lookups.
+    Ok(match anime_detect::detect(state, &t).await {
+        yorin_media_core::anime_detect::Detection::Anime(ids) => Some((t.imdb_id, ids)),
+        _ => None,
+    })
+}
+
+/// Checks whether a Stremio title is anime (the page asks in the background). Not in the library: it becomes an
+/// anime title at once. In the library as TV or movie: nothing changes, the page offers "Move to Anime".
+#[tauri::command]
+#[specta::specta]
+pub async fn media_detect_anime<R: Runtime>(
+    app: AppHandle<R>,
+    state: St<'_>,
+    media_id: u32,
+) -> Result<AnimeCheck, AppError> {
+    let m = db::media(&state.conn(), media_id as i64)?.ok_or_else(|| AppError::NotFound("media".into()))?;
+    let none = AnimeCheck {
+        anime: m.kind == MediaKind::Anime,
+        moved: false,
+        offer_move: false,
+    };
+    if m.source_id != slib::SOURCE_ID || m.kind == MediaKind::Anime {
+        return Ok(none);
+    }
+    let Some((imdb, ids)) = detect_stored(&state, &m).await? else {
+        return Ok(none);
+    };
+    if m.favorite {
+        return Ok(AnimeCheck {
+            anime: true,
+            moved: false,
+            offer_move: true,
+        });
+    }
+    store_as_anime(&state.conn(), m.id, &imdb, &ids)?;
+    changed(&app);
+    Ok(AnimeCheck {
+        anime: true,
+        moved: true,
+        offer_move: false,
+    })
+}
+
+/// A Stremio TV show or movie that isn't in the library yet (one already there keeps "Move to Anime").
+fn detect_on_add(m: &db::MediaRow) -> bool {
+    m.source_id == slib::SOURCE_ID && m.kind != MediaKind::Anime && !m.favorite
+}
+
+/// How long adding a Stremio title waits for "is it anime?" before it is saved as it is (and checked after).
+const ADD_DETECT_WAIT: Duration = Duration::from_secs(3);
+
+/// Adding a Stremio title that isn't in the library yet: it goes in as anime when it is one ("I added Overgeared from
+/// Search and it went to TV shows"). The check gets [`ADD_DETECT_WAIT`]; when it takes longer the title is saved as
+/// it is and stored as anime once the answer comes, unless it was moved or removed meanwhile.
+async fn anime_on_add<R: Runtime>(app: &AppHandle<R>, state: &Arc<MediaState>, media_id: i64) -> Result<(), AppError> {
+    let Some(m) = db::media(&state.conn(), media_id)? else {
+        return Ok(());
+    };
+    if !detect_on_add(&m) {
+        return Ok(());
+    }
+    let job = {
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move { detect_stored(&state, &m).await.ok().flatten() })
+    };
+    let mut job = job; // a JoinHandle is Unpin: it can be awaited by reference, then moved on
+    match tokio::time::timeout(ADD_DETECT_WAIT, &mut job).await {
+        Ok(found) => {
+            if let Some((imdb, ids)) = found.ok().flatten() {
+                store_as_anime(&state.conn(), media_id, &imdb, &ids)?;
+            }
+        }
+        Err(_) => {
+            let (app, state) = (app.clone(), state.clone());
+            tauri::async_runtime::spawn(async move {
+                let Ok(Some((imdb, ids))) = job.await else { return };
+                let conn = state.conn();
+                // Still the TV show or movie just added (not moved by hand meanwhile).
+                if db::media(&conn, media_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| m.favorite && m.kind != MediaKind::Anime)
+                    && store_as_anime(&conn, media_id, &imdb, &ids).is_ok()
+                {
+                    drop(conn);
+                    changed(&app);
+                }
+            });
+        }
+    }
+    Ok(())
+}
+
+/// "Move to Anime" for a Stremio title in the library as TV or movie: it becomes an anime title (progress, history
+/// and categories stay).
+#[tauri::command]
+#[specta::specta]
+pub async fn media_move_to_anime<R: Runtime>(app: AppHandle<R>, state: St<'_>, media_id: u32) -> Result<(), AppError> {
+    let m = db::media(&state.conn(), media_id as i64)?.ok_or_else(|| AppError::NotFound("media".into()))?;
+    if m.kind == MediaKind::Anime {
+        return Ok(());
+    }
+    let (imdb, ids) = detect_stored(&state, &m)
+        .await?
+        .ok_or_else(|| AppError::NotFound("AniList doesn't know this title as anime".into()))?;
+    store_as_anime(&state.conn(), m.id, &imdb, &ids)?;
+    changed(&app);
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchChoice {
@@ -3052,7 +4487,7 @@ pub async fn media_watch_choices(state: St<'_>, media_id: u32) -> Result<WatchCh
     }
     let addons_on = addons
         .iter()
-        .any(|a| a.is_usable() && use_for_anime(&conn, &a.manifest));
+        .any(|a| a.is_usable() && anime::support(&a.manifest) != anime::Support::None);
     let mut choices: Vec<WatchChoice> = vec![];
     if addons_on {
         choices.push(WatchChoice {
@@ -3122,12 +4557,12 @@ pub async fn media_switch_source<R: Runtime>(
         (anilist::SOURCE_ID, anilist::url(aid))
     } else {
         let target = source_id_of(&key)?;
-        let entry = match anilist_id {
-            Some(aid) => anilist::entry(&state, aid).await.ok().flatten(),
-            None => None,
+        // AniList identifies the title (`docs/anime-match.md`); without it, the source's own search for the title.
+        let found = match anilist::identify(&state, anilist_id, &m.title, m.year).await {
+            anilist::Identity::Known(identity) => anilist::match_on(&state, &identity, target).await,
+            _ => anilist::search_match_on(&state, &m.title, m.year, target).await,
         }
-        .unwrap_or_else(|| json!({ "title": { "romaji": m.title }, "startDate": { "year": m.year } }));
-        let found = anilist::match_on(&state, &entry, target).await.ok_or_else(not_found)?;
+        .ok_or_else(not_found)?;
         (target, found.url)
     };
     {
@@ -3164,6 +4599,147 @@ pub async fn media_switch_source<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yorin_stremio::streams::TorrentRef;
+
+    /// A Stremio title found to be anime keeps its row: the kind becomes anime with the AniList, MAL and IMDb ids,
+    /// and opening its catalog card again (stored as TV) doesn't turn it back (`docs/stremio-anime-detect.md`).
+    #[test]
+    fn a_stremio_title_found_to_be_anime_is_stored_as_anime() {
+        let conn = yorin_db::open_in_memory().unwrap();
+        let row = db::upsert(
+            &conn,
+            slib::SOURCE_ID,
+            "series/tt43691353",
+            MediaKind::Tv,
+            "Overgeared",
+            None,
+        )
+        .unwrap();
+        db::update_details(
+            &conn,
+            row.id,
+            &db::NetworkMedia {
+                title: "Overgeared".into(),
+                description: None,
+                genre: Some("Animation, Action".into()),
+                status: 0,
+                thumbnail_url: None,
+                background_url: None,
+                year: Some(2026),
+            },
+        )
+        .unwrap();
+        let m = db::media(&conn, row.id).unwrap().unwrap();
+        let t = stored_stremio_title(&conn, &m).unwrap().unwrap();
+        assert_eq!(t.imdb_id, "tt43691353");
+        assert!(!t.movie);
+        assert_eq!(t.genres, ["Animation", "Action"]);
+        assert_eq!(t.year, Some(2026));
+        let ids = yorin_media_core::anime_detect::AnimeIds {
+            anilist_id: 212888,
+            mal_id: Some(64340),
+            kitsu_id: None,
+            via: yorin_media_core::anime_detect::Via::AniList,
+            score: 100,
+        };
+        store_as_anime(&conn, row.id, &t.imdb_id, &ids).unwrap();
+        let external: HashMap<String, String> = db::external_ids(&conn, row.id).unwrap().into_iter().collect();
+        assert_eq!(external.get("anilist").map(String::as_str), Some("212888"));
+        assert_eq!(external.get("mal").map(String::as_str), Some("64340"));
+        assert_eq!(external.get("imdb").map(String::as_str), Some("tt43691353"));
+        let again = db::upsert(
+            &conn,
+            slib::SOURCE_ID,
+            "series/tt43691353",
+            MediaKind::Tv,
+            "Overgeared",
+            None,
+        )
+        .unwrap();
+        assert_eq!(again.kind, MediaKind::Anime);
+    }
+
+    /// "Overgeared" opened from a source's search has no anime id: AniList's search identifies it, and the add-ons
+    /// that take Kitsu ids are asked by the Kitsu entry its AniList id maps to.
+    #[test]
+    fn a_title_without_anime_ids_is_identified_by_anilist() {
+        let external = HashMap::new();
+        assert!(known_anime_ids(&external, None).is_none());
+        let answer = vec![json!({
+            "id": 212888,
+            "idMal": 64340,
+            "title": { "romaji": "Overgeared", "english": "Overgeared" },
+            "synonyms": [],
+            "format": "TV",
+            "startDate": { "year": 2025 },
+        })];
+        let anilist::Identity::Known(identity) = anilist::identity_from_search(Ok(answer), "Overgeared", Some(2025))
+        else {
+            panic!("AniList's result should be accepted");
+        };
+        let known = known_anime_ids(&external, Some(&identity)).unwrap();
+        assert_eq!((known.anilist, known.mal), (Some(212888), Some(64340)));
+        let kitsu = anime::KitsuEntry {
+            id: 50743,
+            subtype: Some("TV".into()),
+            episode_count: None,
+        };
+        let ids = anime::combine(&known, Some(&kitsu), None);
+        let manifest = yorin_stremio::Manifest::parse(
+            br#"{"id":"x.seeder","name":"Seeder","types":["movie","series","anime"],"idPrefixes":["tt","kitsu"],"resources":["stream"]}"#,
+        )
+        .unwrap();
+        let addons = vec![AddonRef::new("https://t.example/manifest.json", manifest, true, 0)];
+        let targets = anime_targets(&addons, &ids, 1.0);
+        assert!(!targets.is_empty());
+        assert_eq!(targets[0].1.id, "kitsu:50743:1");
+        // AniList unavailable: nothing to ask, as before.
+        assert!(matches!(
+            anilist::identity_from_search(Err("offline".into()), "Overgeared", None),
+            anilist::Identity::Unavailable
+        ));
+    }
+
+    #[test]
+    fn cinemeta_gives_an_imdb_id_only_for_the_exact_title_and_year() {
+        let body = json!({ "metas": [
+            { "id": "tt0000001", "name": "Overgeared Origins", "releaseInfo": "2025-" },
+            { "id": "tt0000002", "name": "Overgeared", "releaseInfo": "2019" },
+            { "id": "tt0000003", "imdb_id": "tt0000003", "name": "overgeared", "releaseInfo": "2025-" },
+        ]});
+        let titles = vec!["Overgeared".to_string()];
+        assert_eq!(cinemeta_search_imdb(&body, &titles, 2025).as_deref(), Some("tt0000003"));
+        assert_eq!(cinemeta_search_imdb(&body, &titles, 2024), None);
+    }
+
+    fn cw(media_id: u32, last_seen_at: f64) -> ContinueItem {
+        ContinueItem {
+            media_id,
+            episode_id: media_id * 10,
+            kind: MediaKind::Tv,
+            title: format!("Show {media_id}"),
+            episode_label: None,
+            still_url: None,
+            thumbnail_url: None,
+            position_ms: 1000.0,
+            duration_ms: 2000.0,
+            last_seen_at,
+        }
+    }
+
+    #[test]
+    fn continue_watching_leaves_out_removed_titles_until_watched_again() {
+        let rows = vec![cw(1, 500.0), cw(2, 400.0), cw(3, 300.0), cw(4, 200.0)];
+        // 2 was removed after it was last watched; 3 was removed before it was watched again.
+        let hidden = HashMap::from([(2, 450.0), (3, 250.0)]);
+        let ids: Vec<u32> = visible_continue(rows.clone(), &hidden, 10)
+            .iter()
+            .map(|r| r.media_id)
+            .collect();
+        assert_eq!(ids, vec![1, 3, 4]);
+        let ids: Vec<u32> = visible_continue(rows, &hidden, 2).iter().map(|r| r.media_id).collect();
+        assert_eq!(ids, vec![1, 3]);
+    }
 
     fn resolved(id: &str, provider: &str, raw: &str, binge: Option<&str>) -> (String, Resolved) {
         let mut stream = MediaStream::new(format!("https://debrid.example/{id}.mkv"));
@@ -3180,7 +4756,7 @@ mod tests {
                 hints: None,
                 raw: Some(raw.into()),
                 info: release_info(Some(raw), None, None, "Example Show Go West, Italian Man"),
-                torrent: None,
+                offer: None,
             },
         )
     }
@@ -3189,13 +4765,131 @@ mod tests {
         let (id, mut r) = resolved(id, "ExampleStreams", raw, binge);
         r.stream = MediaStream::new("magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10".to_string());
         r.info.source = Some("p2p".into());
-        r.torrent = Some(TorrentRef {
+        r.offer = Some(Offer::Torrent(TorrentRef {
             info_hash: "08ada5a7a6183aae1e09d831df6748d566095a10".into(),
             file_idx: None,
             sources: vec![],
             seeders: Some(40),
-        });
+        }));
         (id, r)
+    }
+
+    /// A torrent TorBox has cached, as `collect_streams` lists it.
+    fn on_torbox(id: &str, raw: &str) -> (String, Resolved) {
+        let (id, mut r) = torrent(id, raw, None);
+        let t = r.torrent().cloned().unwrap();
+        r.offer = Some(Offer::TorBox(t));
+        r.provider_id = format!("{}ExampleStreams", torbox::PROVIDER_PREFIX);
+        r.provider_name = torbox::label("ExampleStreams");
+        r.info.source = Some("debrid".into());
+        r.info.debrid = Some(torbox::DEBRID_CODE.into());
+        r.info.cached = Some(true);
+        (id, r)
+    }
+
+    /// TorBox streams are debrid streams: before every P2P torrent, never behind the torrent gate, "TB ⚡".
+    #[test]
+    fn torbox_streams_rank_with_debrid_streams() {
+        let known = vec![
+            torrent("p2p-4k", "ExampleStreams\n4k\nExample Show S01E01 2160p", None),
+            on_torbox("tb-1080", "ExampleStreams\n1080p\nExample Show S01E01 1080p"),
+            resolved("web-720", "Comet", "[RD⚡] Comet 720p\nExample.Show.S01E01.720p", None),
+        ];
+        let prefs = AudioPrefs::default();
+        let order = ids(play_order(
+            known.clone(),
+            &db::StreamPref::default(),
+            None,
+            None,
+            &prefs,
+            &QualityPref::default(),
+        ));
+        assert_eq!(order, ["tb-1080", "web-720", "p2p-4k"]);
+        let (id, r) = &known[1];
+        assert!(!r.is_p2p());
+        assert_eq!(
+            r.torrent().map(|t| t.info_hash.as_str()),
+            known[0].1.torrent().map(|t| t.info_hash.as_str())
+        );
+        let o = option_of(id, r, &prefs, 0, Some("Needs a VPN"));
+        assert!(!o.p2p && o.blocked.is_none(), "no torrent gate for TorBox");
+        assert_eq!(o.container, "file");
+        assert_eq!(o.provider_name, "TorBox · ExampleStreams");
+        assert_eq!(
+            (o.tags.source.as_deref(), o.tags.debrid.as_deref(), o.tags.cached),
+            (Some("debrid"), Some("TB"), Some(true))
+        );
+        // Quick play: a TorBox stream and the P2P torrent of the same hash are the same release.
+        assert!(ReleaseKey::of(&known[0].1).matches(r));
+    }
+
+    /// Adding a Stremio TV show or movie checks "is it anime?" first; one already in the library keeps "Move to
+    /// Anime", and anime or other sources are left alone.
+    #[test]
+    fn adding_checks_only_stremio_titles_not_yet_in_the_library() {
+        let row = |kind, source_id, favorite| db::MediaRow {
+            id: 1,
+            kind,
+            source_id,
+            url: "tv:tt43691353".into(),
+            title: "Overgeared".into(),
+            description: None,
+            genre: Some("Animation, Action".into()),
+            status: 0,
+            thumbnail_url: None,
+            background_url: None,
+            year: Some(2026),
+            favorite,
+            date_added: 0,
+            initialized: true,
+            last_update: 0,
+        };
+        assert!(detect_on_add(&row(MediaKind::Tv, slib::SOURCE_ID, false)));
+        assert!(detect_on_add(&row(MediaKind::Movie, slib::SOURCE_ID, false)));
+        assert!(!detect_on_add(&row(MediaKind::Tv, slib::SOURCE_ID, true)));
+        assert!(!detect_on_add(&row(MediaKind::Anime, slib::SOURCE_ID, false)));
+        assert!(!detect_on_add(&row(MediaKind::Tv, slib::SOURCE_ID + 1, false)));
+    }
+
+    /// Plugins scrape by title (the Way of the Warrior Kid report: Castle played the wrong video): Play takes an
+    /// add-on stream first, a torrent too, unless the plugin is the title's picked provider.
+    #[test]
+    fn play_order_never_starts_with_a_plugin_stream_unless_picked() {
+        let (_, mut plugin) = resolved("castle", "Castle", "Castle 1080p\nExample Show S01E01 1080p", None);
+        plugin.provider_id = "plugin:https://repo.example/manifest.json#castle".into();
+        let known = vec![
+            ("castle".to_string(), plugin.clone()),
+            resolved("web", "Comet", "[RD⚡] Comet 480p\nExample.Show.S01E01.480p", None),
+            torrent("t", "ExampleStreams\n1080p\nExample Show S01E01 1080p", None),
+        ];
+        let none = AudioPrefs::default();
+        let q = QualityPref::default();
+        // Even when the plugin's release played last (an earlier automatic pick), the add-on stream goes first.
+        let last = db::StreamPref {
+            release: Some(ReleaseKey::of(&plugin).to_json()),
+            ..Default::default()
+        };
+        for pref in [db::StreamPref::default(), last] {
+            assert_eq!(
+                ids(play_order(known.clone(), &pref, None, None, &none, &q)),
+                ["web", "t", "castle"]
+            );
+        }
+        // Picked from the list (the title's remembered provider): the plugin is the choice.
+        let picked = db::StreamPref {
+            provider: Some(plugin.provider_id.clone()),
+            ..Default::default()
+        };
+        assert_eq!(
+            ids(play_order(known.clone(), &picked, None, None, &none, &q))[0],
+            "castle"
+        );
+        // Only plugin streams: Play still plays one.
+        let only = vec![("castle".to_string(), plugin)];
+        assert_eq!(
+            ids(play_order(only, &db::StreamPref::default(), None, None, &none, &q)),
+            ["castle"]
+        );
     }
 
     /// Torrents come after every HTTP/debrid stream, even in the preferred language or through the remembered
@@ -3203,7 +4897,11 @@ mod tests {
     #[test]
     fn play_order_puts_debrid_and_web_streams_before_torrents() {
         let known = vec![
-            torrent("t-en-4k", "ExampleStreams\n4k\nExample Show S01E01 2160p\n🇬🇧", Some("grp")),
+            torrent(
+                "t-en-4k",
+                "ExampleStreams\n4k\nExample Show S01E01 2160p\n🇬🇧",
+                Some("grp"),
+            ),
             resolved(
                 "unknown",
                 "MediaFusion",
@@ -3211,7 +4909,12 @@ mod tests {
                 None,
             ),
             resolved("spanish", "Comet", "[RD⚡] Comet 1080p\nExample Show S01E01\n🇪🇸", None),
-            resolved("en", "Comet", "[RD⚡] Comet 480p\nExample.Show.S01E01.480p\n🌎 en", None),
+            resolved(
+                "en",
+                "Comet",
+                "[RD⚡] Comet 480p\nExample.Show.S01E01.480p\n🌎 en",
+                None,
+            ),
         ];
         let pref = db::StreamPref {
             provider: Some("addon:ExampleStreams".into()),
@@ -3339,7 +5042,9 @@ mod tests {
             filename: Some("[GroupA] Show - 06 (1080p) [FFEE0011].mkv".into()),
             ..Default::default()
         });
-        ep6.1.torrent.as_mut().unwrap().info_hash = "1111111111111111111111111111111111111111".into();
+        if let Some(Offer::Torrent(t)) = ep6.1.offer.as_mut() {
+            t.info_hash = "1111111111111111111111111111111111111111".into();
+        }
         let known = vec![
             resolved("web", "Comet", "[RD⚡] Comet 2160p\nShow.S01E06.2160p.WEB-DL-Grp", None),
             ep6,

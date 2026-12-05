@@ -2,6 +2,7 @@ package eu.kanade.presentation.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.GlassTheme
+import eu.kanade.tachiyomi.ui.player.LoadingStatus
 import eu.kanade.tachiyomi.ui.player.PlayerGestures
 import eu.kanade.tachiyomi.ui.player.PlayerPhase
 import eu.kanade.tachiyomi.ui.player.PlayerPreferences
@@ -85,6 +88,8 @@ import eu.kanade.tachiyomi.ui.player.SubtitleStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mihon.feature.media.core.StreamKind
+import mihon.feature.media.torrent.TorrentWarningDialog
+import mihon.feature.media.ui.detail.StreamGroups
 import mihon.feature.titles.displayTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Lock
@@ -105,6 +110,12 @@ private const val TV_SEEK_MS = 10_000L
 
 /** Width from which the player shows the watch page as a side panel next to the video (tablets, desktop). */
 private val WIDE_MIN = 840.dp
+
+/**
+ * Shorter side a tablet has at least. Big phones are wider than [WIDE_MIN] in landscape, where the video has to fill
+ * the screen instead.
+ */
+private val TABLET_MIN = 600.dp
 
 /** The iOS watch page's background (white 0.06). */
 private val PageBackground = Color(0xFF0F0F0F)
@@ -137,6 +148,7 @@ fun PlayerScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    val subtitleFile = rememberSubtitleFilePicker(viewModel)
     val actions = remember(viewModel) {
         PlayerSheetActions(
             setRate = viewModel::setRate,
@@ -149,6 +161,10 @@ fun PlayerScreen(
             resetSubtitleTiming = viewModel::resetSubtitleTiming,
             searchOpenSubtitles = viewModel::searchOpenSubtitles,
             startSubtitleSync = viewModel::startSubtitleSync,
+            searchSubtitleCat = viewModel::searchSubtitleCat,
+            openSubtitleCatRelease = viewModel::openSubtitleCatRelease,
+            setAllSubtitleLanguages = viewModel::setAllSubtitleLanguages,
+            loadSubtitleFile = subtitleFile,
             playEpisode = viewModel::playEpisode,
             switchSource = viewModel::switchSource,
             setSleepMinutes = viewModel::setSleepMinutes,
@@ -176,7 +192,7 @@ fun PlayerScreen(
 
     GlassTheme {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-            val wide = maxWidth >= WIDE_MIN
+            val wide = maxWidth >= WIDE_MIN && (LocalIsTv.current || minOf(maxWidth, maxHeight) >= TABLET_MIN)
             LaunchedEffect(wide) { window.wide = wide }
             when {
                 wide -> {
@@ -432,6 +448,40 @@ private fun VideoArea(
             with(density) { videoSurface(Modifier.requiredSize(width.toDp(), height.toDp())) }
         }
 
+        // The loading screen covers the video until the stream's first frame; another stream (a failover, a source
+        // switch) or the next episode brings it back. Pausing later never does.
+        var started by remember(state.episode?.id, state.activeStream?.url) { mutableStateOf(false) }
+        if (state.phase == PlayerPhase.PLAYING || state.phase == PlayerPhase.PAUSED ||
+            state.phase == PlayerPhase.BUFFERING || state.phase == PlayerPhase.ENDED
+        ) {
+            started = true
+        }
+        val loading = !started && !minimal && state.phase != PlayerPhase.FAILED
+        // On TV the loading screen starts clean; Up or Down still brings the controls (Sources, Back).
+        if (isTv) LaunchedEffect(loading) { if (loading) controlsVisible = false }
+        AnimatedVisibility(
+            visible = loading,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(420)),
+        ) {
+            val stream = state.activeStream
+            PlayerLoadingScreen(
+                title = displayTitle(state.title, state.titleKind),
+                logoUrl = state.logoUrl,
+                backdropUrl = state.artworkUrl,
+                episodeLine = if (state.single) null else episodeLine(state.episode),
+                source = stream?.let(StreamGroups::provider),
+                status = LoadingStatus.of(
+                    phase = state.phase,
+                    torrentStream = stream?.torrent != null || state.torrent != null,
+                    torrent = state.torrent,
+                    source = stream?.let(StreamGroups::provider),
+                    bufferedAheadMs = (position.bufferedMs - position.positionMs).coerceAtLeast(0),
+                ),
+                tv = isTv,
+            )
+        }
+
         val showChrome = controlsVisible && !state.locked && !minimal && state.phase != PlayerPhase.FAILED
         // On TV, Back first puts the controls away; the next one leaves the player.
         BackHandler(enabled = isTv && showChrome && !sheetOpen) { controlsVisible = false }
@@ -446,7 +496,8 @@ private fun VideoArea(
         }
         val subtitleInset = when {
             minimal -> 8.dp
-            showChrome && isTv -> 190.dp
+            // Above the title and episode lines, not over them.
+            showChrome && isTv -> 260.dp
             showChrome && fullscreen -> 130.dp
             showChrome -> 52.dp
             else -> if (fullscreen) 32.dp else 12.dp
@@ -691,6 +742,13 @@ private fun VideoArea(
             }
         }
 
+        if (state.torrentConsent != null) {
+            TorrentWarningDialog(
+                onConfirm = { viewModel.answerTorrentConsent(true) },
+                onDismissRequest = { viewModel.answerTorrentConsent(false) },
+            )
+        }
+
         state.deadEnd?.let { deadEnd ->
             if (state.phase == PlayerPhase.FAILED) {
                 DeadEndCard(
@@ -762,17 +820,16 @@ private fun SyncButton(text: String, primary: Boolean, onClick: () -> Unit) {
 }
 
 /** iOS `PlayerWatchPage`: title, quick actions, the version picker and the episode list under the video. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit) {
     val state by viewModel.state.collectAsState()
-    val seasons = remember(state.episodes) { state.episodes.mapNotNull { it.season }.distinct().sorted() }
-    var season by remember(state.episode?.season) { mutableStateOf(state.episode?.season) }
-    val shown = if (seasons.size > 1) state.episodes.filter { it.season == season } else state.episodes
+    val panel = rememberEpisodePanelState(state.episodes, state.episode?.id)
     val listState = rememberLazyListState()
-    val current = shown.indexOfFirst { it.id == state.episode?.id }
-    LaunchedEffect(state.episode?.id) {
-        // Header, actions, picker and the "Episodes" title come first.
-        if (current > 0) listState.animateScrollToItem(current + 3)
+    if (!state.single) {
+        // Header, actions, the Sub/Dub picker and the "Episodes" title come first.
+        val before = 3 + if (state.availableKinds.size > 1) 1 else 0
+        EpisodePanelScroll(panel, state.episodes, state.episode?.id, listState, before)
     }
 
     LazyColumn(
@@ -804,38 +861,32 @@ private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit
             }
         }
         item(key = "actions") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    ControlLabel(
-                        MaterialSymbols.Rounded.Speed,
-                        if (state.rate == 1f) stringResource(MR.strings.player_speed) else "${formatRate(state.rate)}×",
-                        { onSheet(PlayerSheet.SPEED) },
-                    )
-                }
-                item {
-                    ControlLabel(
-                        MaterialSymbols.Rounded.Subtitles,
-                        stringResource(MR.strings.player_audio_subs),
-                        { onSheet(PlayerSheet.AUDIO_SUBS) },
-                    )
-                }
-                item {
-                    ControlLabel(MaterialSymbols.Rounded.Tune, qualityLabel(state), { onSheet(PlayerSheet.QUALITY) })
-                }
-                item {
-                    ControlLabel(
-                        MaterialSymbols.Rounded.Storage,
-                        stringResource(MR.strings.player_sources),
-                        { onSheet(PlayerSheet.SOURCES) },
-                    )
-                }
-                item {
-                    ControlLabel(
-                        MaterialSymbols.Rounded.Settings,
-                        stringResource(MR.strings.action_settings),
-                        { onSheet(PlayerSheet.MORE) },
-                    )
-                }
+            // Wraps onto a second line instead of scrolling sideways, so every action stays in view.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ControlLabel(
+                    MaterialSymbols.Rounded.Speed,
+                    if (state.rate == 1f) stringResource(MR.strings.player_speed) else "${formatRate(state.rate)}×",
+                    { onSheet(PlayerSheet.SPEED) },
+                )
+                ControlLabel(
+                    MaterialSymbols.Rounded.Subtitles,
+                    stringResource(MR.strings.player_audio_subs),
+                    { onSheet(PlayerSheet.AUDIO_SUBS) },
+                )
+                ControlLabel(MaterialSymbols.Rounded.Tune, qualityLabel(state), { onSheet(PlayerSheet.QUALITY) })
+                ControlLabel(
+                    MaterialSymbols.Rounded.Storage,
+                    stringResource(MR.strings.player_sources),
+                    { onSheet(PlayerSheet.SOURCES) },
+                )
+                ControlLabel(
+                    MaterialSymbols.Rounded.Settings,
+                    stringResource(MR.strings.action_settings),
+                    { onSheet(PlayerSheet.MORE) },
+                )
             }
         }
         if (state.availableKinds.size > 1) {
@@ -856,30 +907,8 @@ private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        if (seasons.size > 1) {
-            item(key = "seasons") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(seasons) { number ->
-                        val on = number == season
-                        Text(
-                            text = stringResource(MR.strings.player_season, number),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (on) Color.Black else Color.White,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (on) Color.White else ControlFill)
-                                .clickable { season = number }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
-        }
-        items(shown, key = { it.id }) { episode ->
-            EpisodeRow(episode, state.artworkUrl, current = episode.id == state.episode?.id) {
-                viewModel.playEpisode(episode)
-            }
+        episodePanelItems(panel, state.episodes, state.episode?.id, state.artworkUrl) { episode ->
+            if (episode.id != state.episode?.id) viewModel.playEpisode(episode)
         }
         item { Spacer(Modifier.height(8.dp).windowInsetsPadding(WindowInsets.navigationBars)) }
     }

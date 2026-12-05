@@ -195,37 +195,79 @@ struct PlayerQualityPanel: View {
 
 // MARK: - Sources
 
+/// The player's Sources (`docs/stream-picker.md`): filter chips, the Best match, then each provider collapsed to its
+/// best three streams with "Show all N" (a search field past 30). Rows are lazy, so thousands of streams stay smooth.
 struct PlayerSourcesPanel: View {
     let model: PlayerModel
 
+    @State private var selection = StreamPicker.Selection()
+    @State private var groupState = StreamGroupState()
+
     var body: some View {
-        VStack(spacing: 8) {
+        let streams = model.streams
+        let factsByURL = Dictionary(
+            streams.map { ($0.stream.url, facts($0.stream)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let facts = { (ranked: RankedStream) in factsByURL[ranked.stream.url] ?? self.facts(ranked.stream) }
+        let facets = StreamPicker.facets(Array(factsByURL.values))
+        let groups = StreamPicker.groups(streams) { StreamPicker.provider($0.stream.label) }
+        LazyVStack(spacing: 8) {
             if model.availableKinds.count > 1 {
                 PlayerKindPicker(model: model)
             }
-            PlayerSectionHeader(title: "Streams")
-            ForEach(Array(model.streams.enumerated()), id: \.offset) { _, ranked in
-                let stream = ranked.stream
-                if ranked.supported {
-                    PlayerChoiceRow(
-                        title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
-                        detail: detail(ranked),
-                        selected: stream == model.activeStream
-                    ) { model.select(stream) }
-                } else {
-                    PlayerExternalMenu(model: model, stream: stream) {
-                        PlayerChoiceRow(
-                            title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
-                            detail: detail(ranked) + (ExternalPlayer.canHandOver(stream)
-                                ? " · open in another app" : " · needs headers"),
-                            selected: false
-                        ) {}
-                            .allowsHitTesting(false)
+            if !facets.isEmpty {
+                StreamFilterBar(facets: facets, selection: $selection, onDark: true)
+            }
+            if streams.count > StreamPicker.previewCount,
+               let best = StreamPicker.bestMatch(streams.filter(\.supported), facts: facts, selection: selection) {
+                PlayerSectionHeader(title: "Best match · \(StreamPicker.provider(best.stream.label))")
+                row(best)
+            }
+            ForEach(groups, id: \.name) { group in
+                let expanded = groupState.isExpanded(group.name)
+                let visible = StreamPicker.visible(
+                    group.items,
+                    facts: facts,
+                    selection: selection,
+                    expanded: expanded,
+                    query: groupState.query(group.name)
+                )
+                PlayerSectionHeader(title: groups.count > 1 ? group.name : "Streams")
+                if visible.searchable, expanded {
+                    StreamGroupSearch(query: Binding(
+                        get: { groupState.query(group.name) },
+                        set: { groupState.queries[group.name] = $0 }
+                    ), onDark: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                }
+                ForEach(rows(visible.rows, all: group.items, expanded: expanded), id: \.stream.url) { ranked in
+                    row(ranked)
+                }
+                if visible.filteredOut {
+                    Text("None of its \(group.items.count) streams match the filters")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                if visible.canExpand {
+                    StreamGroupToggle(expanded: expanded, count: visible.matching, onDark: true) {
+                        groupState.toggle(group.name)
                     }
-                    .opacity(ExternalPlayer.canHandOver(stream) ? 0.8 : 0.45)
+                    .padding(.vertical, 4)
                 }
             }
-            if model.streams.isEmpty {
+            if model.searchingMore {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.white).controlSize(.small)
+                    Text("Still searching other sources…")
+                }
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+            } else if model.streams.isEmpty {
                 Text("No streams yet.").foregroundStyle(.white.opacity(0.7)).padding(.top, 20)
             }
             if let sourceSwitch = model.session.sourceSwitch {
@@ -242,8 +284,69 @@ struct PlayerSourcesPanel: View {
         .padding(.top, 8)
     }
 
+    /// A collapsed group keeps the playing stream in view.
+    private func rows(_ visible: [RankedStream], all: [RankedStream], expanded: Bool) -> [RankedStream] {
+        guard !expanded, let playing = all.first(where: isPlaying), !visible.contains(playing) else { return visible }
+        return visible + [playing]
+    }
+
+    private func isPlaying(_ ranked: RankedStream) -> Bool {
+        ranked.stream == model.activeStream || ranked.stream.url == model.activeOfferURL
+    }
+
+    private func facts(_ stream: MediaStream) -> StreamPicker.Facts {
+        if let torrent = TorrentStreaming.shared.torrent(for: stream.url) {
+            return StreamPicker.facts(.torrent(torrent), anime: true)
+        }
+        if let torrent = TorBoxService.shared.torrent(for: stream.url) {
+            return StreamPicker.facts(.torbox(torrent), anime: true)
+        }
+        return StreamPicker.facts(stream, text: [], anime: true)
+    }
+
+    @ViewBuilder
+    private func row(_ ranked: RankedStream) -> some View {
+        let stream = ranked.stream
+        if ranked.supported {
+            PlayerChoiceRow(
+                title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
+                detail: detail(ranked),
+                selected: isPlaying(ranked)
+            ) { model.select(stream) }
+        } else {
+            PlayerExternalMenu(model: model, stream: stream) {
+                PlayerChoiceRow(
+                    title: stream.label ?? URL(string: stream.url)?.host() ?? "Stream",
+                    detail: detail(ranked) + (ExternalPlayer.canHandOver(stream)
+                        ? " · open in another app" : " · needs headers"),
+                    selected: false
+                ) {}
+                    .allowsHitTesting(false)
+            }
+            .opacity(ExternalPlayer.canHandOver(stream) ? 0.8 : 0.45)
+        }
+    }
+
     private func detail(_ ranked: RankedStream) -> String {
         let stream = ranked.stream
+        // A torrent: its release, size and seeders, as in the source picker.
+        if let torrent = TorrentStreaming.shared.torrent(for: stream.url) {
+            var line = "P2P · " + torrent.detailLine
+            if model.triedStreams.contains(stream.url), stream != model.activeStream,
+               stream.url != model.activeOfferURL {
+                line += " · failed"
+            }
+            return line
+        }
+        // A torrent TorBox has cached: "TB ⚡", its release and size.
+        if let torrent = TorBoxService.shared.torrent(for: stream.url) {
+            var line = TorBoxStreams.detailLine(torrent)
+            if model.triedStreams.contains(stream.url), stream != model.activeStream,
+               stream.url != model.activeOfferURL {
+                line += " · failed"
+            }
+            return line
+        }
         var parts = [
             stream.kind == .unknown ? nil : stream.kind.title,
             stream.quality,

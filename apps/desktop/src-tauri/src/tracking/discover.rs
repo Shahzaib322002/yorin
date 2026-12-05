@@ -22,7 +22,7 @@ type St<'a> = State<'a, Arc<TrackingState>>;
 
 const TTL: i64 = 6 * 3_600_000;
 const SCHEDULE_TTL: i64 = 3_600_000;
-const TMDB_ACCOUNT: &str = "discover/tmdb-key";
+pub const TMDB_ACCOUNT: &str = "discover/tmdb-key";
 
 /// A Discover card: what to show and how it opens. Movies and shows with an IMDb id open as a Cinemeta title
 /// (`card`); anime and manga open a search of the user's sources (`query`).
@@ -192,6 +192,32 @@ fn row(id: &str, title: &str, caption: Option<String>, kind: Kind, hits: &[Searc
         caption,
         items: hits.iter().map(|h| card(h, kind, None)).collect(),
     })
+}
+
+/// Search's "Popular anime" row and its "Show all" grid: AniList's trending titles for `anime` or `manga`, one
+/// 1-based page of 30 at a time (cached like the Discover rows).
+#[tauri::command]
+#[specta::specta]
+pub async fn discover_trending(state: St<'_>, mode: String, page: u32) -> Result<Vec<DiscoverCard>, AppError> {
+    let kind = if mode == "manga" { Kind::Manga } else { Kind::Anime };
+    let page = i64::from(page.max(1));
+    let ctx = state.ctx();
+    let hits = state
+        .hits(
+            &format!("al:{mode}:trending:p{page}"),
+            anilist::browse(
+                &ctx,
+                kind,
+                &Browse {
+                    sort: "TRENDING_DESC",
+                    per_page: 30,
+                    page,
+                    ..Default::default()
+                },
+            ),
+        )
+        .await;
+    Ok(hits.iter().map(|h| card(h, kind, None)).collect())
 }
 
 /// The Discover rows for a mode (`manga`, `anime`, `movies`).

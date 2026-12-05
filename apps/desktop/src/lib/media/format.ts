@@ -15,15 +15,32 @@ export function accentStyle(kind: MediaKind): string {
 
 export const mediaHref = (kind: MediaKind, id: number) => `/title/${kind}/${id}`;
 
+/**
+ * The player. `press` (with `media`, the title): Play was pressed, so Settings › When I press Play decides in the
+ * player (`play`), or Where to watch opens there (`ask`, the secondary action).
+ */
 export function watchHref(
   episodeId: number,
-  opts: { stream?: string | null; category?: string | null } = {},
+  opts: {
+    stream?: string | null;
+    category?: string | null;
+    press?: 'play' | 'ask' | null;
+    media?: number | null;
+  } = {},
 ) {
   const q = new URLSearchParams({ episode: String(episodeId) });
   if (opts.stream) q.set('stream', opts.stream);
   if (opts.category) q.set('category', opts.category);
+  if (opts.press && opts.media != null) {
+    q.set('press', opts.press);
+    q.set('media', String(opts.media));
+  }
   return `/watch?${q}`;
 }
+
+/** Play pressed on a title's episode (Continue watching, Recents, the tray). */
+export const pressHref = (episodeId: number, mediaId: number) =>
+  watchHref(episodeId, { press: 'play', media: mediaId });
 
 /** "52 min left", "1 h 4 min left", "<1 min left". */
 export function formatLeft(ms: number): string {

@@ -1,0 +1,6 @@
+{
+  "success": false,
+  "error": "RATE_LIMIT_EXCEEDED",
+  "detail": "Rate limit exceeded: 300 per 1 minute",
+  "data": null
+}

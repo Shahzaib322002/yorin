@@ -1,0 +1,82 @@
+{
+  "success": true,
+  "error": null,
+  "detail": "Torrent list retrieved successfully.",
+  "data": [
+    {
+      "id": 5550002,
+      "hash": "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+      "name": "Some.Other.Torrent.720p",
+      "size": 900000000,
+      "active": false,
+      "download_state": "cached",
+      "download_finished": true,
+      "download_present": true,
+      "cached": true,
+      "files": [
+        {
+          "id": 0,
+          "name": "Some.Other.Torrent.720p/Some.Other.Torrent.720p.mp4",
+          "short_name": "Some.Other.Torrent.720p.mp4",
+          "size": 900000000,
+          "mimetype": "video/mp4"
+        }
+      ]
+    },
+    {
+      "id": 5550001,
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "name": "Harbor.Lights.S01.1080p.WEB-DL",
+      "size": 3500030000,
+      "active": false,
+      "download_state": "cached",
+      "download_finished": true,
+      "download_present": true,
+      "cached": true,
+      "files": [
+        {
+          "id": 0,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Harbor.Lights.S01E01.1080p.WEB-DL.mkv",
+          "short_name": "Harbor.Lights.S01E01.1080p.WEB-DL.mkv",
+          "size": 1100000000,
+          "mimetype": "video/x-matroska"
+        },
+        {
+          "id": 1,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Harbor.Lights.S01E02.1080p.WEB-DL.mkv",
+          "short_name": "Harbor.Lights.S01E02.1080p.WEB-DL.mkv",
+          "size": 1200000000,
+          "mimetype": "video/x-matroska"
+        },
+        {
+          "id": 2,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Harbor.Lights.S01E03.1080p.WEB-DL.mkv",
+          "short_name": "Harbor.Lights.S01E03.1080p.WEB-DL.mkv",
+          "size": 1150000000,
+          "mimetype": "video/x-matroska"
+        },
+        {
+          "id": 3,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Subs/Harbor.Lights.S01E02.en.srt",
+          "short_name": "Harbor.Lights.S01E02.en.srt",
+          "size": 50000,
+          "mimetype": "application/x-subrip"
+        },
+        {
+          "id": 4,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Sample/harbor.lights.s01e03.sample.mkv",
+          "short_name": "harbor.lights.s01e03.sample.mkv",
+          "size": 30000000,
+          "mimetype": "video/x-matroska"
+        },
+        {
+          "id": 5,
+          "name": "Harbor.Lights.S01.1080p.WEB-DL/Harbor.Lights.S01.nfo",
+          "short_name": "Harbor.Lights.S01.nfo",
+          "size": 2000,
+          "mimetype": "text/plain"
+        }
+      ]
+    }
+  ]
+}

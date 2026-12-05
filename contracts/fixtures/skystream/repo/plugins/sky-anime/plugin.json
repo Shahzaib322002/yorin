@@ -1,0 +1,10 @@
+{
+  "packageName": "test.yorin.sky.anime",
+  "name": "Sky Anime",
+  "version": 1,
+  "baseUrl": "https://anime.sky.example.test",
+  "description": "Anime only",
+  "authors": ["Yorin"],
+  "languages": ["ja"],
+  "categories": ["Anime", "AnimeMovie"]
+}

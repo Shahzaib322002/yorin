@@ -22,8 +22,8 @@ data class RankedStream(
 )
 
 /**
- * Orders streams for autoplay and failover. Keys, most important first: engine support, preferred kind (the title's
- * Sub / Dub choice beats a remembered server or release of the other kind), same binge group as the previous episode,
+ * Orders streams for autoplay and failover. Keys, most important first: engine support, plugin streams after every
+ * other one (unless remembered or of the binge group), preferred kind (the title's Sub / Dub choice beats a remembered server or release of the other kind), same binge group as the previous episode,
  * remembered label, preferred audio language, quality, container (HLS, MP4, MKV, unknown), then source order.
  */
 object StreamRanker {
@@ -71,7 +71,17 @@ object StreamRanker {
             StreamContainer.MKV -> 2
             StreamContainer.UNKNOWN -> 3
         }
-        return listOf(supported.rank(), kind, (!raw).rank(), sameGroup.rank(), remembered.rank(), lang.rank()) +
+        // Plugin streams follow every add-on, source and server stream unless the user is already watching from one.
+        val pluginLast = stream.plugin && !remembered && !sameGroup
+        return listOf(
+            supported.rank(),
+            (!pluginLast).rank(),
+            kind,
+            (!raw).rank(),
+            sameGroup.rank(),
+            remembered.rank(),
+            lang.rank(),
+        ) +
             qualityKey(stream.quality, prefs.quality) + containerRank
     }
 

@@ -1,0 +1,44 @@
+{
+ "data": {
+  "sources": {
+   "nodes": [
+    {
+     "id": "0",
+     "name": "Local source",
+     "lang": "localsourcelang",
+     "displayName": "Local source",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.source.local",
+     "isNsfw": false,
+     "supportsLatest": true
+    },
+    {
+     "id": "7000000000000000001",
+     "name": "Sample Comics",
+     "lang": "en",
+     "displayName": "Sample Comics (EN)",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.en.samplecomics",
+     "isNsfw": false,
+     "supportsLatest": true
+    },
+    {
+     "id": "7000000000000000002",
+     "name": "Archive Scans",
+     "lang": "fr",
+     "displayName": "Archive Scans (FR)",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.fr.archivescans",
+     "isNsfw": true,
+     "supportsLatest": false
+    },
+    {
+     "id": "7000000000000000003",
+     "name": "Archive Scans",
+     "lang": "en",
+     "displayName": "Archive Scans (EN)",
+     "iconUrl": null,
+     "isNsfw": false,
+     "supportsLatest": true
+    }
+   ]
+  }
+ }
+}

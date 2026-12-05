@@ -22,12 +22,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import mihon.feature.library.SmartCategory
+import mihon.feature.library.SmartCategoryPreferences
+import mihon.feature.library.SmartRule
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.DeleteCategory
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.RenameCategory
 import tachiyomi.domain.category.interactor.ReorderCategory
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import kotlin.time.Duration.Companion.seconds
 
@@ -41,6 +45,8 @@ class CategoryViewModel(
     private val deleteCategory: DeleteCategory,
     private val reorderCategory: ReorderCategory,
     private val renameCategory: RenameCategory,
+    private val smartCategories: SmartCategoryPreferences,
+    private val sourceManager: SourceManager,
 ) : ViewModel() {
 
     private val _events: Channel<CategoryEvent> = Channel()
@@ -48,13 +54,30 @@ class CategoryViewModel(
 
     private val dialog = MutableStateFlow<CategoryDialog?>(null)
 
+    private val smart = combine(
+        smartCategories.changes(),
+        smartCategories.hideCoveredDefault.changes(),
+    ) { categories, hideCoveredDefault ->
+        val sourceIds = categories.flatMap { it.rules }
+            .filter { it.kind == SmartRule.Kind.SourceIs }
+            .map { it.value }
+            .distinct()
+        SmartSection(
+            categories = categories,
+            sourceNames = sourceIds.associateWith { sourceManager.getOrStub(it).name },
+            hideCoveredDefault = hideCoveredDefault,
+        )
+    }
+
     val state: StateFlow<CategoryScreenState> = combine(
         getCategories.subscribe(),
         dialog,
-    ) { categories, dialog ->
+        smart,
+    ) { categories, dialog, smart ->
         CategoryScreenState.Success(
             categories = categories.filterNot(Category::isSystemCategory),
             dialog = dialog,
+            smart = smart,
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), CategoryScreenState.Loading)
@@ -96,6 +119,12 @@ class CategoryViewModel(
         }
     }
 
+    fun setSmartShown(category: SmartCategory, shown: Boolean) = smartCategories.setHidden(category.id, !shown)
+
+    fun moveSmart(from: Int, to: Int) = smartCategories.move(from, to)
+
+    fun setHideCoveredDefault(hide: Boolean) = smartCategories.hideCoveredDefault.set(hide)
+
     fun showDialog(dialog: CategoryDialog) {
         this.dialog.update { dialog }
     }
@@ -125,9 +154,18 @@ sealed interface CategoryScreenState {
     data class Success(
         val categories: List<Category>,
         val dialog: CategoryDialog? = null,
+        /** The manga library's smart categories; null where there are none (media categories). */
+        val smart: SmartSection? = null,
     ) : CategoryScreenState {
 
         val isEmpty: Boolean
             get() = categories.isEmpty()
     }
 }
+
+@Immutable
+data class SmartSection(
+    val categories: List<SmartCategory>,
+    val sourceNames: Map<Long, String>,
+    val hideCoveredDefault: Boolean,
+)

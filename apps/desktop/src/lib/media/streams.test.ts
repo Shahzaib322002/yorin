@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { audioPreference, langCode, sameLanguage, shortLang, systemLanguage } from './languages';
-import {
-  bestOf,
-  applyFilters,
-  audioMatchFor,
-  availableLanguages,
-  filterOptions,
-  formatSize,
-  groupByProvider,
-  noFilters,
-  qualityBucket,
-  streamBadge,
-  streamChips,
-} from './streams';
+import { audioMatchFor, availableLanguages, formatSize, streamBadge, streamChips } from './streams';
 import type { StreamOption, StreamTags } from './types';
 
 const tags = (t: Partial<StreamTags> = {}): StreamTags => ({
@@ -52,15 +40,6 @@ const stream = (o: Partial<StreamOption> = {}): StreamOption => ({
   p2p: false,
   blocked: null,
   ...o,
-});
-
-describe('blocked torrents', () => {
-  it('are never the best match', () => {
-    const vpn = stream({ rank: 0, p2p: true, blocked: 'Needs a VPN', tags: tags({ source: 'p2p' }) });
-    const web = stream({ rank: 1 });
-    expect(bestOf([vpn, web])).toBe(web);
-    expect(bestOf([vpn])).toBeNull();
-  });
 });
 
 describe('languages', () => {
@@ -153,50 +132,13 @@ describe('stream chips', () => {
   });
 });
 
-describe('filters and groups', () => {
-  const list = [
-    stream({
-      providerId: 'a',
-      providerName: 'A',
-      quality: '2160p',
-      rank: 3,
-      tags: tags({ resolution: '2160p', audioLangs: ['es'] }),
-    }),
-    stream({
-      providerId: 'a',
-      providerName: 'A',
-      quality: '1080p',
-      rank: 0,
-      tags: tags({ audioLangs: ['en'] }),
-    }),
-    stream({
-      providerId: 'b',
-      providerName: 'B',
-      quality: '720p',
-      rank: 1,
-      tags: tags({ multiAudio: true }),
-    }),
-    stream({ providerId: 'b', providerName: 'B', quality: 'auto', rank: 2 }),
-  ];
-
-  it('offers only what is there', () => {
-    const o = filterOptions(list);
-    expect(o.qualities).toEqual(['4k', '1080p', '720p', 'auto']);
-    expect(o.languages).toEqual(['en', 'es', 'multi', 'unknown']);
-    expect(qualityBucket(list[3]!)).toBe('auto');
-  });
-
-  it('filters by quality, language and add-on', () => {
-    expect(applyFilters(list, { ...noFilters, quality: '4k' })).toEqual([list[0]]);
-    expect(applyFilters(list, { ...noFilters, language: 'en' })).toEqual([list[1]]);
-    expect(applyFilters(list, { ...noFilters, language: 'multi' })).toEqual([list[2]]);
-    expect(applyFilters(list, { ...noFilters, provider: 'b' })).toHaveLength(2);
-  });
-
-  it('groups by add-on in Play order', () => {
-    const g = groupByProvider(list, []);
-    expect(g.map((x) => x.provider.name)).toEqual(['A', 'B']);
-    expect(g[0]!.streams.map((s) => s.quality)).toEqual(['1080p', '2160p']);
+describe('available languages', () => {
+  it('lists the audio languages named, in order', () => {
+    const list = [
+      stream({ tags: tags({ audioLangs: ['es'] }) }),
+      stream({ tags: tags({ audioLangs: ['en'] }) }),
+      stream({ tags: tags({ multiAudio: true }) }),
+    ];
     expect(availableLanguages(list)).toEqual(['en', 'es']);
   });
 });

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import mihon.feature.jssources.JsExtensionManager
+import mihon.feature.suwayomi.SuwayomiServers
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -31,6 +32,7 @@ class AndroidSourceManager(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val extensionManager: ExtensionManager,
     private val jsExtensionManager: JsExtensionManager,
+    private val suwayomiServers: SuwayomiServers,
     private val sourceRepository: StubSourceRepository,
     private val localSource: LocalSource,
     private val downloadManager: Lazy<DownloadManager>,
@@ -49,8 +51,13 @@ class AndroidSourceManager(
 
     init {
         scope.launch {
-            combine(extensionManager.loadedExtensionsFlow, jsExtensionManager.sources, ::Pair)
-                .collectLatest { (extensions, jsSources) ->
+            combine(
+                extensionManager.loadedExtensionsFlow,
+                jsExtensionManager.sources,
+                suwayomiServers.sources,
+                ::Triple,
+            )
+                .collectLatest { (extensions, jsSources, suwayomiSources) ->
                     val mutableMap = ConcurrentHashMap<Long, Source>(
                         mapOf(LocalSource.ID to localSource),
                     )
@@ -63,6 +70,11 @@ class AndroidSourceManager(
                     // Our JS sources share IDs with their upstream APKs, so backups match; when both are installed
                     // the JS one, which the user added on purpose, wins
                     jsSources.forEach {
+                        mutableMap[it.id] = it
+                        registerStubSource(StubSource.from(it))
+                    }
+                    // Sources on the user's Suwayomi servers have ids of their own (docs/SUWAYOMI.md)
+                    suwayomiSources.forEach {
                         mutableMap[it.id] = it
                         registerStubSource(StubSource.from(it))
                     }

@@ -1,0 +1,10 @@
+{
+  "packageName": "test.yorin.sky.slow",
+  "name": "Sky Slow",
+  "version": 1,
+  "baseUrl": "https://slow.sky.example.test",
+  "description": "Never answers",
+  "authors": ["Yorin"],
+  "languages": ["en"],
+  "categories": ["Movies"]
+}

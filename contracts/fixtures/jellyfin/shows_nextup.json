@@ -1,0 +1,18 @@
+{
+  "Items": [
+    {
+      "Name": "First Light",
+      "Id": "aa000000000000000000000000000201",
+      "Type": "Episode",
+      "IndexNumber": 1,
+      "ParentIndexNumber": 2,
+      "SeriesName": "Harbor Lights",
+      "SeriesId": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c",
+      "SeriesPrimaryImageTag": "s3ries7e4b",
+      "UserData": { "PlaybackPositionTicks": 0, "Played": false },
+      "ImageTags": {}
+    }
+  ],
+  "TotalRecordCount": 1,
+  "StartIndex": 0
+}

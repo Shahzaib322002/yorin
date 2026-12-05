@@ -2,7 +2,8 @@
 # Builds the release APKs (R8, signed with ~/.android/debug.keystore as before), each build as an arm64 and an
 # armeabi-v7a APK, into the monorepo's build-out/android/ (or $YORIN_APK_OUT); see RELEASING-SHIORI.md.
 #   scripts/build-shiori.sh [all|friends|plain]
-# One Gradle run at a time; never stops the Gradle daemon (other builds share it).
+# One Gradle run at a time; never stops the Gradle daemon (other builds share it). Gradle also builds the torrent
+# engine (torrent-core, Rust) for both ABIs: it needs the Rust Android targets and the NDK (README, "Building the engine").
 set -euo pipefail
 flavor=${1:-all}
 case $flavor in all|friends|plain) ;; *) echo "usage: $0 [all|friends|plain]" >&2; exit 2 ;; esac

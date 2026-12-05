@@ -1,0 +1,14 @@
+{
+  "packageName": "test.yorin.sky.html",
+  "name": "Sky HTML",
+  "version": 7,
+  "baseUrl": "https://www.sky.example.test",
+  "domains": [
+    { "name": "www.sky.example.test", "url": "https://www.sky.example.test" },
+    { "name": "mirror.sky.example.test", "url": "https://mirror.sky.example.test" }
+  ],
+  "description": "HTML, promises, a packed script and AES",
+  "authors": ["Yorin"],
+  "languages": ["en", "hi"],
+  "categories": ["Movie", "TV Series"]
+}

@@ -91,10 +91,8 @@ enum MediaSourceSwitcher {
             url = AniListTitle.url(anilist)
         } else {
             guard let target = WatchChoice.sourceID(choice.key) else { throw notFound }
-            var catalog: CatalogMedia?
-            if let anilist {
-                catalog = try? await AniListCatalogClient.shared.media(id: Int(anilist))
-            }
+            // AniList identifies the title (`docs/anime-match.md`); without it, the title alone is matched.
+            let catalog = await AnimeSourceMatch.basis(anilistID: anilist, title: media.title).catalog
             let wanted = catalog ?? CatalogMedia(id: 0, idMal: mal.map(Int.init), romaji: media.title)
             guard let match = await CatalogMatcher(app: app).matchOn(wanted, sourceID: target) else { throw notFound }
             sourceID = target

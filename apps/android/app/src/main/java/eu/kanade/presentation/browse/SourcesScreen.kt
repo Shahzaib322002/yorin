@@ -56,13 +56,14 @@ fun SourcesScreen(
     onClickItem: (Source, Listing) -> Unit,
     onClickPin: (Source) -> Unit,
     onLongClickItem: (Source) -> Unit,
+    servers: @Composable () -> Unit = {},
 ) {
     when {
         state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-        state.isEmpty -> EmptyScreen(
-            stringRes = MR.strings.source_empty_screen,
-            modifier = Modifier.padding(contentPadding),
-        )
+        state.isEmpty -> Column(Modifier.padding(contentPadding)) {
+            EmptyScreen(stringRes = MR.strings.source_empty_screen, modifier = Modifier.weight(1f))
+            servers()
+        }
         else -> {
             // Position of each source in its language section, so sections render as iOS grouped cards.
             val positions = remember(state.items) {
@@ -98,6 +99,7 @@ fun SourcesScreen(
                             SourceHeader(
                                 modifier = Modifier.animateItem(),
                                 language = model.language,
+                                server = model.server,
                             )
                         }
                         is SourceUiModel.Item -> SourceItem(
@@ -114,6 +116,7 @@ fun SourcesScreen(
                         )
                     }
                 }
+                item(key = "servers", contentType = "servers") { servers() }
             }
         }
     }
@@ -122,11 +125,12 @@ fun SourcesScreen(
 @Composable
 private fun SourceHeader(
     language: String,
+    server: String?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     GroupedSectionHeader(
-        title = LocaleHelper.getSourceDisplayName(language, context),
+        title = server?.let { "Suwayomi · $it" } ?: LocaleHelper.getSourceDisplayName(language, context),
         modifier = modifier,
     )
 }
@@ -230,7 +234,9 @@ fun SourceOptionsDialog(
 
 sealed interface SourceUiModel {
     data class Item(val source: Source) : SourceUiModel
-    data class Header(val language: String) : SourceUiModel
+
+    /** A language section, or a Suwayomi [server]'s sources. */
+    data class Header(val language: String, val server: String? = null) : SourceUiModel
 }
 
 private inline fun <T> List<T>.indexOfFirst(from: Int, predicate: (T) -> Boolean): Int {

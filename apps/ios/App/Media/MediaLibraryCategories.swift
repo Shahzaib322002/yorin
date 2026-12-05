@@ -50,6 +50,11 @@ enum MediaLibraryDisplayKeys {
     static let reversed = "pref_media_library_sort_reversed"
     static let continueWatching = "pref_media_library_continue"
     static let counts = "pref_media_library_counts"
+
+    /// Library's Source filter (`LibrarySourceFilter.rawValue`), one per mode.
+    static func source(_ mode: MediaMode) -> String {
+        "pref_media_library_source_\(mode.rawValue)"
+    }
 }
 
 /// A category's check in the categories sheet for the selected titles.

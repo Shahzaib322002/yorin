@@ -154,7 +154,7 @@ enum TVTransferSender {
                     url: $0.ref.manifestURL,
                     manifest: $0.manifest.raw,
                     enabled: $0.ref.enabled,
-                    animeUse: UserDefaults.standard.object(forKey: AnimeStremio.defaultsKey($0.manifest.id)) as? Bool
+                    animeUse: nil
                 )
             }
         }

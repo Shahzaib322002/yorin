@@ -1,0 +1,10 @@
+{
+  "packageName": "test.yorin.sky.captcha",
+  "name": "Sky Captcha",
+  "version": 1,
+  "baseUrl": "https://captcha.sky.example.test",
+  "description": "Needs a captcha",
+  "authors": ["Yorin"],
+  "languages": ["en"],
+  "categories": ["Movie"]
+}

@@ -51,6 +51,11 @@ import mihon.domain.library.model.search.QueryNode
 import mihon.feature.common.utils.seriesKey
 import mihon.feature.library.LibraryExtrasPreferences
 import mihon.feature.library.LibraryInsights
+import mihon.feature.library.SmartCategory
+import mihon.feature.library.SmartCategoryLogic
+import mihon.feature.library.SmartCategoryPreferences
+import mihon.feature.library.SmartRule
+import mihon.feature.library.SmartRuleContext
 import mihon.feature.library.TrackBadge
 import mihon.feature.library.matches
 import mihon.feature.ratings.PersonalRatings
@@ -110,6 +115,7 @@ class LibraryViewModel(
     private val personalRatings: PersonalRatings,
     private val extrasPreferences: LibraryExtrasPreferences,
     private val titleAliases: TitleAliases,
+    private val smartCategories: SmartCategoryPreferences,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -148,16 +154,20 @@ class LibraryViewModel(
     }
         .distinctUntilChanged()
 
-    // Tracks are only used by tracker filters, tracker badges and the tracker score sort, and loading every
-    // track is slow on large libraries
+    // Tracks are only used by tracker filters, tracker badges, the tracker score sort and smart category tracker
+    // rules, and loading every track is slow on large libraries
     private val tracks = combine(
         getCategories.subscribe(),
         getTrackingFiltersFlow(),
         extrasPreferences.trackerBadges.changes(),
-    ) { categories, trackingFilters, trackerBadges ->
+        smartCategories.changes(),
+    ) { categories, trackingFilters, trackerBadges, smart ->
         trackerBadges ||
             trackingFilters.values.any { it != TriState.DISABLED } ||
-            categories.any { it.sort.type == LibrarySort.Type.TrackerMean }
+            categories.any { it.sort.type == LibrarySort.Type.TrackerMean } ||
+            smart.any { category ->
+                !category.hidden && category.rules.any { it.kind == SmartRule.Kind.TrackerStatus }
+            }
     }
         .distinctUntilChanged()
         .flatMapLatest { needsTracks -> if (needsTracks) getTracksPerManga.subscribe() else flowOf(emptyMap()) }
@@ -194,11 +204,14 @@ class LibraryViewModel(
         )
     }
         .distinctUntilChanged()
-        .combine(combine(personalRatings.scores.changes(), titleAliases.state, ::Pair)) { data, (scores, titles) ->
+        .combine(
+            combine(personalRatings.scores.changes(), titleAliases.state, getSmartSettingsFlow(), ::Triple),
+        ) { data, (scores, titles, smart) ->
             Library(
                 data = data,
                 groupedFavorites = data.favorites
                     .applyGrouping(data.categories, data.showSystemCategory)
+                    .withSmartCategories(data, smart)
                     .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds, scores, titles),
             )
         }
@@ -341,6 +354,53 @@ class LibraryViewModel(
         }
         return categories.filter { showSystemCategory || !it.isSystemCategory }
             .associateWith { groupCache[it.id]?.toList().orEmpty() }
+    }
+
+    private data class SmartSettings(
+        val categories: List<SmartCategory>,
+        val hideCoveredDefault: Boolean,
+        val librarySort: LibrarySort,
+        val ownSorts: Boolean,
+    )
+
+    private fun getSmartSettingsFlow(): Flow<SmartSettings> = combine(
+        smartCategories.changes(),
+        smartCategories.hideCoveredDefault.changes(),
+        libraryPreferences.sortingMode.changes(),
+        libraryPreferences.categorizedDisplaySettings.changes(),
+        ::SmartSettings,
+    )
+
+    /**
+     * Adds the shown smart categories after the stored ones, as categories with negative IDs in their own sort (or
+     * the library's), and leaves out a Default they cover when that is turned on.
+     */
+    private fun Map<Category, List</* LibraryItem */ Long>>.withSmartCategories(
+        data: LibraryData,
+        smart: SmartSettings,
+    ): Map<Category, List</* LibraryItem */ Long>> {
+        if (smart.categories.all { it.hidden }) return this
+        val context = SmartRuleContext(
+            now = Clock.System.now(),
+            downloadedIds = data.favorites.filter { it.downloadCount > 0 }.mapTo(HashSet()) { it.id },
+            trackStatuses = data.tracksMap.mapValues { (_, tracks) -> TrackBadge.all(tracks, trackerManager) },
+            categoryNames = data.categories.associate { it.id to it.name },
+        )
+        val groups = SmartCategoryLogic.groups(data.favorites.map { it.libraryManga }, smart.categories, context)
+        val defaultIds = entries.firstOrNull { it.key.isSystemCategory }?.value
+        val hideDefault = defaultIds != null &&
+            SmartCategoryLogic.hidesDefault(smart.hideCoveredDefault, defaultIds, groups)
+        val stored = if (hideDefault) filterKeys { !it.isSystemCategory } else this
+        return stored + groups.mapIndexed { index, (category, ids) ->
+            val sort = category.librarySort?.takeIf { smart.ownSorts } ?: smart.librarySort
+            val tab = Category(
+                id = category.groupId,
+                name = category.displayName,
+                order = SMART_ORDER + index,
+                flags = sort.flag,
+            )
+            tab to ids
+        }
     }
 
     private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
@@ -774,8 +834,9 @@ class LibraryViewModel(
             // Create a copy of selected manga
             val mangaList = selectedManga
 
-            // Hide the default category because it has a different behavior than the ones from db.
-            val categories = state.value.displayedCategories.filter { it.id != 0L }
+            // Hide the default category because it has a different behavior than the ones from db, and smart
+            // categories, which fill themselves
+            val categories = state.value.libraryData.categories.filter { !it.isSystemCategory }
 
             val mangaCategoryIds = mangaList.map { getCategoryIds(it) }
             val common = mangaCategoryIds.reduceOrNull { set1, set2 -> set1 intersect set2 }.orEmpty()
@@ -799,6 +860,10 @@ class LibraryViewModel(
 
     fun closeDialog() {
         dialog.update { null }
+    }
+
+    private companion object {
+        const val SMART_ORDER = 10_000L
     }
 
     sealed interface Dialog {

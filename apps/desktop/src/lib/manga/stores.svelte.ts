@@ -2,7 +2,9 @@ import { api, errorText } from '$lib/api';
 import type { Category, LibraryEntry, LibraryUpdateProgress, SourceInfo } from '$lib/api/types';
 import { settings } from '$lib/settings/settings.svelte';
 import { ui } from '$lib/stores/ui.svelte';
+import { downloads } from '$lib/downloads/store.svelte';
 import { libraryDefaults, type LibraryPrefs } from './library';
+import type { SmartContext } from './smart';
 import { plural } from './format';
 
 /**
@@ -133,6 +135,19 @@ export function libraryPrefs(): LibraryPrefs {
 
 export function setLibraryPrefs(patch: Partial<LibraryPrefs>) {
   settings.set('library', { ...$state.snapshot(settings.value.library), ...patch });
+}
+
+/** What smart category rules check besides the title: now, finished chapter downloads and category names. */
+export function smartContext(): SmartContext {
+  return {
+    now: Date.now(),
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh snapshot per call, never mutated.
+    downloadedIds: new Set(
+      downloads.items.filter((d) => d.kind === 'chapter' && d.state === 'done').map((d) => d.ownerId),
+    ),
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh snapshot per call, never mutated.
+    categoryNames: new Map(library.categories.map((c) => [c.id, c.name])),
+  };
 }
 
 /** Opens the reader at a chapter. */

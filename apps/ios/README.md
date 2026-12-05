@@ -22,6 +22,9 @@ Command-line tools, all from Homebrew:
 brew install xcodegen swiftlint swiftformat gh
 ```
 
+Rust (stable, from [rustup.rs](https://rustup.rs)) with the iOS targets, for the torrent library (see *Torrent
+streaming*): `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+
 ## Layout
 
 ```
@@ -36,6 +39,7 @@ Packages/MangaKit/     local Swift package
   TestSupport          URLProtocol stub shared by the tests
 App/                   SwiftUI app target
 AppTests/              app-level tests
+TorrentCore/           Rust static library: torrent streaming (the desktop's yorin-torrent) behind a C API
 project.yml            XcodeGen definition of the app target
 ```
 
@@ -147,6 +151,9 @@ These live outside this repo and are read-only references, not dependencies:
 # fast loop — builds for macOS, runs the parser and unit tests
 swift test --package-path Packages/MangaKit
 
+# the torrent library (once per checkout, and after Rust changes): TorrentCore/build/YorinTorrent.xcframework
+scripts/build-torrent-core.sh            # device + simulator; `ios` or `sim` for one slice
+
 # the real target — app and library, on the simulator
 xcodegen generate
 xcodebuild test -scheme YorinFriends \
@@ -159,6 +166,63 @@ swiftformat --lint .
 
 Live tests that hit real sites are kept in a separate test plan and run by hand, so the
 automated suite never depends on a site being up.
+
+## Torrent streaming
+
+Playback of the torrent and magnet streams Stremio add-ons return, with the desktop app's safeguards
+(`apps/desktop/README.md`, "Torrent streaming"). Settings › Watching › Torrent streaming; Settings search finds it
+("torrent", "P2P", "magnet", "VPN", …; `SettingsView.pageSearchEntries`).
+
+- **On by default, behind the VPN rule.** Unlike the desktop, the setting starts on, but "Only with a VPN" starts on
+  too, so without a VPN nothing changes: the picker keeps its quiet hidden line. The first time a viewer picks a
+  torrent stream a one-time sheet explains it (the video comes from other people, your IP address is visible to the
+  swarm, what that can mean); "Play" accepts and plays, and `TorrentStreaming.start` refuses until it has been
+  accepted. No torrent search; torrents are never downloaded, never autoplay and never used for failover
+  (`StremioStreamResult.streams` holds web/debrid streams only).
+- **Only with a VPN** (on by default): torrent rows are listed and started only while a VPN is detected.
+  `VPNDetector` (MediaCore) reads the interface names under `__SCOPED__` in `CFNetworkCopySystemProxySettings()`
+  (`utun`, `ipsec`, `ppp`, `tun`, `tap`); `getifaddrs` can't be used because iOS always has idle `utun` interfaces.
+  Best effort: a split tunnel or a proxy-only "VPN" can't be told apart. While a torrent plays the VPN is checked
+  every 4 s; losing it pauses the torrent (the player's chip says "VPN lost"), getting it back resumes it.
+- **Picker:** web/debrid streams first, then torrents (best quality, most seeders) with a P2P chip
+  (`StremioStreamGroups`). Off or blocked, the picker keeps the quiet "N torrent streams hidden" line
+  (`TorrentPickerState`). A picked torrent plays on its own; the player gives it 100 s to start and 60 s to stall.
+- **Free space** (`TorrentSpace`, MediaCore): the engine downloads the whole file while it plays, so it needs the
+  video's size plus 1 GiB free (`yorin_torrent::cache::fits`); its error names both ("Not enough free space for this
+  video (18.2 GB, 8.1 GB free)…", the same on every platform). The picker knows the size first (`videoSize`, else
+  Seeder's "💾 18.24 GB") and free space (`volumeAvailableCapacityForImportantUsage`): a row that can't fit is
+  dimmed with "Too big · needs …, … free", and picking it shows that reason without starting anything.
+- **In the player:** while a torrent opens, a line under the spinner says what it does ("Getting torrent info…",
+  "Finding peers (3)…", "Buffering 4% of 1.9 GB · 12 peers"); a torrent the engine gave up on fails at once with its
+  reason. Failover's notice ("P2P failed: … · trying Castle…") stays at least 4 s and until the next stream starts.
+  P2P from one episode to the next (docs/MEDIA_PLAN.md, "P2P: next episode, start deadline, retries";
+  `MediaCore/Stremio/P2PContinuity.swift`, `App/Player/PlayerModel+P2P.swift`): the next episode (Up next, Next,
+  Continue with last source) starts on the add-on and kind the last one played on, closest in quality and size
+  (`SameSourceRule`); every P2P start gets the 100 s deadline (`P2PStartRule`); a torrent without peers starts again
+  once ("No peers yet · retrying…"), then the add-on's next torrent ("Trying the next Seeder stream…"), 3 per
+  add-on at most (`P2PRetryRule`). Only then does failover leave P2P (other P2P torrents stay in Sources), and P2P
+  rows that can't fit are never tried. With nothing left the dead end shows the last reason, "Try again" and "Choose
+  another source", never an endless spinner. Logs: subsystem `app.yorin`, categories `player` and `torrent`.
+- **Engine:** `TorrentCore/` is a Rust static library that path-depends on `apps/desktop/crates/yorin-torrent`
+  (librqbit 9.1.0 with `disable-upload`): no listening port, no UPnP, no LSD, DHT without persistence, one file
+  selected (`fileIdx`, the add-on's file name, the episode in a season pack, the largest video). It serves the file
+  on `http://127.0.0.1:<port>/t/<token>/<name>` with `Range` (AVPlayer for MP4, mpv for the rest, mpv without the
+  loopback proxy). Upload is off unless a cap is chosen (1–20 KB/s while playing). Closing the player (or moving to
+  another stream) removes the torrent and its data; the engine stops a minute later.
+- **Cache:** `<Caches>/torrents/<info hash>/`, emptied at every launch, capped at 2 GB (1–10 GB; older torrents go
+  first, never the playing one), "Clear torrent cache" in Settings.
+- **Swift side:** `App/Media/Torrent/` (settings, the `TorrentStreaming` service over the C API, the player chip),
+  `MediaCore/Stremio/StremioTorrents.swift` (parsing, ranking, gate, picker state, VPN rules).
+- **Build:** `scripts/build-torrent-core.sh [ios] [sim]` runs `cargo build --release` for `aarch64-apple-ios` and
+  `aarch64-apple-ios-sim` (`CARGO_BUILD_JOBS=4`, `IPHONEOS_DEPLOYMENT_TARGET=17.0`) and wraps the static libraries
+  and `TorrentCore/include/YorinTorrentFFI` (header + module map, `import YorinTorrentFFI`) into
+  `TorrentCore/build/YorinTorrent.xcframework`, which `project.yml` links into both targets. `build-ipas.sh` and
+  `just test-ios` run it first. `vendor/librqbit-dualstack-sockets` is rqbit's socket crate with a one-line iOS fix
+  (`[patch.crates-io]` in `TorrentCore/Cargo.toml`).
+- **Tests:** `cargo test` in `TorrentCore` (loopback server, ranges, FFI); `cargo test --test live -- --ignored
+  --nocapture` streams Sintel (Blender, CC BY) through the loopback server, seeks, and checks the cache is empty
+  after close. Swift: `StremioTorrentTests` (MediaCore), `TorrentStreamingTests` (AppTests). Debug builds' "Test
+  Streams" add-on lists Sintel as a torrent and a dead torrent.
 
 ## Yorin account backend
 

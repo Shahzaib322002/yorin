@@ -242,3 +242,35 @@ struct SourcesGridSection<ItemMenu: View>: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+/// Modern Browse in Anime and Movies & TV: the Jellyfin / Emby servers and the shared folders as source grids, each
+/// opening its library on this tab. Nothing when there are none.
+struct ModernServerGrids: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.navigate) private var navigate
+
+    var body: some View {
+        let servers = app.media.jellyfin.servers
+        if !servers.isEmpty {
+            SourcesGridSection(
+                title: "Your servers",
+                sources: servers.map {
+                    SourceTileItem(id: String($0.sourceID), name: $0.name, subtitle: $0.subtitle)
+                },
+                open: { tile in Int64(tile.id).map { navigate(.mediaServer(sourceID: $0)) } },
+                itemMenu: { _ in EmptyView() }
+            )
+        }
+        let shares = app.media.shares.shares
+        if !shares.isEmpty {
+            SourcesGridSection(
+                title: "Shared folders",
+                sources: shares.map {
+                    SourceTileItem(id: String($0.sourceID), name: $0.name, subtitle: $0.subtitle)
+                },
+                open: { tile in Int64(tile.id).map { navigate(.mediaShare(sourceID: $0, path: "/")) } },
+                itemMenu: { _ in EmptyView() }
+            )
+        }
+    }
+}

@@ -1,0 +1,157 @@
+{
+  "about": "Is this Stremio (Cinemeta) title anime? (docs/stremio-anime-detect.md). 'meta' is what the Stremio meta says (year already parsed). 'anizip' is the answer of https://api.ani.zip/mappings?imdb_id=<id> (status 200 + body, 404, or \"failed\"); 'anilist' is the AniList search answer (the 'media' list, or \"failed\"). A lookup missing from a case must not be asked. 'expect.asks' lists the lookups made, in order. Titles and ids are public AniList/IMDb data (tt9000000x ids are synthetic); bodies are trimmed.",
+  "cases": [
+    {
+      "name": "anizip-knows-the-imdb-id",
+      "meta": { "imdbId": "tt0213338", "type": "series", "name": "Cowboy Bebop", "year": 1998, "genres": ["Animation", "Action", "Adventure"], "country": "Japan" },
+      "anizip": { "status": 200, "body": { "titles": { "en": "Cowboy Bebop" }, "mappings": { "kitsu_id": 1, "mal_id": 1, "type": "TV", "anilist_id": 1, "thetvdb_id": 76885, "imdb_id": "tt0213338", "themoviedb_id": "30991" } } },
+      "expect": { "result": "anime", "anilistId": 1, "malId": 1, "kitsuId": 1, "via": "anizip", "score": 100, "asks": ["anizip"] }
+    },
+    {
+      "name": "new-show-found-on-anilist",
+      "meta": { "imdbId": "tt43691353", "type": "series", "name": "Overgeared", "year": 2026, "genres": ["Animation", "Action", "Adventure"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 212888, "idMal": 64340, "format": "ONA", "countryOfOrigin": "JP", "startDate": { "year": 2026 }, "episodes": 12, "title": { "romaji": "Tempal: Item no Chikara", "english": "Overgeared", "native": "テムパル～アイテムの力～" }, "synonyms": ["템빨", "Temppal", "Tempal - Item no Chikara"] }
+      ],
+      "expect": { "result": "anime", "anilistId": 212888, "malId": 64340, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "ova-series-with-episodes",
+      "meta": { "imdbId": "tt90000101", "type": "series", "name": "Example Station", "year": 2019, "genres": ["Animation", "Sci-Fi"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 900101, "idMal": 900101, "format": "OVA", "countryOfOrigin": "JP", "startDate": { "year": 2019 }, "episodes": 6, "title": { "romaji": "Example Station", "english": "Example Station", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "anime", "anilistId": 900101, "malId": 900101, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "one-episode-ova-is-not-the-series",
+      "meta": { "imdbId": "tt90000102", "type": "series", "name": "Example Harbor", "year": 2021, "genres": ["Animation", "Drama"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 900102, "idMal": 900102, "format": "OVA", "countryOfOrigin": "JP", "startDate": { "year": 2021 }, "episodes": 1, "title": { "romaji": "Example Harbor", "english": "Example Harbor", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "notAnime", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "tv-short-series",
+      "meta": { "imdbId": "tt90000103", "type": "series", "name": "Example Snacks", "year": 2022, "genres": ["Animation", "Comedy"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 900103, "idMal": 900103, "format": "TV_SHORT", "countryOfOrigin": "JP", "startDate": { "year": 2022 }, "episodes": 12, "title": { "romaji": "Example Snacks", "english": "Example Snacks", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "anime", "anilistId": 900103, "malId": 900103, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "single-episode-ona-movie",
+      "meta": { "imdbId": "tt90000104", "type": "movie", "name": "Example Lantern", "year": 2023, "genres": ["Animation", "Fantasy"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 900104, "idMal": 900104, "format": "ONA", "countryOfOrigin": "JP", "startDate": { "year": 2023 }, "episodes": 1, "title": { "romaji": "Example Lantern", "english": "Example Lantern", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "anime", "anilistId": 900104, "malId": 900104, "kitsuId": null, "via": "anilist", "score": 94, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "live-action-never-looked-up",
+      "meta": { "imdbId": "tt0903747", "type": "series", "name": "Breaking Bad", "year": 2008, "genres": ["Crime", "Drama", "Thriller"], "country": "United States" },
+      "expect": { "result": "notAnime", "asks": [] }
+    },
+    {
+      "name": "western-animation-ruled-out-by-country",
+      "meta": { "imdbId": "tt0121955", "type": "series", "name": "South Park", "year": 1997, "genres": ["Animation", "Comedy"], "country": "United States" },
+      "anizip": { "status": 404 },
+      "expect": { "result": "notAnime", "asks": ["anizip"] }
+    },
+    {
+      "name": "western-animation-unknown-country-anilist-unsure",
+      "meta": { "imdbId": "tt11126994", "type": "series", "name": "Arcane", "year": 2021, "genres": ["Animation", "Action", "Adventure"], "country": null },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 217391, "idMal": null, "format": "ONA", "countryOfOrigin": "CN", "startDate": { "year": 2026 }, "episodes": null, "title": { "romaji": "1999! Shenmi Xue Duice Bu", "english": "1999! Occult Countermeasures Department", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "notAnime", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "same-title-other-year",
+      "meta": { "imdbId": "tt90000001", "type": "series", "name": "Monster", "year": 2020, "genres": ["Animation", "Mystery"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 19, "idMal": 19, "format": "TV", "countryOfOrigin": "JP", "startDate": { "year": 2004 }, "episodes": 74, "title": { "romaji": "MONSTER", "english": "Monster", "native": "MONSTER" }, "synonyms": [] }
+      ],
+      "expect": { "result": "notAnime", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "anime-movie-by-english-title",
+      "meta": { "imdbId": "tt90000002", "type": "movie", "name": "Your Name.", "year": 2016, "genres": ["Animation", "Drama", "Fantasy"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 21519, "idMal": 32281, "format": "MOVIE", "countryOfOrigin": "JP", "startDate": { "year": 2016 }, "episodes": 1, "title": { "romaji": "Kimi no Na wa.", "english": "Your Name.", "native": "君の名は。" }, "synonyms": [] }
+      ],
+      "expect": { "result": "anime", "anilistId": 21519, "malId": 32281, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "series-is-not-the-movie",
+      "meta": { "imdbId": "tt90000003", "type": "series", "name": "Akira", "year": 1988, "genres": ["Animation", "Sci-Fi"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 47, "idMal": 47, "format": "MOVIE", "countryOfOrigin": "JP", "startDate": { "year": 1988 }, "episodes": 1, "title": { "romaji": "AKIRA", "english": "Akira", "native": "AKIRA" }, "synonyms": [] }
+      ],
+      "expect": { "result": "notAnime", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "no-genres-co-production-found-on-anilist",
+      "meta": { "imdbId": "tt90000004", "type": "series", "name": "Frieren: Beyond Journey's End", "year": 2023, "genres": [], "country": "Japan, United States" },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 170068, "idMal": 56885, "format": "ONA", "countryOfOrigin": "JP", "startDate": { "year": 2023 }, "episodes": 10, "title": { "romaji": "Sousou no Frieren: Mini Anime", "english": null, "native": null }, "synonyms": [] },
+        { "id": 154587, "idMal": 52991, "format": "TV", "countryOfOrigin": "JP", "startDate": { "year": 2023 }, "episodes": 28, "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン" }, "synonyms": ["Frieren at the Funeral"] }
+      ],
+      "expect": { "result": "anime", "anilistId": 154587, "malId": 52991, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "anilist-result-from-elsewhere-rejected",
+      "meta": { "imdbId": "tt90000005", "type": "series", "name": "Pluto", "year": 2023, "genres": ["Animation"], "country": null },
+      "anizip": { "status": 404 },
+      "anilist": [
+        { "id": 99999, "idMal": null, "format": "TV", "countryOfOrigin": "US", "startDate": { "year": 2023 }, "episodes": 8, "title": { "romaji": "Pluto", "english": "Pluto", "native": null }, "synonyms": [] }
+      ],
+      "expect": { "result": "notAnime", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "anizip-failed-anilist-finds-it",
+      "meta": { "imdbId": "tt2560140", "type": "series", "name": "Attack on Titan", "year": 2013, "genres": ["Animation", "Action"], "country": "Japan" },
+      "anizip": "failed",
+      "anilist": [
+        { "id": 16498, "idMal": 16498, "format": "TV", "countryOfOrigin": "JP", "startDate": { "year": 2013 }, "episodes": 25, "title": { "romaji": "Shingeki no Kyojin", "english": "Attack on Titan", "native": "進撃の巨人" }, "synonyms": ["AoT", "SnK"] }
+      ],
+      "expect": { "result": "anime", "anilistId": 16498, "malId": 16498, "kitsuId": null, "via": "anilist", "score": 100, "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "anizip-failed-anilist-unsure-is-unknown",
+      "meta": { "imdbId": "tt90000006", "type": "series", "name": "Some Cartoon", "year": 2024, "genres": ["Animation"], "country": null },
+      "anizip": "failed",
+      "anilist": [],
+      "expect": { "result": "unknown", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "anilist-failed-is-unknown",
+      "meta": { "imdbId": "tt90000007", "type": "series", "name": "Another Show", "year": 2024, "genres": ["Animation"], "country": "Japan" },
+      "anizip": { "status": 404 },
+      "anilist": "failed",
+      "expect": { "result": "unknown", "asks": ["anizip", "anilist"] }
+    },
+    {
+      "name": "not-an-imdb-id",
+      "meta": { "imdbId": "kitsu:46474", "type": "series", "name": "Sousou no Frieren", "year": 2023, "genres": ["Animation"], "country": "Japan" },
+      "expect": { "result": "notAnime", "asks": [] }
+    }
+  ],
+  "years": [
+    { "raw": "2026–", "year": 2026 },
+    { "raw": "2013–2023", "year": 2013 },
+    { "raw": "2016", "year": 2016 },
+    { "raw": "", "year": null },
+    { "raw": "TBA", "year": null }
+  ]
+}

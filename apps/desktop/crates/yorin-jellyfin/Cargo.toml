@@ -1,0 +1,17 @@
+[package]
+name = "yorin-jellyfin"
+description = "Yorin's Jellyfin / Emby client: server URLs, auth headers, parsing, mapping, watch state and playback reports."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+md-5 = "0.10"
+tokio = { version = "1", features = ["time"] }
+yorin-media-core = { path = "../yorin-media-core" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

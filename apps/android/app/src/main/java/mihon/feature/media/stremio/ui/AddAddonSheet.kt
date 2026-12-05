@@ -28,15 +28,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
@@ -74,6 +79,7 @@ fun AddAddonSheet(onDismissRequest: () -> Unit, initialUrl: String = "") {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<AddonPreview?>(null) }
+    var installing by remember { mutableStateOf(false) }
 
     fun load() {
         if (url.isBlank() || loading) return
@@ -178,15 +184,51 @@ fun AddAddonSheet(onDismissRequest: () -> Unit, initialUrl: String = "") {
                     Column(Modifier.padding(top = 16.dp)) {
                         PreviewCard(current)
                         Spacer(Modifier.height(16.dp))
+                        // The preview replaces the button the remote was on: Install takes focus, or the remote
+                        // is left with nothing focused.
+                        val installFocus = remember { FocusRequester() }
+                        LaunchedEffect(current) {
+                            repeat(5) {
+                                withFrameNanos {}
+                                if (runCatching {
+                                        installFocus.requestFocus()
+                                    }.getOrDefault(false)
+                                ) {
+                                    return@LaunchedEffect
+                                }
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .focusRequester(installFocus)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
-                                .clickable(role = Role.Button) {
+                                .clickable(role = Role.Button, enabled = !installing) {
+                                    installing = true
                                     scope.launch {
-                                        manager.install(current)
+                                        try {
+                                            manager.install(current)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            error = mediaErrorMessage(context, e)
+                                            installing = false
+                                            return@launch
+                                        }
+                                        context.toast(
+                                            context.stringResource(
+                                                if (replaces !=
+                                                    null
+                                                ) {
+                                                    MR.strings.stremio_updated
+                                                } else {
+                                                    MR.strings.stremio_added
+                                                },
+                                                current.manifest.name,
+                                            ),
+                                        )
                                         onDismissRequest()
                                     }
                                 },

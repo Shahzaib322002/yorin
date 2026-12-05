@@ -1,0 +1,15 @@
+{
+  "id": "m1",
+  "title": "Example Movie",
+  "year": 2020,
+  "kind": "movie",
+  "tmdb": "1001",
+  "imdb": "tt0001001",
+  "episodes": [
+    {
+      "id": "m1-full",
+      "season": 1,
+      "episode": 1
+    }
+  ]
+}

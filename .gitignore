@@ -21,6 +21,9 @@ Package.resolved.bak
 # Release outputs (just build-ios / build-android)
 build-out/
 
+# The iOS torrent library's Rust build (apps/ios/scripts/build-torrent-core.sh; build/ is ignored above)
+apps/ios/TorrentCore/target/
+
 # Secrets — AniList client id/secret, signing config, Supabase overrides, Android SDK paths
 Secrets.xcconfig
 apps/ios/Secrets.xcconfig

@@ -1,0 +1,39 @@
+{
+  "success": true,
+  "error": null,
+  "detail": "Torrent list retrieved successfully.",
+  "data": {
+    "id": 5550003,
+    "hash": "0123456789abcdef0123456789abcdef01234567",
+    "name": "Quiet.Orbit.2019.2160p.WEB-DL",
+    "size": 18090120000,
+    "active": false,
+    "download_state": "cached",
+    "download_finished": true,
+    "download_present": true,
+    "cached": true,
+    "files": [
+      {
+        "id": 0,
+        "name": "Quiet.Orbit.2019.2160p.WEB-DL/Quiet.Orbit.2019.2160p.WEB-DL.mkv",
+        "short_name": "Quiet.Orbit.2019.2160p.WEB-DL.mkv",
+        "size": 18000000000,
+        "mimetype": "video/x-matroska"
+      },
+      {
+        "id": 1,
+        "name": "Quiet.Orbit.2019.2160p.WEB-DL/Extras/Quiet.Orbit.Trailer.mp4",
+        "short_name": "Quiet.Orbit.Trailer.mp4",
+        "size": 90000000,
+        "mimetype": "video/mp4"
+      },
+      {
+        "id": 2,
+        "name": "Quiet.Orbit.2019.2160p.WEB-DL/Quiet.Orbit.2019.2160p.WEB-DL.en.srt",
+        "short_name": "Quiet.Orbit.2019.2160p.WEB-DL.en.srt",
+        "size": 120000,
+        "mimetype": "application/x-subrip"
+      }
+    ]
+  }
+}

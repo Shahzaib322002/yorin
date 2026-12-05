@@ -1,0 +1,87 @@
+{
+  "comment": "What the test server answers. A request matches a route by method and full URL (query included); a route with requireHeaders answers 403 when one is missing or different (names case-insensitive). Anything else is 404 with an empty body. Bodies are files next to this one.",
+  "routes": [
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/manifest.json",
+      "contentType": "application/json",
+      "file": "../repo/manifest.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-json.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-json.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-html.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-html.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-torrent.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-torrent.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-throws.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-throws.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-slow.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-slow.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-loop.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-loop.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-junk.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-junk.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://repo.example.test/plugins/providers/example-sandbox.js",
+      "contentType": "application/javascript",
+      "file": "../repo/providers/example-sandbox.js"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.example.test/movie/1001?key=fixture-key",
+      "requireHeaders": { "X-Fixture": "nuvio" },
+      "contentType": "application/json",
+      "file": "api-movie-1001.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.example.test/tv/2002/1/2?key=fixture-key",
+      "requireHeaders": { "X-Fixture": "nuvio" },
+      "contentType": "application/json",
+      "file": "api-tv-2002-1-2.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://embed.example.test/watch?id=b8c37e33defde51cf91e1e03e51657da&type=movie",
+      "requireHeaders": { "Referer": "https://embed.example.test/" },
+      "contentType": "text/html; charset=utf-8",
+      "file": "embed-movie-1001.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://embed.example.test/watch?id=4ba29b9f9e5732ed33761840f4ba6c53&type=series&s=1&e=2&sig=3cd3a619ec6992ac4e4e16c45e3bc3729fe94da5",
+      "requireHeaders": { "Referer": "https://embed.example.test/" },
+      "contentType": "text/html; charset=utf-8",
+      "file": "embed-series-2002-1-2.html"
+    }
+  ]
+}

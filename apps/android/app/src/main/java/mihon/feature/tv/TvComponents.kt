@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -130,17 +131,34 @@ fun TvBrowse(
     val shown = if (heroFocused && heroItem != null) heroItem else focused ?: heroItem
     val requester = remember { FocusRequester() }
     var focusedOnce by rememberSaveable { mutableStateOf(!requestFocus) }
+    var entered by rememberSaveable { mutableStateOf(false) }
+    // The card last focused ("row/item"): back from its title, focus returns to it rather than to the hero or menu.
+    var lastCard by rememberSaveable { mutableStateOf<String?>(null) }
+    val cardFocus = remember { FocusRequester() }
     val ready = hero.isNotEmpty() || visibleRows.any { it.items.isNotEmpty() }
     LaunchedEffect(ready) {
-        if (ready && !focusedOnce) {
+        if (ready && (!focusedOnce || entered)) {
             withFrameNanos {}
-            focusedOnce = runCatching { requester.requestFocus() }.isSuccess
+            val back = lastCard != null && runCatching { cardFocus.requestFocus() }.isSuccess
+            focusedOnce = back || runCatching { requester.requestFocus() }.isSuccess
         }
+    }
+    val listState = rememberLazyListState()
+    // The hero often arrives after the rows: the list keeps its first row in place and would leave the hero above the
+    // screen, out of the remote's reach. Until the user is in the page, the top stays in view.
+    LaunchedEffect(hero.isNotEmpty()) {
+        if (hero.isNotEmpty() && !entered) listState.scrollToItem(0)
     }
     Box(modifier.fillMaxSize().background(TvBackground)) {
         TvBackdrop(shown)
         LazyColumn(
-            modifier = Modifier.fillMaxSize().focusRequester(requester).focusGroup(),
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .onFocusChanged { if (it.hasFocus) entered = true }
+                .focusRequester(requester)
+                .focusRestorer()
+                .focusGroup(),
             contentPadding = PaddingValues(top = if (hero.isEmpty()) TvDimens.SafeVertical else 0.dp, bottom = 40.dp),
         ) {
             if (header != null) item(key = "header") { header() }
@@ -149,12 +167,23 @@ fun TvBrowse(
                     TvHero(
                         items = hero,
                         onActive = { heroItem = it },
-                        modifier = Modifier.onFocusChanged { heroFocused = it.hasFocus },
+                        modifier = Modifier.onFocusChanged {
+                            heroFocused = it.hasFocus
+                            if (it.hasFocus) lastCard = null
+                        },
                     )
                 }
             }
             items(visibleRows, key = { it.key }) { row ->
-                TvRow(row, onFocus = { focused = it })
+                TvRow(
+                    row,
+                    onFocus = {
+                        focused = it
+                        lastCard = "${row.key}/${it.key}"
+                    },
+                    restore = lastCard?.takeIf { it.startsWith("${row.key}/") }?.removePrefix("${row.key}/"),
+                    restoreFocus = cardFocus,
+                )
             }
             if (!ready && visibleRows.isEmpty() && empty != null) item(key = "empty") { empty() }
         }
@@ -163,7 +192,14 @@ fun TvBrowse(
 
 /** A titled horizontal row; focus comes back to the card it left. */
 @Composable
-fun TvRow(row: TvRowData, onFocus: (TvItem) -> Unit, modifier: Modifier = Modifier) {
+fun TvRow(
+    row: TvRowData,
+    onFocus: (TvItem) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The key of the card that takes [restoreFocus]. */
+    restore: String? = null,
+    restoreFocus: FocusRequester? = null,
+) {
     val start = LocalTvContentStart.current
     Column(modifier.padding(top = 10.dp)) {
         Text(
@@ -183,7 +219,17 @@ fun TvRow(row: TvRowData, onFocus: (TvItem) -> Unit, modifier: Modifier = Modifi
                 items(6) { TvPlaceholderCard(width, row.wide) }
             } else {
                 items(row.items, key = { it.key }) { item ->
-                    TvCard(item, width = width, wide = row.wide, onFocus = { onFocus(item) })
+                    TvCard(
+                        item,
+                        width = width,
+                        wide = row.wide,
+                        onFocus = { onFocus(item) },
+                        modifier = if (item.key == restore && restoreFocus != null) {
+                            Modifier.focusRequester(restoreFocus)
+                        } else {
+                            Modifier
+                        },
+                    )
                 }
             }
         }

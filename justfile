@@ -13,6 +13,15 @@ default:
 gen-ios:
     cd {{ios}} && "$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)" generate --quiet
 
+# The iOS torrent library (apps/ios/TorrentCore, Rust) as TorrentCore/build/YorinTorrent.xcframework: slices ios, sim
+# (default both). Needed before any iOS build; build-ios and test-ios run it.
+torrent-core-ios *slices:
+    {{ios}}/scripts/build-torrent-core.sh {{slices}}
+
+# TorrentCore's Rust tests on the Mac (the live Sintel check: add `--test live -- --ignored`).
+test-torrent-core-ios *args:
+    cd {{ios}}/TorrentCore && CARGO_BUILD_JOBS=4 cargo test --locked {{args}}
+
 # Release IPAs into build-out/ios: both targets, or the schemes named (YorinFriends Yorin).
 build-ios *schemes:
     {{ios}}/scripts/build-ipas.sh {{schemes}}
@@ -31,6 +40,7 @@ release-android-apks:
 
 # iOS unit tests (YorinFriends scheme) on a simulator: just test-ios <simulator UDID>
 test-ios sim:
+    {{ios}}/scripts/build-torrent-core.sh
     cd {{ios}} && xcodebuild test -project Tachiyomi.xcodeproj -scheme YorinFriends \
       -destination 'platform=iOS Simulator,id={{sim}}' \
       -only-testing:TachiyomiTests -skip-testing:TachiyomiTests/WebViewBrowserTransportTests \

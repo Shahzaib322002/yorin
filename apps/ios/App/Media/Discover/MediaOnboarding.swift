@@ -35,7 +35,7 @@ private struct MediaOnboardingPresenter: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var sheetMode: MediaMode?
     @State private var showingExtensions = false
-    @State private var extensionsSegment: MediaExtensionsView.Segment = .sources
+    @State private var extensionsSegment: MediaSourcesSectionPage.Segment = .sources
     @State private var coach = false
     private var modes = MediaModeStore.shared
     private var whatsNew = WhatsNew.shared
@@ -69,7 +69,7 @@ private struct MediaOnboardingPresenter: ViewModifier {
                 .formSheetSizing()
             }
             .sheet(isPresented: $showingExtensions) {
-                NavigationStack { MediaExtensionsView(initialSegment: extensionsSegment) }
+                RoutedStack { MediaExtensionsView(initialSegment: extensionsSegment) }
             }
             .task(id: trigger) {
                 try? await Task.sleep(for: .milliseconds(600))

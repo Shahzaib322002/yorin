@@ -1,4 +1,5 @@
 import MangaData
+import MediaCore
 import Observation
 import SwiftUI
 
@@ -70,10 +71,42 @@ struct MediaLibraryView: View {
     @AppStorage(MediaLibraryDisplayKeys.reversed) private var reversed = false
     @AppStorage(MediaLibraryDisplayKeys.continueWatching) private var showsContinue = true
     @AppStorage(MediaLibraryDisplayKeys.counts) private var showsCounts = true
+    @AppStorage private var sourceFilter: String
     private var store = MediaModeStore.shared
 
     init(mode: MediaMode) {
         self.mode = mode
+        _sourceFilter = AppStorage(wrappedValue: LibrarySourceFilter.all.rawValue, MediaLibraryDisplayKeys.source(mode))
+    }
+
+    /// Servers and shares, for the strip, the Source filter and the poster badges (empty for most people).
+    private var servers: [LibraryServer] {
+        app.media.libraryServers
+    }
+
+    /// The Source chips: only with servers, and in Anime only with a Jellyfin or Emby server (whose chip shows its
+    /// anime) or once a title from a server is in it.
+    private var sourceOptions: [(filter: LibrarySourceFilter, title: String)] {
+        let servers = servers
+        let ids = Set(servers.map(\.sourceID))
+        let hasMediaServer = servers.contains { !$0.kind.isShare }
+        guard mode == .moviesTV || hasMediaServer || model.items.contains(where: { ids.contains($0.sourceID) })
+        else { return [] }
+        return LibrarySourceFilter.options(servers: servers)
+    }
+
+    /// The Jellyfin or Emby server whose chip is picked: its own library replaces the saved titles.
+    private var chipServer: LibraryServer? {
+        guard !sourceOptions.isEmpty, !selecting else { return nil }
+        return LibraryServers.libraryServer(LibrarySourceFilter(rawValue: sourceFilter), servers: servers)
+    }
+
+    private var sourceSelection: Binding<String> {
+        Binding {
+            LibrarySourceFilter(rawValue: sourceFilter).resolved(servers: servers).rawValue
+        } set: {
+            sourceFilter = $0
+        }
     }
 
     var body: some View {
@@ -83,12 +116,24 @@ struct MediaLibraryView: View {
                     // Recommendations friends sent for this mode (Yorin account); nothing when there are none.
                     FromFriendsRow(mode: mode)
                 }
-                if model.loaded, model.items.isEmpty {
+                if model.loaded, !selecting {
+                    // Jellyfin / Emby servers and shared folders; nothing when there are none.
+                    LibraryServersStrip()
+                }
+                if model.loaded, model.items.isEmpty, chipServer == nil {
                     MediaEmptyState(mode: mode)
                         .padding(.top, 60)
                 } else {
-                    if !model.continueWatching.isEmpty, showsContinue, !selecting {
+                    if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty, showsContinue,
+                       !selecting {
                         continueRow
+                    }
+                    let sources = sourceOptions
+                    if !sources.isEmpty {
+                        CapsuleTabs(
+                            items: sources.map { .init(id: $0.filter.rawValue, title: $0.title) },
+                            selection: sourceSelection
+                        )
                     }
                     if mode == .moviesTV {
                         CapsuleTabs(
@@ -96,8 +141,17 @@ struct MediaLibraryView: View {
                             selection: $shelf
                         )
                     }
-                    categoryTabs
-                    grid
+                    if let server = chipServer {
+                        // A server chip: the server's own library for this section, saved titles marked.
+                        ServerLibraryGrid(
+                            server: server,
+                            section: ServerLibraryBrowse.section(anime: mode == .anime, shelf: shelf.rawValue),
+                            saved: Set(model.items.filter { $0.sourceID == server.sourceID }.map(\.url))
+                        )
+                    } else {
+                        categoryTabs
+                        grid
+                    }
                 }
             }
             .padding(.vertical, 12)
@@ -178,23 +232,20 @@ struct MediaLibraryView: View {
             MediaSectionHeader(title: "Continue watching", systemImage: "play.circle")
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(model.continueWatching) { item in
+                    ForEach(ContinueWatchingStore.shared.visible(model.continueWatching)) { item in
                         Button {
                             resume(item)
                         } label: {
                             ContinueWatchingCard(item: item)
                         }
                         .buttonStyle(.plain)
+                        .continueWatchingRemovable(item)
                         .contextMenu {
                             Button("Details", systemImage: "info.circle") {
                                 navigate(.mediaDetail(item.target))
                             }
-                            Button("Remove from Continue watching", systemImage: "xmark", role: .destructive) {
-                                Task {
-                                    try? await app.database.removeMediaHistory(mediaID: item.media.id ?? 0)
-                                    store.libraryChanged()
-                                }
-                            }
+                            // Hides the card only: the history and progress stay.
+                            ContinueWatchingRemoveButton(item: item)
                         }
                     }
                 }
@@ -214,7 +265,8 @@ struct MediaLibraryView: View {
     }
 
     private func filtered(_ items: [MediaLibraryItem]) -> [MediaLibraryItem] {
-        items.filter { shelf.includes($0.kind) }
+        let filter = sourceOptions.isEmpty ? .all : LibrarySourceFilter(rawValue: sourceFilter)
+        return LibraryServers.filter(items.filter { shelf.includes($0.kind) }, filter, servers: servers) { $0.sourceID }
     }
 
     private var currentItems: [MediaLibraryItem] {
@@ -239,6 +291,7 @@ struct MediaLibraryView: View {
             )
             .padding(.top, 20)
         } else {
+            let servers = servers
             LazyVGrid(columns: gridColumns(size: 1), spacing: 14) {
                 ForEach(items) { item in
                     MediaPosterCell(
@@ -248,6 +301,7 @@ struct MediaLibraryView: View {
                         newEpisodes: item.newEpisodes,
                         subtitle: item.seasonBadge ?? (item.total > 0 ? "\(item.seen)/\(item.total) watched" : nil),
                         trackBadge: model.badges[item.id],
+                        serverBadge: LibraryServers.badge(sourceID: item.sourceID, servers: servers),
                         selected: selecting ? selection.contains(item.id) : nil
                     )
                     .onTapGesture { tap(item) }
@@ -371,7 +425,9 @@ struct MediaLibraryView: View {
     private func resume(_ item: MediaHistoryItem) {
         Task {
             do {
-                playback = try await MediaPlaybackBuilder.resume(item, app: app, incognito: preferences.incognitoMode)
+                try await CardPlay.resume(
+                    item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                ) { playback = $0 }
             } catch {
                 self.error = error.localizedDescription
             }

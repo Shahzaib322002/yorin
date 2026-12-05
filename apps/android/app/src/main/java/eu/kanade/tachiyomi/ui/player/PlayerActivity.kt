@@ -52,6 +52,7 @@ import eu.kanade.presentation.player.PlayerScreen
 import eu.kanade.presentation.player.PlayerSpeeds
 import eu.kanade.presentation.player.PlayerSystemControls
 import eu.kanade.presentation.player.PlayerWindow
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -64,6 +65,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.media.core.AniSkipClient
+import mihon.feature.media.core.SubtitleCat
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.util.LocalIsTv
@@ -104,6 +106,7 @@ class PlayerActivity : BaseActivity() {
                 subtitleFetcher = HttpSubtitleFetcher(applicationContext, client),
                 skipTimes = aniSkip::skipTimes,
                 openSubtitles = { imdbId, season, episode, file -> stremio.subtitles(imdbId, season, episode, file) },
+                subtitleCat = subtitleCat(http),
             )
         }
     }
@@ -306,6 +309,11 @@ class PlayerActivity : BaseActivity() {
                 startActivity(newIntent(this@PlayerActivity, next))
                 finish()
             }
+        }
+        lifecycleScope.launch {
+            // Play from the last source found nothing that plays: its title page opens Where to watch with a note.
+            viewModel.sourceUnavailable.first { it }
+            PlaybackSessionHolder.get(sessionKey)?.titlePage?.let(::openTitlePage) ?: finish()
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -548,6 +556,14 @@ class PlayerActivity : BaseActivity() {
 
         /** Loudness gain at 200% volume, in millibels. */
         private const val MAX_BOOST_MB = 1000
+
+        /** One for the process, so its cache spares subtitlecat.com repeated searches. */
+        private var sharedSubtitleCat: SubtitleCat? = null
+
+        private fun subtitleCat(http: OkHttpMediaHttp): SubtitleCat = sharedSubtitleCat
+            ?: SubtitleCat(http, "Yorin/${BuildConfig.VERSION_NAME} (+https://yorin.app)").also {
+                sharedSubtitleCat = it
+            }
 
         /** Opens the player on [session]. */
         fun newIntent(context: Context, session: PlaybackSession): Intent =

@@ -17,7 +17,7 @@ use std::{
     path::PathBuf,
     str::FromStr,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -28,7 +28,10 @@ use librqbit::{
     SessionOptions,
 };
 use librqbit_core::hash_id::Id20;
-use tokio::{io::AsyncSeekExt, sync::watch};
+use tokio::{
+    io::{AsyncRead, AsyncSeekExt, ReadBuf},
+    sync::{watch, OwnedSemaphorePermit, Semaphore},
+};
 
 use crate::{
     cache,
@@ -59,6 +62,15 @@ impl EngineConfig {
         }
     }
 }
+
+/// rqbit's blocking permits (its `runtime_worker_threads`, 8 by default). Every open file reader holds one for its
+/// whole life, and every piece written to disk (and every torrent added) needs one for a moment: with all of them held
+/// by readers nothing downloads again and no torrent can be added, for good.
+pub const BLOCKING_PERMITS: usize = 64;
+
+/// Open file readers across the engine ([`TorrentStream::reader`] waits beyond this). Kept under
+/// [`BLOCKING_PERMITS`] so piece writes always find a permit.
+pub const MAX_READERS: usize = 48;
 
 /// How long resolving a magnet may take before the stream fails ("No peers found").
 pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -120,6 +132,8 @@ pub struct TorrentStream {
     pub id: u64,
     pub spec: TorrentSpec,
     state: watch::Sender<State>,
+    /// The engine's reader slots ([`MAX_READERS`]).
+    readers: Arc<Semaphore>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -149,8 +163,17 @@ impl TorrentStream {
     }
 
     /// A reader of the chosen file from `start` (waits for pieces as it goes; seeking moves the priority).
+    ///
+    /// Each reader holds one of rqbit's blocking permits until it is dropped, so it takes one of the engine's
+    /// [`MAX_READERS`] slots first: readers wait for a slot instead of taking the permits piece writes need.
     pub async fn reader(&self, start: u64) -> std::io::Result<Box<dyn tokio::io::AsyncRead + Send + Unpin>> {
         let ready = self.ready(RESOLVE_TIMEOUT).await.map_err(std::io::Error::other)?;
+        let slot = self
+            .readers
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(std::io::Error::other)?;
         let mut stream = ready
             .handle
             .clone()
@@ -158,7 +181,10 @@ impl TorrentStream {
             .await
             .map_err(std::io::Error::other)?;
         stream.seek(std::io::SeekFrom::Start(start)).await?;
-        Ok(Box::new(stream))
+        Ok(Box::new(Reader {
+            inner: stream,
+            _slot: slot,
+        }))
     }
 
     pub fn status(&self) -> Status {
@@ -211,11 +237,31 @@ impl TorrentStream {
     }
 }
 
+/// A file reader holding one of the engine's reader slots until it is dropped.
+struct Reader<R> {
+    inner: R,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Reader<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
 pub struct Engine {
     session: Arc<Session>,
     pub config: EngineConfig,
     streams: Mutex<HashMap<u64, Arc<TorrentStream>>>,
     next: AtomicU64,
+    /// Set by [`Engine::pause_all`] until [`Engine::resume_all`]: a torrent that finishes resolving meanwhile is
+    /// paused at once, so a VPN drop while a stream is starting can't leave it downloading.
+    paused: AtomicBool,
+    readers: Arc<Semaphore>,
 }
 
 fn session_options(config: &EngineConfig) -> SessionOptions {
@@ -229,6 +275,7 @@ fn session_options(config: &EngineConfig) -> SessionOptions {
         fastresume: false,
         disable_local_service_discovery: true,
         peer_limit: Some(config.peer_limit),
+        runtime_worker_threads: Some(BLOCKING_PERMITS),
         ..Default::default()
     };
     opts.disable_upload = config.upload_bps.is_none();
@@ -246,6 +293,8 @@ impl Engine {
             config,
             streams: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
+            paused: AtomicBool::new(false),
+            readers: Arc::new(Semaphore::new(MAX_READERS)),
         }))
     }
 
@@ -269,6 +318,7 @@ impl Engine {
             id: self.next.fetch_add(1, Ordering::Relaxed),
             spec,
             state: tx,
+            readers: self.readers.clone(),
             task: Mutex::new(None),
         });
         self.streams().insert(stream.id, stream.clone());
@@ -281,7 +331,12 @@ impl Engine {
                 Ok(Err(e)) => State::Failed(e),
                 Err(_) => State::Failed("No peers found for this torrent".into()),
             };
+            let ready = matches!(state, State::Ready(_));
             s.state.send_replace(state);
+            // After publishing Ready, so either this sees the flag or pause_all sees the stream (both SeqCst).
+            if ready && engine.paused.load(Ordering::SeqCst) {
+                engine.pause_all().await;
+            }
         });
         *stream.task.lock().unwrap_or_else(|e| e.into_inner()) = Some(task);
         stream
@@ -314,6 +369,12 @@ impl Engine {
                 let file_id = pick(&files)?;
                 let keep = [spec.info_hash.as_str()];
                 cache::evict_to_cap(&self.config.cache_dir, self.config.cap_bytes, &keep);
+                // The cap can't limit the file that plays (it downloads in full), so it has to fit on the disk.
+                let len = files.get(file_id).map_or(0, |f| f.len);
+                let free = cache::free_bytes(&self.config.cache_dir);
+                if !cache::fits(len, free) {
+                    return Err(cache::no_space_message(len, free));
+                }
                 let out = self.config.cache_dir.join(&spec.info_hash);
                 let added = self
                     .session
@@ -353,7 +414,7 @@ impl Engine {
                     let set = only.into_iter().collect();
                     self.session.update_only_files(&h, &set).await.map_err(text)?;
                 }
-                if h.is_paused() {
+                if h.is_paused() && !self.paused.load(Ordering::SeqCst) {
                     self.session.unpause(&h).await.map_err(text)?;
                 }
                 (id, h, file_id)
@@ -416,6 +477,7 @@ impl Engine {
 
     /// Pauses every torrent (the VPN went away). Streams show [`Phase::Paused`].
     pub async fn pause_all(&self) {
+        self.paused.store(true, Ordering::SeqCst);
         let ready: Vec<Ready> = self
             .streams()
             .values()
@@ -433,6 +495,7 @@ impl Engine {
 
     /// Resumes paused torrents of open streams (the VPN is back).
     pub async fn resume_all(&self) {
+        self.paused.store(false, Ordering::SeqCst);
         let ready: Vec<Ready> = self
             .streams()
             .values()
@@ -473,6 +536,8 @@ mod tests {
         assert!(opts.dht.as_ref().is_some_and(|d| d.persistence.is_none()));
         assert!(opts.persistence.is_none());
         assert_eq!(opts.ratelimits.upload_bps, None);
+        assert_eq!(opts.runtime_worker_threads, Some(BLOCKING_PERMITS));
+        const { assert!(MAX_READERS + 8 <= BLOCKING_PERMITS, "piece writes keep permits") };
         config.upload_bps = Some(2048);
         let capped = session_options(&config);
         assert!(!capped.disable_upload);

@@ -1,0 +1,17 @@
+[package]
+name = "yorin-suwayomi"
+description = "Yorin's Suwayomi-Server client: server addresses, ids, Basic auth, the GraphQL documents every platform sends and the parsers that turn the answers into manga, chapters, pages and extensions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+base64 = "0.22"
+serde_json.workspace = true
+tokio = { version = "1", features = ["time"] }
+yorin-shares = { path = "../yorin-shares" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mihon.feature.friends.data.FriendsPreferences
 import mihon.feature.library.LibraryExtrasPreferences
+import mihon.feature.library.SmartCategoryPreferences
 import mihon.feature.shelves.SmartShelfPreferences
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.TriState
@@ -23,6 +24,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.service.LibraryPreferences
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -36,6 +38,7 @@ class LibrarySettingsViewModel(
     val extrasPreferences: LibraryExtrasPreferences,
     private val setDisplayMode: SetDisplayMode,
     private val setSortModeForCategory: SetSortModeForCategory,
+    private val smartCategories: SmartCategoryPreferences,
     trackerManager: TrackerManager,
 ) : ViewModel() {
 
@@ -61,8 +64,15 @@ class LibrarySettingsViewModel(
     }
 
     fun setSort(category: Category?, mode: LibrarySort.Type, direction: LibrarySort.Direction) {
+        // Smart categories (negative IDs) keep their own sort only with per-category settings, like stored ones
+        val smart = category?.takeIf { it.id < 0 }
+        if (smart != null && libraryPreferences.categorizedDisplaySettings.get()) {
+            if (mode == LibrarySort.Type.Random) libraryPreferences.randomSortSeed.set(Random.nextInt())
+            smartCategories.setSort(smart.id, LibrarySort(mode, direction))
+            return
+        }
         viewModelScope.launch {
-            setSortModeForCategory.await(category, mode, direction)
+            setSortModeForCategory.await(category?.takeIf { it.id >= 0 }, mode, direction)
         }
     }
 }

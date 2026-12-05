@@ -1,3 +1,4 @@
+import MediaCore
 import SwiftUI
 
 /// A library series without an entry on the tracker: our cover and title, then the best match

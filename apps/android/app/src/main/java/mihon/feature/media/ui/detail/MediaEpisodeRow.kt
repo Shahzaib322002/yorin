@@ -55,6 +55,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.RemoveDone
+import mihon.icons.materialsymbols.rounded.SelectAll
 import mihon.icons.materialsymbols.rounded.Tune
 import mihon.icons.materialsymbols.roundedfilled.CheckCircle
 import mihon.icons.materialsymbols.roundedfilled.Star
@@ -86,6 +87,12 @@ fun EpisodeRowItem(
     onDownloadAction: (DownloadAction) -> Unit,
     showAirDate: Boolean,
     showRating: Boolean,
+    onChooseDownload: (() -> Unit)? = null,
+    /** Whether the row is selected while the list is selecting, else null. */
+    selected: Boolean? = null,
+    /** "Select" in the long-press menu: starts selecting with this episode. */
+    onSelect: (() -> Unit)? = null,
+    onToggleSelected: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -120,7 +127,8 @@ fun EpisodeRowItem(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .background(MaterialTheme.colorScheme.background)
-                .pointerInput(row.seen) {
+                .pointerInput(row.seen, selected != null) {
+                    if (selected != null) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {
@@ -137,10 +145,10 @@ fun EpisodeRowItem(
                     }
                 }
                 .combinedClickable(
-                    onClick = onClick,
+                    onClick = if (selected != null) onToggleSelected else onClick,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
+                        if (selected != null) onToggleSelected() else menu = true
                     },
                 )
                 .semantics {
@@ -159,6 +167,7 @@ fun EpisodeRowItem(
                 .padding(start = 20.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selected != null) SelectionMark(selected, Modifier.padding(end = 12.dp).size(24.dp))
             Box(Modifier.width(128.dp)) {
                 MediaStill(
                     url = row.still ?: fallbackStill,
@@ -213,8 +222,24 @@ fun EpisodeRowItem(
                     }
                 }
             }
-            DownloadButton(download, onDownload, onDownloadAction, Modifier.padding(start = 4.dp))
+            DownloadButton(
+                download,
+                onDownload,
+                onDownloadAction,
+                Modifier.padding(start = 4.dp),
+                onChooseSource = onChooseDownload,
+            )
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (onSelect != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(MR.strings.media_select)) },
+                        leadingIcon = { Icon(MaterialSymbols.Rounded.SelectAll, null) },
+                        onClick = {
+                            menu = false
+                            onSelect()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(markLabel) },
                     leadingIcon = {

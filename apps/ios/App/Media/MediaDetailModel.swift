@@ -29,6 +29,11 @@ final class MediaDetailModel {
     var display: EpisodeDisplay
     var displayIsOwn: Bool
     var query = ""
+    /// "Select episodes": the list's rows tick instead of playing, for "Download selected".
+    var selectingEpisodes = false
+    var selectedEpisodes: Set<Int64> = []
+    /// Play starts on the title's remembered add-on; "Play best match" turns it off for that one play.
+    @ObservationIgnored private var prefersRememberedSource = true
     /// A Stremio item's meta, as the show page reads it.
     var stremioMeta: CinemetaMeta?
     /// More like this; nil until looked up.
@@ -48,6 +53,10 @@ final class MediaDetailModel {
     var watchChoices: [WatchChoice] = []
     /// The page knows its AniList entry for sure (the source's id, the season row's or a stored link).
     var anilistLinked = false
+    /// A Stremio title stored as anime: its AniList id (`docs/stremio-anime-detect.md`).
+    var linkedAniListID: Int64?
+    /// A Stremio title in the library as TV or a movie that AniList knows as anime: "Move to Anime".
+    var animeSuggestion: AnimeDetect.IDs?
     @ObservationIgnored let displayStore: EpisodeDisplayStore
 
     init(
@@ -108,10 +117,29 @@ final class MediaDetailModel {
         return fromDetail.isEmpty ? media?.genres ?? [] : fromDetail
     }
 
-    /// Seasons above 0, when there is more than one.
+    /// The seasons in order with Specials (season 0) last, when there is more than one.
     var seasons: [Double] {
-        let all = Set(episodes.map(\.seasonNumber).filter { $0 > 0 })
-        return all.count > 1 ? all.sorted() : []
+        ShowSeasons.ordered(episodes.map(\.seasonNumber))
+    }
+
+    /// Episodes per season, for the season cards.
+    var seasonEpisodeCounts: [Double: Int] {
+        ShowSeasons.episodeCounts(episodes.map(\.seasonNumber))
+    }
+
+    /// "Season 2", or "Specials" for season 0.
+    static func seasonTitle(_ season: Double) -> String {
+        season == 0 ? "Specials" : "Season \(MediaTimeText.number(season))"
+    }
+
+    /// The season card's name: TMDB's when it has its own ("Book One: Water"), else "Season 2" / "Specials".
+    func seasonName(_ season: Double) -> String {
+        tmdb?.seasonArt[Int(season)]?.name ?? Self.seasonTitle(season)
+    }
+
+    /// The season's poster from TMDB, else the show's.
+    func seasonPoster(_ season: Double) -> String? {
+        tmdb?.seasonArt[Int(season)]?.posterURL ?? coverURL
     }
 
     /// The episodes shown: the picked season's, in watching order.
@@ -179,6 +207,14 @@ final class MediaDetailModel {
             await loadStremio(app: app)
             return
         }
+        if isJellyfin {
+            await loadJellyfin(app: app)
+            return
+        }
+        if isShare {
+            await loadShare(app: app)
+            return
+        }
         if isAniList {
             await app.media.start()
             await loadAniList(app: app)
@@ -242,6 +278,10 @@ final class MediaDetailModel {
     func toggleLibrary(database: AppDatabase) async {
         guard let id = media?.id else { return }
         let adding = !inLibrary
+        if adding, isStremio {
+            // A Stremio anime goes straight into the Anime library (`AnimeOnAdd`).
+            await detectBeforeAdding(database: database)
+        }
         do {
             try await database.setMediaFavorite(mediaID: id, adding)
             media = try await database.media(id: id)
@@ -255,6 +295,10 @@ final class MediaDetailModel {
 
     func setSeen(_ ids: [Int64], _ seen: Bool, database: AppDatabase) async {
         try? await database.setSeen(episodeIDs: ids, seen)
+        if isJellyfin {
+            let items = episodes.filter { $0.id.map(ids.contains) ?? false }.map(\.url)
+            JellyfinHub.current?.markPlayed(sourceID: target.sourceID, itemIDs: items, seen)
+        }
         Haptics.play(.toggle)
         await reloadEpisodes(database: database)
         MediaModeStore.shared.libraryChanged()
@@ -272,32 +316,69 @@ final class MediaDetailModel {
         episodes = await (try? database.episodes(mediaID: id)) ?? episodes
     }
 
+    private func stremioPlay(app: AppModel) -> (
+        loader: MediaPlaybackBuilder.StreamLoader,
+        rest: @Sendable (String) async -> [MediaStream]
+    ) {
+        Self.stremioPlay(
+            app: app,
+            entryURL: target.url,
+            mediaID: media?.id,
+            title: title,
+            cinemetaTMDB: cinemeta?.tmdbID,
+            prefersRemembered: prefersRememberedSource
+        )
+    }
+
+    /// Where the title's streams come from, and the server reports for a media server title.
+    private func liveLoader(
+        app: AppModel,
+        incognito: Bool
+    ) async throws -> (MediaPlaybackBuilder.StreamLoader, JellyfinReporter?) {
+        if isStremio {
+            return (withAnimeSources(stremioPlay(app: app).loader, app: app), nil)
+        }
+        if isJellyfin {
+            return try jellyfinPlayback(app: app, incognito: incognito)
+        }
+        if isShare {
+            return try (ShareHub.loader(app.media.shares.browser(target.sourceID)), nil)
+        }
+        if isAniList {
+            return (AniListStreams.loader(app: app), nil)
+        }
+        guard let host = await app.media.host(for: target.sourceID) else {
+            throw MediaPlaybackError.sourceMissing(app.media.sourceName(id: target.sourceID))
+        }
+        return (MediaPlaybackBuilder.loader(host: host, sourceID: target.sourceID), nil)
+    }
+
     /// The player's session for `episode` (nil = resume), with the stored episodes.
     func session(
         app: AppModel,
         episode: PlayerEpisode?,
         startOver: Bool = false,
         incognito: Bool,
-        streams override: [MediaStream]? = nil
+        streams override: [MediaStream]? = nil,
+        prefersRemembered: Bool = true
     ) async throws -> PresentedPlayback {
         guard let media else { throw MediaPlaybackError.noEpisodes }
-        let live: MediaPlaybackBuilder.StreamLoader
-        if isStremio {
-            live = Self.stremioLoader(hub: app.media.stremio, entryURL: target.url)
-        } else if isAniList {
-            live = AniListStreams.loader(app: app)
-        } else {
-            guard let host = await app.media.host(for: target.sourceID) else {
-                throw MediaPlaybackError.sourceMissing(app.media.sourceName(id: target.sourceID))
-            }
-            live = MediaPlaybackBuilder.loader(host: host, sourceID: target.sourceID)
-        }
+        prefersRememberedSource = prefersRemembered
+        let (live, reporter) = try await liveLoader(app: app, incognito: incognito)
         let ids = await (try? app.database.externalIDs(mediaID: media.id ?? 0)) ?? [:]
         let malID = detail?.malId ?? ids[MediaExternalProvider.mal].flatMap(Int.init)
         let startURL = episode.flatMap { picked in episodes.first { $0.id == picked.id }?.url }
+        // The picked streams first; the rest of the episode's list stays in the player's Sources (a picked torrent's
+        // own listing is left out).
         let loader: MediaPlaybackBuilder.StreamLoader = if let override, let startURL {
             { url, category in
-                SubDubChoice.sameEpisode(url, startURL) ? override : try await live(url, category)
+                guard SubDubChoice.sameEpisode(url, startURL) else { return try await live(url, category) }
+                let rest = await (try? live(url, category)) ?? []
+                return await MainActor.run {
+                    let key = { (stream: MediaStream) in StreamOffers.torrent(for: stream.url)?.key ?? stream.url }
+                    let picked = Set(override.map(key))
+                    return override + rest.filter { !picked.contains(key($0)) }
+                }
             }
         } else {
             live
@@ -319,10 +400,15 @@ final class MediaDetailModel {
         )
         if isStremio {
             session.imdbID = StremioLibrary.imdbID(fromURL: target.url)
+            session = MediaPlaybackBuilder.withRest(session, records: episodes, rest: stremioPlay(app: app).rest)
+        } else if isJellyfin {
+            session.imdbID = ids[MediaExternalProvider.imdb]
+            session = JellyfinEntryStore.withReports(session, reporter: reporter)
         }
         session.playsAsMovie = showKind == .animeFilm || (isAnime && episodes.count <= 1)
         session.offersSubAndDub = isAnime && hasSubAndDub
         session.sourceSwitch = playerSourceSwitch(app: app, incognito: incognito)
+        session.pinnedStreamURL = override?.first?.url
         let database = app.database
         session.callbacks.onClose = { [weak self] in
             self?.restoreKind()

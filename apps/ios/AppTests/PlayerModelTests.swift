@@ -23,6 +23,7 @@ final class FakePlaybackEngine: PlaybackEngine {
 
     var loads: [Load] = []
     var seeks: [Int64] = []
+    var kind: PlaybackEngineKind = .avPlayer
     var playing = false
     /// Like streams that land at 0 whatever start position they were given.
     var ignoreStartPosition = false
@@ -197,6 +198,96 @@ struct PlayerModelTests {
         #expect(engine.loads.count == 3)
     }
 
+    @Test func lockedSourceNeverFailsOverToAnotherSource() async {
+        let streams: [Int64: [MediaStream]] = [1: [
+            MediaStream(url: "https://b.test/one.m3u8", label: "B"),
+            MediaStream(url: "https://a.test/file.mp4", label: "A"),
+        ]]
+        var failed: String?
+        let model = makeModel(streams: streams) { session in
+            session.lockedSource = "A"
+            session.callbacks.onSourceFailed = { _, source in failed = source }
+        }
+        await model.start()
+        // The locked source plays first although B ranks higher.
+        #expect(engine.loads.map(\.url) == ["https://a.test/file.mp4"])
+
+        engine.emit(.failed("404"))
+        await settle { model.closeRequested }
+        #expect(failed == "A")
+        #expect(model.closeRequested)
+        #expect(engine.loads.count == 1)
+    }
+
+    // MARK: A stream picked by hand
+
+    static let pickStreams: [Int64: [MediaStream]] = [1: [
+        MediaStream(url: "https://a.test/4k.m3u8", quality: "4K", label: "A"),
+        MediaStream(url: "https://b.test/1080.mp4", quality: "1080p", label: "B"),
+        MediaStream(url: "https://c.test/720.m3u8", quality: "720p", label: "C"),
+    ]]
+
+    @Test func pickedStreamPlaysOverABetterRankedOne() async {
+        let model = makeModel(streams: Self.pickStreams) { $0.pinnedStreamURL = "https://b.test/1080.mp4" }
+        await model.start()
+        // The 1080p row the viewer tapped plays, not the 4K one the ranker puts first.
+        #expect(engine.loads.map(\.url) == ["https://b.test/1080.mp4"])
+    }
+
+    @Test func pickedStreamBeatsADownloadedCopy() async {
+        let model = makeModel(streams: Self.pickStreams) { session in
+            session.pinnedStreamURL = "https://b.test/1080.mp4"
+            session.localCopy = { _ in MediaStream(url: "file:///tmp/episode-1.mp4", label: "Downloaded") }
+        }
+        await model.start()
+        #expect(engine.loads.map(\.url) == ["https://b.test/1080.mp4"])
+    }
+
+    @Test func pickedStreamOnlyFallsBackOnFailureAndSaysSo() async {
+        let model = makeModel(streams: Self.pickStreams) { $0.pinnedStreamURL = "https://b.test/1080.mp4" }
+        await model.start()
+        engine.emit(.failed("403"))
+        await settle { engine.loads.count == 2 }
+        #expect(engine.loads.last?.url == "https://a.test/4k.m3u8")
+        #expect(model.toast?.hasPrefix("The stream you picked didn't start (403)") == true)
+    }
+
+    @Test func pickedStreamIsForItsEpisodeOnly() async {
+        var streams = Self.pickStreams
+        streams[2] = Self.pickStreams[1]
+        let model = makeModel(streams: streams) { $0.pinnedStreamURL = "https://b.test/1080.mp4" }
+        await model.start()
+        await model.play(episode: Self.episodes[1])
+        // The next episode ranks as always.
+        #expect(engine.loads.map(\.url) == ["https://b.test/1080.mp4", "https://a.test/4k.m3u8"])
+    }
+
+    @Test func aTorrentBeingStartedGetsTheTorrentDeadline() {
+        let model = makeModel(streams: [:])
+        model.watchdogSeconds = 20
+        // A listed torrent still resolving its magnet: the torrent deadline, not the web one (it used to fail over to
+        // the best web stream after 20 s).
+        #expect(model.startDeadline(for: MediaStream(url: "yorin-torrent://abc")) == PlayerModel.torrentStartSeconds)
+        #expect(model.startDeadline(for: MediaStream(url: "https://a.test/one.m3u8")) == 20)
+        #expect(model.startDeadline(for: nil) == 20)
+    }
+
+    @Test func lockedSourceLetsGoOncePlaying() async {
+        let streams: [Int64: [MediaStream]] = [1: [
+            MediaStream(url: "https://a.test/file.mp4", label: "A"),
+            MediaStream(url: "https://b.test/one.m3u8", label: "B"),
+        ]]
+        let model = makeModel(streams: streams) { $0.lockedSource = "A" }
+        await model.start()
+        engine.emit(.ready(durationMs: 1_440_000))
+        #expect(model.session.lockedSource == nil)
+        engine.positionMs = 200_000
+        engine.emit(.failed("stalled"))
+        await settle { engine.loads.count == 2 }
+        #expect(engine.loads.last?.url == "https://b.test/one.m3u8")
+        #expect(!model.closeRequested)
+    }
+
     @Test func failureAfterPlaybackKeepsThePositionAndAvoidsTheDeadEnd() async {
         let streams: [Int64: [MediaStream]] = [1: [
             MediaStream(url: "https://a.test/one.m3u8"),
@@ -254,6 +345,7 @@ struct PlayerModelTests {
         let model = makeModel(streams: streams)
         await model.start()
         engine.emit(.ready(durationMs: 600_000))
+        engine.positionMs = 600_000
         engine.emit(.ended)
         #expect(model.upNextCountdown == 5)
         for expected in [4, 3, 2, 1] {
@@ -275,6 +367,7 @@ struct PlayerModelTests {
         let model = makeModel(streams: streams)
         await model.start()
         engine.emit(.ready(durationMs: 600_000))
+        engine.positionMs = 600_000
         engine.emit(.ended)
         model.cancelUpNext()
         model.tickUpNext()
@@ -283,6 +376,57 @@ struct PlayerModelTests {
         #expect(model.phase == .ended)
         #expect(model.episode.id == 1)
         #expect(counter.count(2) == 0)
+    }
+
+    // MARK: Early end
+
+    @Test func anEndWellBeforeTheLengthReconnectsTwiceThenFailsOver() async {
+        let streams: [Int64: [MediaStream]] = [1: [
+            MediaStream(url: "https://a.test/one.m3u8", label: "A"),
+            MediaStream(url: "https://a.test/two.m3u8", label: "B"),
+        ]]
+        let model = makeModel(streams: streams)
+        await model.start()
+        engine.emit(.ready(durationMs: 1_440_000))
+        engine.positionMs = 90000
+        engine.emit(.ended)
+        await settle { engine.loads.count == 2 }
+        #expect(engine.loads.last == .init(url: "https://a.test/one.m3u8", startMs: 90000))
+        #expect(model.phase != .ended)
+
+        engine.emit(.ready(durationMs: 1_440_000))
+        engine.positionMs = 95000
+        engine.emit(.ended)
+        await settle { engine.loads.count == 3 }
+        #expect(engine.loads.last == .init(url: "https://a.test/one.m3u8", startMs: 95000))
+
+        // A third early end: the stream counts as failed and the next one continues there.
+        engine.emit(.ready(durationMs: 1_440_000))
+        engine.positionMs = 96000
+        engine.emit(.ended)
+        await settle { engine.loads.count == 4 }
+        #expect(engine.loads.last == .init(url: "https://a.test/two.m3u8", startMs: 96000))
+        #expect(model.phase != .ended)
+    }
+
+    @Test func anEndNearTheLengthOrWithoutOneIsTheEpisodesEnd() {
+        #expect(PlayerModel.endedEarly(positionMs: 60000, reportedDurationMs: 1_440_000))
+        #expect(!PlayerModel.endedEarly(positionMs: 1_420_000, reportedDurationMs: 1_440_000))
+        #expect(!PlayerModel.endedEarly(positionMs: 60000, reportedDurationMs: 0), "unknown length: trust the end")
+    }
+
+    @Test func replayAfterTheEndOnMPVOpensTheStreamAgain() async {
+        let model = makeModel(streams: [1: [MediaStream(url: "https://a.test/one-mpv.m3u8")]])
+        engine.kind = .mpv
+        await model.start()
+        engine.emit(.ready(durationMs: 600_000))
+        engine.positionMs = 600_000
+        engine.emit(.ended)
+        #expect(model.phase == .ended)
+        model.cancelUpNext()
+        model.togglePlay()
+        await settle { engine.loads.count == 2 }
+        #expect(engine.loads.last == .init(url: "https://a.test/one-mpv.m3u8", startMs: 0))
     }
 
     // MARK: Sub/dub

@@ -73,6 +73,7 @@ object AnimeStremio {
         mal = known.mal ?: aniZip?.mal,
         imdb = known.imdb ?: aniZip?.imdb,
         mapper = known.mapper ?: aniZip?.mapper,
+        tmdb = known.tmdb ?: aniZip?.tmdb,
     ) to (movie || kitsu?.isMovie == true)
 
     // region Add-ons
@@ -96,14 +97,8 @@ object AnimeStremio {
         }
     }
 
-    /** The user's switch when there is one ([stored]), else on for Kitsu ids and off for IMDb only. */
-    fun useForAnime(manifest: StremioManifest, stored: Boolean?): Boolean {
-        val support = support(manifest)
-        return support != Support.NONE && (stored ?: (support == Support.KITSU))
-    }
-
-    /** The preference key of the switch, per manifest id (survives a reconfigured URL). */
-    fun prefKey(manifestId: String): String = "stremio_anime_$manifestId"
+    /** Every add-on that answers anime ids is asked for anime (there is no per-add-on switch any more). */
+    fun useForAnime(manifest: StremioManifest): Boolean = support(manifest) != Support.NONE
 
     // endregion
 

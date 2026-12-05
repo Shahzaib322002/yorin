@@ -61,6 +61,37 @@ Its provider scripts (zangetsu-providers, MIT per its README) may be ported, wit
 - **Features:** server/source switching and automatic failover (next mirror, then next source; dead-end dialog only when nothing ever played), sub/dub switch at the current position, quality per title and default, subtitle styling plus delay and two-tap sync, per-title subtitle/audio memory, auto-skip OP/ED/recap toggles, autoplay with optional filler skip, prefetching the next episode at 85%, in-player episode panel, sleep timer, PiP, Now Playing / lock screen, background audio (an Info.plist key, fine on a free account), portrait watch page, iPad side panel and keyboard shortcuts.
 - **Progress:** reuse `ProgressWriteThrottle` (10 s), plus a write on pause, seek, background, PiP, episode change, the watched threshold and close. Incognito skips all writes.
 
+### P2P: next episode, start deadline, retries (every app; iOS and desktop since 2026-12-04, Android to match)
+The owner's ask: "finish an episode on a P2P source, start the next one: don't let it fail before the P2P one even
+starts; prefer the same source; if it is Seeder, retry it when it really gets no peers, then the next Seeder
+stream." The rules, in pure tested functions on each platform (iOS `MediaCore/Stremio/P2PContinuity.swift`
+`SameSourceRule` / `P2PRetryRule`; desktop `src/lib/player/p2p-continuity.ts`):
+
+1. **The next episode keeps the source and kind.** When the next episode starts after one played (autoplay / Up
+   next, the Next button, picking it in the player's episode list, or Play on the title page with "Continue with last
+   source"), the streams of the provider the last episode played on (the add-on name; a P2P offer's "Seeder · P2P"
+   counts as "Seeder") and of the same kind (P2P vs web/debrid) go first, closest to the last stream: same
+   resolution, then the same release group, then the nearest size. Then the provider's other kind, then everything
+   else in the usual order. A P2P torrent that can't fit in free space (`TorrentSpace`, size + 1 GiB) is never
+   preferred and never started on its own. The provider is remembered per title for P2P too, so "Continue with
+   Seeder" also finds its P2P streams (the lock matches the provider, not the exact label).
+2. **A P2P start always gets the torrent deadline** (100 s for torrent info and peers; the engine itself gives up
+   resolving after 60 s), never the web stream timeout, whichever way it started: Play, a pick, the next episode,
+   autoplay, failover, a retry. Late live results, ranking refreshes and the source lock never cancel or replace a
+   torrent that is still starting. The loading line shows what it does: "Getting torrent info…" → "Finding peers
+   (N)…" → "Buffering x% of size".
+3. **Retry, then the next torrent of the same add-on.** When a P2P torrent gets no torrent info or no peers by its
+   deadline (or the engine reports "No peers found"), the same torrent starts again once from scratch (closed,
+   data removed, opened again; one retry per episode, for the first torrent that got no peers) with the notice
+   "No peers yet · retrying…". If that fails too, the next-best P2P torrent from the same add-on for the same
+   episode that fits in free space starts, notice "Trying the next Seeder stream…" (the add-on's name).
+   At most 3 torrents from that add-on per episode (retries don't count). A torrent that didn't fit or failed for
+   another reason (no video file, stalled) is not retried, the next one is tried. A torrent that can't start at all (torrent streaming off, needs a VPN, the explanation not accepted) stops P2P.
+   Only when the add-on is exhausted does failover go on to other sources as before (web/debrid, the readable "P2P
+   failed: … · trying X…" notice; other P2P torrents are not started on their own; the source lock still closes to
+   Where to watch).
+4. **Movies too:** rule 3 applies to any P2P stream that plays, picked by hand or continued.
+
 ### Data (both apps)
 - **Tables:**
   - `media` (kind anime/tv/movie, source + url unique, parent/season for split seasons)

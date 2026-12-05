@@ -1,7 +1,7 @@
 import MediaCore
 import SwiftUI
 
-/// The Episodes tab: season chips and the Sub / Dub segment, "28 episodes" with search and display options, then the
+/// The Episodes tab: the seasons (cards or text tabs) and the Sub / Dub segment, "28 episodes" with search and display options, then the
 /// rows (or a grid of numbered tiles).
 struct MediaEpisodesTab: View {
     @Bindable var model: MediaDetailModel
@@ -9,6 +9,10 @@ struct MediaEpisodesTab: View {
     let playFromStart: (PlayerEpisode) -> Void
     let chooseSource: (PlayerEpisode) -> Void
     let download: (PlayerEpisode) -> Void
+    /// "Download from…" again (titles that choose where to download from); nil hides it.
+    var chooseDownloadSource: ((PlayerEpisode) -> Void)?
+    /// "Download…": Next 5 / Next 10 / All unwatched / All, queued in watching order.
+    var bulkDownload: (EpisodeBulkDownload) -> Void = { _ in }
     var switchSeason: (MediaTarget, AnimeSeason, AnimeSeasonList) -> Void = { _, _, _ in }
 
     @Environment(AppModel.self) private var app
@@ -23,7 +27,7 @@ struct MediaEpisodesTab: View {
         VStack(alignment: .leading, spacing: 0) {
             AnimeSeasonSection(model: model, switchSeason: switchSeason)
             if !model.seasons.isEmpty {
-                seasonChips
+                SeasonPicker(model: model)
             }
             header(count: all.count)
             if searching {
@@ -57,38 +61,6 @@ struct MediaEpisodesTab: View {
         }
     }
 
-    private var seasonChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.seasons, id: \.self) { season in
-                    let selected = season == (model.season ?? model.seasons.first)
-                    Button {
-                        Haptics.play(.selection)
-                        Motion.animate(.snappy(duration: 0.25)) { model.season = season }
-                    } label: {
-                        Text("Season \(MediaTimeText.number(season))")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(selected ? palette.onPrimary : Color.primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background {
-                                if selected {
-                                    Capsule().fill(palette.primary)
-                                } else {
-                                    Capsule().fill(.primary.opacity(0.07))
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 20)
-        }
-        .padding(.top, 14)
-        .onAppear { model.season = model.season ?? model.seasons.first }
-    }
-
     private func header(count: Int) -> some View {
         HStack(spacing: 6) {
             Text("\(count) episode\(count == 1 ? "" : "s")")
@@ -98,6 +70,9 @@ struct MediaEpisodesTab: View {
                 ProgressView().controlSize(.small)
             }
             Spacer()
+            if model.media != nil, count > 0 {
+                downloadMenu
+            }
             Button {
                 Motion.animate {
                     searching.toggle()
@@ -130,6 +105,44 @@ struct MediaEpisodesTab: View {
         .padding(.bottom, 4)
     }
 
+    /// Manga's "Download" menu for episodes: the next ones to watch, every unwatched one, all, or a selection.
+    private var downloadMenu: some View {
+        Menu {
+            Section("Download") {
+                ForEach(EpisodeBulkDownload.allCases, id: \.self) { choice in
+                    Button(choice.title) { bulkDownload(choice) }
+                        .accessibilityIdentifier("episodes.download.\(choice.rawValue)")
+                }
+            }
+            Button("Select episodes", systemImage: "checkmark.circle") {
+                Motion.animate(.snappy) {
+                    model.selectedEpisodes = []
+                    model.selectingEpisodes = true
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Download…")
+        .accessibilityIdentifier("episodes.download")
+    }
+
+    private func tapped(_ episode: PlayerEpisode) {
+        guard model.selectingEpisodes else {
+            play(episode)
+            return
+        }
+        Haptics.play(.selection)
+        if model.selectedEpisodes.contains(episode.id) {
+            model.selectedEpisodes.remove(episode.id)
+        } else {
+            model.selectedEpisodes.insert(episode.id)
+        }
+    }
+
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -153,14 +166,16 @@ struct MediaEpisodesTab: View {
                 MediaSwipeRow(
                     leading: watchedSwipe(row.episode),
                     trailing: downloadSwipe(row.episode),
-                    onTap: { play(row.episode) },
+                    onTap: { tapped(row.episode) },
                     content: {
                         MediaEpisodeRow(
                             row: row,
                             fallbackArt: model.anilist?.banner ?? model.media?.backgroundURL ?? model.posterURL,
                             showAirDate: model.display.showAirDates,
                             showRating: model.display.showRatings,
-                            download: { download(row.episode) }
+                            selected: model.selectingEpisodes ? model.selectedEpisodes.contains(row.episode.id) : nil,
+                            download: { download(row.episode) },
+                            chooseDownloadSource: chooseDownloadSource.map { choose in { choose(row.episode) } }
                         )
                     }
                 )
@@ -173,7 +188,12 @@ struct MediaEpisodesTab: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
             ForEach(rows) { row in
                 MediaEpisodeTile(row: row)
-                    .onTapGesture { play(row.episode) }
+                    .overlay {
+                        if model.selectingEpisodes, model.selectedEpisodes.contains(row.episode.id) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.primary, lineWidth: 3)
+                        }
+                    }
+                    .onTapGesture { tapped(row.episode) }
                     .onLongPressGesture {
                         Haptics.play(.press)
                         chooseSource(row.episode)
@@ -213,12 +233,24 @@ struct MediaEpisodesTab: View {
             Button("Play from the start", systemImage: "backward.end.fill") { playFromStart(episode) }
         }
         Button("Choose source…", systemImage: "server.rack") { chooseSource(episode) }
+        if let chooseDownloadSource {
+            Button("Download from…", systemImage: "arrow.down.circle") { chooseDownloadSource(episode) }
+        }
         Divider()
         Button(episode.seen ? "Mark unwatched" : "Mark watched", systemImage: episode.seen ? "eye.slash" : "eye") {
             Task { await model.setSeen([episode.id], !episode.seen, database: app.database) }
         }
         Button("Mark previous as watched", systemImage: "text.badge.checkmark") {
             Task { await model.markPreviousSeen(before: episode, database: app.database) }
+        }
+        if !model.selectingEpisodes {
+            Divider()
+            Button("Select", systemImage: "checkmark.circle") {
+                Motion.animate(.snappy) {
+                    model.selectingEpisodes = true
+                    model.selectedEpisodes = [episode.id]
+                }
+            }
         }
     }
 }

@@ -1,0 +1,26 @@
+{
+  "Items": [
+    {
+      "Name": "Harbor Lights",
+      "Id": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c",
+      "Type": "Series",
+      "ProductionYear": 2021,
+      "ImageTags": { "Primary": "s3ries7e4b" }
+    },
+    {
+      "Name": "Paper Lanterns",
+      "Id": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+      "Type": "Movie",
+      "ProductionYear": 2019,
+      "ImageTags": { "Primary": "p0ster5c2f" }
+    },
+    {
+      "Name": "Harbor Lights (Soundtrack)",
+      "Id": "0000000000000000000000000000a0d1",
+      "Type": "MusicAlbum",
+      "ImageTags": {}
+    }
+  ],
+  "TotalRecordCount": 3,
+  "StartIndex": 0
+}

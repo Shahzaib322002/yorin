@@ -3,6 +3,7 @@ import type { ApiError } from '$lib/api/types';
 import { isWatched } from '$lib/player/logic';
 import type { MediaApi, MediaMode } from './api';
 import type {
+  DownloadSource,
   CastMember,
   ContinueItem,
   Episode,
@@ -15,6 +16,8 @@ import type {
   MediaRepo,
   MediaSettingDef,
   PlaybackSession,
+  PluginProvider,
+  PluginRepo,
   SkipSegment,
   StreamList,
   StreamOption,
@@ -74,7 +77,18 @@ type Seed = {
   category?: string;
 };
 
-const person = (name: string, role: string | null = null): CastMember => ({ name, role, photoUrl: null });
+const person = (name: string, role: string | null = null): CastMember => ({
+  name,
+  role,
+  photoUrl: role ? coverUrl(`person-${name}`, '', 120, 120) : null,
+});
+
+/** A transparent title logo, like Cinemeta's (`meta.logo`), for the browser preview. */
+function mockLogo(title: string): string {
+  const esc = title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180" viewBox="0 0 600 180"><text x="300" y="118" text-anchor="middle" textLength="${Math.min(560, title.length * 52)}" lengthAdjust="spacingAndGlyphs" font-family="Georgia, serif" font-size="84" font-weight="700" fill="#fff" stroke="#000" stroke-opacity=".25" stroke-width="2" letter-spacing="2">${esc.toUpperCase()}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
 const seeds: Seed[] = [
   {
@@ -150,6 +164,7 @@ const seeds: Seed[] = [
       [2, 'Cosmos Laundromat', 12],
       [2, 'Spring', 8],
       [2, 'Sprite Fright', 10],
+      [0, 'Behind the Scenes', 22],
     ],
     stream: 'dream',
     provider: 'stremio',
@@ -537,7 +552,6 @@ let addons: StremioAddon[] = [
     position: 0,
     returnsTorrents: false,
     anime: 'none',
-    useForAnime: false,
   },
   {
     key: 'https://opensubtitles-v3.strem.io/manifest.json',
@@ -556,7 +570,6 @@ let addons: StremioAddon[] = [
     position: 1,
     returnsTorrents: false,
     anime: 'none',
-    useForAnime: false,
   },
   {
     key: 'https://fixture.yorin.invalid/manifest.json',
@@ -575,7 +588,6 @@ let addons: StremioAddon[] = [
     position: 2,
     returnsTorrents: true,
     anime: 'kitsu',
-    useForAnime: true,
   },
   {
     key: 'stremio-secret://debrid.example/3fa2c0d14b7e9a61',
@@ -594,7 +606,6 @@ let addons: StremioAddon[] = [
     position: 3,
     returnsTorrents: false,
     anime: 'kitsu',
-    useForAnime: true,
   },
 ];
 
@@ -609,6 +620,68 @@ function normalizeLink(link: string): string {
     return u.toString();
   } catch {
     return fail({ kind: 'Source', message: 'That is not an add-on link' });
+  }
+}
+
+// ── Plugin repositories (synthetic: example.test hosts only) ──
+
+function mockPluginRepo(url: string): PluginRepo {
+  const host = new URL(url).host;
+  const provider = (id: string, name: string, extra: Partial<PluginProvider> = {}): PluginProvider => ({
+    repoUrl: url,
+    id,
+    name,
+    description: null,
+    version: '1.0.0',
+    types: ['movie', 'tv'],
+    languages: ['en'],
+    logo: null,
+    enabled: true,
+    offByRepository: false,
+    unsupported: false,
+    ready: true,
+    error: null,
+    hasSettings: false,
+    ...extra,
+  });
+  return {
+    url,
+    host,
+    format: url.endsWith('/repo.json') ? 'skystream' : 'nuvio',
+    name: 'Example Plugins',
+    version: '1.0.0',
+    description: 'Synthetic providers for the browser preview.',
+    author: 'Yorin',
+    providers: [
+      provider('example-json', 'Example JSON', { description: 'A JSON API.' }),
+      provider('example-html', 'Example HTML', { types: ['movie'] }),
+      provider('example-off', 'Example Off', { enabled: false, offByRepository: true }),
+      provider('example-mobile', 'Example Mobile Only', { enabled: false, unsupported: true }),
+    ],
+    updatedAt: Date.now(),
+  };
+}
+
+let pluginRepos: PluginRepo[] = [];
+
+function pluginManifestUrl(link: string): string {
+  let url = link.trim();
+  if (!url) fail({ kind: 'Source', message: 'Paste a repository link' });
+  if (/^cloudstreamrepo:/i.test(url)) {
+    fail({
+      kind: 'Source',
+      message:
+        "This is a CloudStream repository. CloudStream extensions are Android code made for the CloudStream app, and Yorin can't run them. Yorin runs Nuvio and SkyStream plugins.",
+    });
+  }
+  if (!/^https?:\/\//.test(url)) url = `https://${url}`;
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    if (!u.pathname.endsWith('.json')) u.pathname = u.pathname.replace(/\/$/, '') + '/manifest.json';
+    return u.toString();
+  } catch {
+    return fail({ kind: 'Source', message: 'That is not a repository link' });
   }
 }
 
@@ -919,6 +992,8 @@ function subtitlesFor(row: Row): SubtitleOption[] {
 }
 
 const listeners = new Set<() => void>();
+const hiddenContinue = new Map<number, number>();
+const downloadSources = new Map<number, DownloadSource>();
 const changed = () => listeners.forEach((l) => l());
 
 function makeSession(row: Row, e: Episode, stream: MockStream, all: MockStream[]): PlaybackSession {
@@ -1017,13 +1092,13 @@ export const mockMediaApi: MediaApi = {
     if (provider === 'stremio')
       return [
         {
-          id: 'popular_movies',
+          id: 'catalog:com.linvo.cinemeta/movie/top',
           title: 'Popular movies',
           caption: 'Movies · Cinemeta',
           items: all.filter((r) => r.seed.kind === 'movie').map(card),
         },
         {
-          id: 'popular_series',
+          id: 'catalog:com.linvo.cinemeta/series/top',
           title: 'Popular shows',
           caption: 'Shows · Cinemeta',
           items: all.filter((r) => r.seed.kind === 'tv').map(card),
@@ -1032,6 +1107,14 @@ export const mockMediaApi: MediaApi = {
     return [
       { id: 'latest', title: 'Latest episodes', caption: providerName(provider), items: all.map(card) },
     ];
+  },
+  async catalogPage(rowId, skip) {
+    await latency(300);
+    const kind = rowId.includes('/movie/') ? 'movie' : 'tv';
+    if (skip >= 40) return [];
+    return [...rows.values()]
+      .filter((r) => r.seed.kind === kind)
+      .map((r) => ({ ...card(r), url: `${card(r).url}#${skip}`, mediaId: null }));
   },
   async search(provider, query) {
     await latency(250);
@@ -1109,7 +1192,6 @@ export const mockMediaApi: MediaApi = {
       position: prev?.position ?? addons.length,
       returnsTorrents: /torrent/i.test(`${p.name} ${p.description ?? ''}`),
       anime: p.resources.includes('stream') ? 'kitsu' : 'none',
-      useForAnime: p.resources.includes('stream'),
     };
     addons = [...addons.filter((a) => a !== prev), addon];
     return { ...addon };
@@ -1122,13 +1204,46 @@ export const mockMediaApi: MediaApi = {
     await latency(40);
     addons = addons.map((a) => (a.key === key ? { ...a, enabled } : a));
   },
-  async setAddonAnime(key, on) {
-    await latency(40);
-    addons = addons.map((a) => (a.key === key ? { ...a, useForAnime: on } : a));
-  },
   async reorderAddons(keys) {
     await latency(40);
     addons = addons.map((a) => ({ ...a, position: keys.indexOf(a.key) < 0 ? 99 : keys.indexOf(a.key) }));
+  },
+
+  async pluginRepos() {
+    await latency();
+    return pluginRepos.map((r) => ({ ...r, providers: r.providers.map((p) => ({ ...p })) }));
+  },
+  async previewPluginRepo(link) {
+    await latency(300);
+    const url = pluginManifestUrl(link);
+    if (!new URL(url).host.endsWith('example.test'))
+      fail({ kind: 'Network', message: `${new URL(url).host} did not answer` });
+    return { ...mockPluginRepo(url), added: pluginRepos.some((r) => r.url === url), bundle: [] };
+  },
+  async addPluginRepo(link) {
+    const preview = await mockMediaApi.previewPluginRepo(link);
+    const repo = { ...mockPluginRepo(preview.url) };
+    pluginRepos = [...pluginRepos.filter((r) => r.url !== repo.url), repo];
+    return [repo];
+  },
+  async updatePluginRepo(url) {
+    await latency(300);
+    const repo = pluginRepos.find((r) => r.url === url);
+    if (!repo) return fail({ kind: 'NotFound', message: 'plugin repository' });
+    repo.updatedAt = Date.now();
+    return { ...repo };
+  },
+  async removePluginRepo(url) {
+    await latency();
+    pluginRepos = pluginRepos.filter((r) => r.url !== url);
+  },
+  async setPluginEnabled(repoUrl, id, enabled) {
+    await latency(40);
+    pluginRepos = pluginRepos.map((r) =>
+      r.url !== repoUrl
+        ? r
+        : { ...r, providers: r.providers.map((p) => (p.id === id ? { ...p, enabled } : p)) },
+    );
   },
 
   async open(c) {
@@ -1205,6 +1320,18 @@ export const mockMediaApi: MediaApi = {
       categoryIds: [...row.categoryIds],
       hasDub: s.kind === 'anime',
       initialized: row.initialized,
+      logoUrl: s.provider === 'stremio' ? mockLogo(s.title) : null,
+      directors: s.director ? [s.director] : [],
+      writers: s.kind === 'anime' ? [] : ['Esther Wouda', 'Ton Roosendaal'],
+      seasons:
+        s.kind === 'tv'
+          ? [1, 2].map((n) => ({
+              number: n,
+              name: null,
+              posterUrl: coverUrl(`${s.key}-s${n}`, `Season ${n}`),
+            }))
+          : [],
+      metaStale: false,
     };
     return details;
   },
@@ -1269,6 +1396,7 @@ export const mockMediaApi: MediaApi = {
           thumbnailUrl: art(r.seed.key, r.seed.title),
           year: r.seed.year,
           sourceName: providerName(r.seed.provider),
+          sourceId: r.seed.provider.split(':')[1] ?? '0',
           categoryIds: [...r.categoryIds],
           totalEpisodes: list.length,
           seenEpisodes: list.filter((e) => e.seen).length,
@@ -1301,7 +1429,18 @@ export const mockMediaApi: MediaApi = {
         lastSeenAt: lastSeen.get(e.id)!,
       });
     }
-    return out.sort((a, b) => b.lastSeenAt - a.lastSeenAt).slice(0, limit);
+    return out
+      .filter((c) => !((hiddenContinue.get(c.mediaId) ?? -1) >= c.lastSeenAt))
+      .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
+      .slice(0, limit);
+  },
+  async hideContinue(mediaId) {
+    hiddenContinue.set(mediaId, Date.now());
+    changed();
+  },
+  async unhideContinue(mediaId) {
+    hiddenContinue.delete(mediaId);
+    changed();
   },
   async categories() {
     await latency(40);
@@ -1368,6 +1507,7 @@ export const mockMediaApi: MediaApi = {
         error: null,
         remembered: remembered.get(row.id) === s.providerId,
         p2p: false,
+        timedOut: false,
       };
       p.count++;
       if (!p.qualities.includes(s.quality)) p.qualities.push(s.quality);
@@ -1388,6 +1528,7 @@ export const mockMediaApi: MediaApi = {
                 error: 'Needs setting up again',
                 remembered: false,
                 p2p: false,
+                timedOut: false,
               },
             ]
           : []),
@@ -1403,8 +1544,39 @@ export const mockMediaApi: MediaApi = {
                 url: 'https://www.youtube.com/@BlenderStudio',
               },
             ],
+      matches:
+        row.seed.kind === 'anime'
+          ? [...providers.values()]
+              .filter((p) => p.id.startsWith('source:'))
+              .map((p) => ({
+                providerId: p.id,
+                sourceName: p.name,
+                title: row.seed.title,
+                note: 'Verified by MAL id',
+                fallback: false,
+              }))
+          : [],
+      pending: [],
+      complete: true,
+      rememberedProvider: remembered.get(row.id) ?? null,
     };
     return list;
+  },
+  async streamsLive(episodeId, category, audio, onList) {
+    // Providers answer one by one, as the core's live lookup does.
+    const full = await mockMediaApi.streams(episodeId, category, audio);
+    const order = full.providers.map((p) => p.id);
+    for (let n = 0; n <= order.length; n++) {
+      const done = new Set(order.slice(0, n));
+      onList({
+        ...full,
+        providers: full.providers.filter((p) => done.has(p.id)),
+        streams: full.streams.filter((s) => done.has(s.providerId)),
+        pending: full.providers.filter((p) => !done.has(p.id)).map((p) => ({ id: p.id, name: p.name })),
+        complete: n === order.length,
+      });
+      if (n < order.length) await latency(250, 200);
+    }
   },
   async playIntro(episodeId) {
     await latency(120);
@@ -1422,6 +1594,8 @@ export const mockMediaApi: MediaApi = {
     const all = streamsFor(row, e, category, audio);
     const picked = streamId ? streamsById.get(streamId) : undefined;
     const stream = picked ?? [...all].sort((a, b) => a.rank - b.rank)[0]!;
+    // As the core: the source a session starts from is the title's last source.
+    remembered.set(row.id, stream.providerId);
     lastSeen.set(e.id, Date.now());
     changed();
     const session = makeSession(row, e, stream, all);
@@ -1482,8 +1656,77 @@ export const mockMediaApi: MediaApi = {
   async endSession(sessionId) {
     sessions.delete(sessionId);
   },
+  async loadSubtitleFile(_sessionId, path) {
+    await latency(120);
+    const name = path
+      .split(/[\\/]/)
+      .pop()!
+      .replace(/\.[^.]+$/, '');
+    return {
+      id: `c${Date.now() % 100000}`,
+      label: `Custom · ${name}`,
+      lang: null,
+      url: 'data:text/vtt,WEBVTT%0A%0A00:00:01.000 --> 00:00:30.000%0ALoaded from your file',
+      format: 'vtt',
+      isDefault: false,
+    };
+  },
+  async subtitleCatSearch(_sessionId, query) {
+    await latency(500);
+    const t = query ?? 'Sintel';
+    return [
+      {
+        url: 'https://www.subtitlecat.com/subs/1/a.html',
+        title: `${t}.2010.1080p.BluRay`,
+        original: 'English',
+        size: '84 KB',
+        downloads: 1022,
+        languages: 22,
+      },
+      {
+        url: 'https://www.subtitlecat.com/subs/2/b.html',
+        title: `${t} (2010)`,
+        original: 'French',
+        size: '80 KB',
+        downloads: 12,
+        languages: 4,
+      },
+    ];
+  },
+  async subtitleCatFiles(url) {
+    await latency(400);
+    return ['en', 'es', 'de', 'fr', 'pt-BR', 'ja'].map((lang) => ({
+      lang,
+      name: langNameOf(lang),
+      url: url.replace('.html', `-${lang}.srt`),
+    }));
+  },
+  async subtitleCatLoad(_sessionId, f) {
+    await latency(200);
+    return {
+      id: `c${Date.now() % 100000}`,
+      label: `SubtitleCat · ${f.name}`,
+      lang: f.lang,
+      url: 'data:text/vtt,WEBVTT%0A%0A00:00:01.000 --> 00:00:30.000%0AFrom SubtitleCat',
+      format: 'vtt',
+      isDefault: false,
+    };
+  },
   async rememberStream(mediaId, providerId) {
     remembered.set(mediaId, providerId);
+  },
+  async pickDownloadStream(episodeId, streamId, remember) {
+    await latency(60);
+    if (!remember) return;
+    const { row } = findEpisode(episodeId);
+    const name = streamId.includes('torbox') ? 'TorBox' : 'Mock add-on';
+    downloadSources.set(row.id, { providerId: `addon:${name}`, providerName: name, quality: '1080p' });
+  },
+  async downloadSource(mediaId) {
+    return downloadSources.get(mediaId) ?? null;
+  },
+  async forgetDownloadSource(mediaId) {
+    downloadSources.delete(mediaId);
   },
 
   async matchCandidates(mediaId) {
@@ -1500,6 +1743,13 @@ export const mockMediaApi: MediaApi = {
     return [];
   },
   async linkAniList() {
+    await latency(60);
+  },
+  async detectAnime() {
+    await latency(200);
+    return { anime: false, moved: false, offerMove: false };
+  },
+  async moveToAnime() {
     await latency(60);
   },
   async watchChoices() {

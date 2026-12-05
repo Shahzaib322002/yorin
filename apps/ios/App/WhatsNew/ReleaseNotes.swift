@@ -39,6 +39,7 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            torrents2026,
             beta2026,
             finalIDs2026,
             accounts2026,
@@ -437,6 +438,106 @@ struct ReleaseNotes: Identifiable, Equatable {
 
 /// Newer entries live here to keep the main body within swiftlint's length limit.
 extension ReleaseNotes {
+    /// 0.22.10: torrent streaming (on by default, VPN rule opt-in), fixes.
+    private static var torrents2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-torrents",
+            version: "0.22.10",
+            title: "Torrent streaming",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "arrow.down.circle.dotted",
+                    color: .purple,
+                    title: "Play torrent streams",
+                    detail: "Torrent and magnet streams from your add-ons now play right in Yorin. They show after the "
+                        + "normal streams, play while they download and are deleted when you stop. Nothing is ever "
+                        + "uploaded. The next episode starts on the same add-on and kind of stream, a torrent gets "
+                        + "time to find peers, and one without peers is tried again, then the add-on's next torrent."
+                ),
+                Highlight(
+                    systemImage: "lock.shield.fill",
+                    color: .green,
+                    title: "VPN rule, if you want it",
+                    detail: "The first torrent explains what P2P means before it starts. Turn on Only with a VPN in "
+                        + "Settings › Watching › Torrent streaming to play torrents only with a VPN."
+                ),
+                Highlight(
+                    systemImage: "bolt.horizontal.circle.fill",
+                    color: .teal,
+                    title: "TorBox",
+                    detail: "Paste your TorBox API key in Settings › Watching › TorBox, and torrents TorBox has cached "
+                        + "play from its servers as fast \"TB ⚡\" streams, no peer to peer."
+                ),
+                Highlight(
+                    systemImage: "server.rack",
+                    color: .indigo,
+                    title: "Your own servers and folders",
+                    detail: "Add your Jellyfin or Emby server, or a WebDAV or SMB shared folder, in Sources › Your "
+                        + "servers & folders and watch your own movies and shows. Jellyfin and Emby keep your "
+                        + "progress in sync. They also sit at the top of the Movies & TV and Anime libraries and with "
+                        + "the sources in Browse: tap one to browse it. A server's chip in the library shows that "
+                        + "server's own movies or shows, with what you saved marked. Add a Suwayomi server (Connect "
+                        + "a Suwayomi server in Manga › Browse › Sources) and its sources are listed under the "
+                        + "server's name with your other sources and searched with them, with your library, updates "
+                        + "and the reader (setup guide at yorin.app/guides/suwayomi)."
+                ),
+                Highlight(
+                    systemImage: "puzzlepiece.extension.fill",
+                    color: .orange,
+                    title: "Plugins",
+                    detail: "Add Nuvio or SkyStream plugin repositories in Sources › Plugins for more streams for "
+                        + "movies, shows and anime. A bundle link or a GitHub repository page works too. Plugins are "
+                        + "code you choose to install; they run sandboxed."
+                ),
+                Highlight(
+                    systemImage: "square.grid.2x2.fill",
+                    color: .blue,
+                    title: "Clearer Sources and categories",
+                    detail: "Sources, Stremio add-ons, plugins, your servers and streaming setup are now big cards "
+                        + "that say what each is for and how it's doing, each with its own Add button. Settings › "
+                        + "Library › Categories now holds your categories and smart categories in one place: add, "
+                        + "rename, reorder, switch smart ones on or off, and hide Default while smart categories "
+                        + "already show everything in it."
+                ),
+                Highlight(
+                    systemImage: "bolt.fill",
+                    color: .pink,
+                    title: "Streams as they arrive",
+                    detail: "Where to watch opens at once and shows each add-on's and plugin's streams the moment it "
+                        + "answers, with Retry for one that times out. Play now continues with the source you last "
+                        + "watched a title on (Continue watching too), and opens Where to watch when there is none or "
+                        + "when that source doesn't have the episode or can't play it. Settings › Watching › When I "
+                        + "press Play also has Always ask (Continue with … and Play best match on top) and Play the "
+                        + "best stream; plugins' streams come after your add-ons'. "
+                        + "Anime now gets your add-ons and plugins too, and anime that Stremio lists as a TV show or "
+                        + "movie says Anime, goes into the Anime library and offers your anime sources too (Move to "
+                        + "Anime for ones already saved; adding one to your library puts it straight under Anime). Download asks where to download from the same way, lists "
+                        + "only streams it can save and remembers your choice per title. The download button on a "
+                        + "show's Episodes downloads the next 5 or 10, every unwatched or all episodes, or the ones "
+                        + "you select."
+                ),
+                Highlight(
+                    systemImage: "captions.bubble.fill",
+                    color: .pink,
+                    title: "Search and subtitles",
+                    detail: "Search › All splits results into your library, movies, TV shows, anime and manga, with "
+                        + "recent searches, and every row has Show all. Before you type it shows popular movies, TV "
+                        + "shows and anime. Searching from Movies & TV or Anime finds only movies and shows or only "
+                        + "anime, your library too. A show's seasons are now cards with each season's poster and "
+                        + "episode count, Specials last; the small button next to Seasons switches to plain tabs. "
+                        + "In the player, load your own subtitle file or search SubtitleCat, and "
+                        + "pick your subtitle languages in Settings › Watching to list only those (Show all "
+                        + "languages reveals the rest); Continue watching cards have an ✕. The player's episode list "
+                        + "is grouped by season and opens on the one you're watching, and Up next is the next "
+                        + "episode of the same season. Full screen turns to "
+                        + "landscape even with the rotation lock on, and the buttons under the video all fit on "
+                        + "screen."
+                ),
+            ]
+        )
+    }
+
     /// 0.22.9: Find repositories, the Yorin account's closed beta (waitlist and invite codes).
     private static var beta2026: ReleaseNotes {
         ReleaseNotes(

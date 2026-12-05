@@ -25,7 +25,7 @@ use std::{
 
 use base64::Engine as _;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
 use url::Url;
@@ -55,12 +55,16 @@ struct Session {
     root: Option<std::path::PathBuf>,
     /// A core stream served by `/t/<token>/…`.
     source: Option<Arc<dyn RangeSource>>,
+    /// A server the user added (Jellyfin): targets on this origin skip the guard (it may be on the home network).
+    trusted_origin: Option<String>,
 }
 
 struct Inner {
     sessions: RwLock<HashMap<String, Session>>,
     converters: RwLock<HashMap<String, Converter>>,
     http: reqwest::Client,
+    /// For [`Proxy::register_trusted`] tokens: no guard, same-origin redirects only.
+    user_http: reqwest::Client,
 }
 
 /// A running proxy. Cheap to clone.
@@ -92,10 +96,17 @@ impl Proxy {
             }))
             .build()
             .map_err(std::io::Error::other)?;
+        let user_http = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(crate::user::same_origin_redirects())
+            .build()
+            .map_err(std::io::Error::other)?;
         let inner = Arc::new(Inner {
             sessions: RwLock::new(HashMap::new()),
             converters: RwLock::new(HashMap::new()),
             http,
+            user_http,
         });
         let serving = inner.clone();
         tokio::spawn(async move {
@@ -131,6 +142,23 @@ impl Proxy {
                 token.clone(),
                 Session {
                     headers,
+                    ..Default::default()
+                },
+            );
+        }
+        token
+    }
+
+    /// Mints a token for a stream on a server the user added: URLs on `origin` (`scheme://host:port`) are fetched
+    /// even on the home network; anything else still passes the guard.
+    pub fn register_trusted(&self, headers: Vec<(String, String)>, origin: &str) -> String {
+        let token = new_token();
+        if let Ok(mut s) = self.inner.sessions.write() {
+            s.insert(
+                token.clone(),
+                Session {
+                    headers,
+                    trusted_origin: Some(origin.trim_end_matches('/').to_string()),
                     ..Default::default()
                 },
             );
@@ -271,7 +299,13 @@ async fn read_head(socket: &mut TcpStream) -> std::io::Result<Option<Head>> {
 
 const CORS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range\r\n";
 
-async fn respond(socket: &mut TcpStream, status: u16, reason: &str, extra: &str, body: &[u8]) -> std::io::Result<()> {
+async fn respond<W: AsyncWrite + Unpin>(
+    socket: &mut W,
+    status: u16,
+    reason: &str,
+    extra: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\n{CORS}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
@@ -312,7 +346,14 @@ async fn handle(mut socket: TcpStream, addr: SocketAddr, inner: Arc<Inner>) -> s
         let Some(source) = session.source else {
             return respond(&mut socket, 403, "Forbidden", "", b"").await;
         };
-        return serve_source(&mut socket, &head, source).await;
+        // A player that drops the connection (a seek, a reconnect, closing) ends the response at once, wherever it
+        // is: waiting for the length, for a piece or for the player to read. Otherwise its reader lives on until the
+        // piece it waits for arrives, holding one of the engine's reader slots meanwhile.
+        let (mut rd, mut wr) = socket.split();
+        return tokio::select! {
+            served = serve_source(&mut wr, &head, source) => served,
+            () = client_gone(&mut rd) => Ok(()),
+        };
     }
     if session.root.is_some() {
         return respond(&mut socket, 403, "Forbidden", "", b"").await;
@@ -325,10 +366,12 @@ async fn handle(mut socket: TcpStream, addr: SocketAddr, inner: Arc<Inner>) -> s
     else {
         return respond(&mut socket, 400, "Bad Request", "", b"").await;
     };
-    if guard::check_url(&target).is_err() {
+    let trusted = session.trusted_origin.as_deref() == Some(crate::user::origin_of(&target).as_str());
+    if !trusted && guard::check_url(&target).is_err() {
         return respond(&mut socket, 403, "Forbidden", "", b"").await;
     }
-    let mut request = inner.http.get(target.clone());
+    let client = if trusted { &inner.user_http } else { &inner.http };
+    let mut request = client.get(target.clone());
     let mut has_ua = false;
     for (k, v) in &session.headers {
         has_ua |= k.eq_ignore_ascii_case("user-agent");
@@ -482,8 +525,23 @@ async fn serve_file(
     socket.flush().await
 }
 
+/// Resolves when the client closed its side (or the connection failed). Requests are `Connection: close`, so nothing
+/// else comes after the head; anything that does is ignored.
+async fn client_gone<R: AsyncRead + Unpin>(rd: &mut R) {
+    let mut buf = [0u8; 1024];
+    while let Ok(n) = rd.read(&mut buf).await {
+        if n == 0 {
+            return;
+        }
+    }
+}
+
 /// A core stream with a single `Range`; waits (up to [`SOURCE_HEAD_TIMEOUT`]) until its length is known.
-async fn serve_source(socket: &mut TcpStream, head: &Head, source: Arc<dyn RangeSource>) -> std::io::Result<()> {
+async fn serve_source<W: AsyncWrite + Unpin>(
+    socket: &mut W,
+    head: &Head,
+    source: Arc<dyn RangeSource>,
+) -> std::io::Result<()> {
     let (len, kind) = match tokio::time::timeout(SOURCE_HEAD_TIMEOUT, source.head()).await {
         Ok(Ok(x)) => x,
         Ok(Err(e)) => return respond(socket, 503, "Service Unavailable", "", e.to_string().as_bytes()).await,
@@ -523,7 +581,6 @@ async fn serve_source(socket: &mut TcpStream, head: &Head, source: Arc<dyn Range
         if n == 0 {
             break;
         }
-        // The player closed the connection (a seek): dropping the reader moves the torrent's priority.
         if socket.write_all(&buf[..n]).await.is_err() {
             break;
         }
@@ -683,6 +740,120 @@ mod tests {
                 async move { Ok(Box::new(std::io::Cursor::new(data)) as Box<dyn tokio::io::AsyncRead + Send + Unpin>) },
             )
         }
+    }
+
+    #[tokio::test]
+    async fn trusted_tokens_reach_their_own_server_only() {
+        // A stand-in for a Jellyfin server on the home network (loopback here).
+        let server = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let origin = format!("http://127.0.0.1:{}", server.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let body = if head.contains("authorization: mediabrowser") {
+                    "WEBVTT"
+                } else {
+                    "no auth"
+                };
+                let _ = s
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/vtt\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        let proxy = Proxy::start().await.unwrap();
+        let port = proxy.port();
+        let get = |url: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let path = &url[url.find("/s/").unwrap()..];
+            s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+        let trusted = proxy.register_trusted(
+            vec![("Authorization".into(), "MediaBrowser Token=\"t\"".into())],
+            &origin,
+        );
+        let ok = get(proxy.url_for(&trusted, &format!("{origin}/Videos/1/Subtitles/2/Stream.vtt"), None)).await;
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.ends_with("WEBVTT"), "{ok}");
+        // Another private host is still refused with the same token, and a plain token never reaches the server.
+        let other = get(proxy.url_for(&trusted, "http://192.168.1.2/x.vtt", None)).await;
+        assert!(other.starts_with("HTTP/1.1 403"), "{other}");
+        let plain = proxy.register(vec![]);
+        let refused = get(proxy.url_for(&plain, &format!("{origin}/x.vtt"), None)).await;
+        assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    }
+
+    /// A body whose data never comes (a piece no peer sends); its readers say when they are dropped.
+    struct Starved(Arc<std::sync::atomic::AtomicUsize>);
+
+    struct StarvedReader(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl AsyncRead for StarvedReader {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    impl Drop for StarvedReader {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl RangeSource for Starved {
+        fn head(&self) -> SourceFuture<(u64, String)> {
+            Box::pin(async { Ok((1_000_000, "video/mp4".to_string())) })
+        }
+        fn read_from(&self, _: u64) -> SourceFuture<Box<dyn tokio::io::AsyncRead + Send + Unpin>> {
+            let live = self.0.clone();
+            Box::pin(async move {
+                live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(Box::new(StarvedReader(live)) as Box<dyn tokio::io::AsyncRead + Send + Unpin>)
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_dropped_connection_drops_its_reader_at_once() {
+        use std::sync::atomic::Ordering;
+        let proxy = Proxy::start().await.unwrap();
+        let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let token = proxy.register_source(Arc::new(Starved(live.clone())));
+        let url = proxy.source_url(&token, "a.mp4");
+        let path = url[url.find("/t/").unwrap()..].to_string();
+        // Seeks the player gave up on, each waiting for a piece that never comes.
+        for at in [0, 500_000, 900_000] {
+            let mut s = TcpStream::connect(("127.0.0.1", proxy.port())).await.unwrap();
+            let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes={at}-\r\n\r\n");
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut head = vec![0u8; 512];
+            let n = s.read(&mut head).await.unwrap();
+            assert!(String::from_utf8_lossy(&head[..n]).starts_with("HTTP/1.1 206"));
+            assert!(live.load(Ordering::SeqCst) >= 1);
+            drop(s);
+        }
+        for _ in 0..100 {
+            if live.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(live.load(Ordering::SeqCst), 0, "no reader outlives its connection");
     }
 
     #[tokio::test]

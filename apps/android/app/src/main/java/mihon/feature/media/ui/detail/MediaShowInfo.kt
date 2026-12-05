@@ -91,6 +91,10 @@ class MediaShowInfo(network: NetworkHelper, private val tvTrackers: TvTrackers) 
         }
     }
 
+    /** Cinemeta's IMDb id for a title by its exact name and year ([CinemetaClient.searchImdb]). */
+    suspend fun cinemetaImdb(titles: List<String>, year: Int?, movie: Boolean): String? =
+        cinemeta.searchImdb(titles, year, movie)
+
     private suspend fun aniZip(anilistId: Long?, malId: Long?): Map<Int, EpisodeExtra> =
         aniZipJson(anilistId, malId)?.let(EpisodeExtras::fromAniZip).orEmpty()
 

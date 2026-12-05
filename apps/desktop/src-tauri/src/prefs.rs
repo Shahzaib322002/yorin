@@ -163,15 +163,15 @@ impl Default for BackupPrefs {
     }
 }
 
-/// Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). Off until the user turns it on and accepts
-/// the explanation sheet.
+/// Torrent streaming (Settings › Anime, Movies & TV › Torrent streaming). On by default (the owner's call), but a
+/// torrent starts only after the explanation sheet was accepted once. "Only when a VPN is connected" is opt-in.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TorrentPrefs {
     pub enabled: bool,
     /// The one-time explanation sheet was accepted ("Turn on").
     pub acknowledged: bool,
-    /// Torrent streams start only while a VPN is detected (on by default).
+    /// Torrent streams start only while a VPN is detected (off by default).
     pub require_vpn: bool,
     /// Upload cap in KB/s; 0 is no upload at all. One of [`UPLOAD_KBPS`].
     pub upload_kbps: u32,
@@ -179,6 +179,14 @@ pub struct TorrentPrefs {
     pub cache_gb: u32,
     /// Keep a torrent's data until Yorin quits (default: delete it when playback ends).
     pub keep_until_quit: bool,
+    /// Set once the on-by-default change was applied to prefs saved while the default was off. A saved section
+    /// without it predates the change, so it reads as false (not the struct default, which is for new installs).
+    #[serde(default)]
+    pub default_on_applied: bool,
+    /// Set once "Only when a VPN is connected" was turned off for prefs saved before it became opt-in (the old
+    /// explanation sheet switched it on when accepted, so a saved "on" wasn't the user's choice). Missing means older.
+    #[serde(default)]
+    pub vpn_default_off_applied: bool,
 }
 
 /// The upload caps offered (KB/s); 0 turns upload off.
@@ -189,12 +197,14 @@ pub const CACHE_GB: [u32; 4] = [1, 2, 5, 10];
 impl Default for TorrentPrefs {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             acknowledged: false,
-            require_vpn: true,
+            require_vpn: false,
             upload_kbps: 0,
             cache_gb: 2,
             keep_until_quit: false,
+            default_on_applied: true,
+            vpn_default_off_applied: true,
         }
     }
 }
@@ -310,9 +320,18 @@ impl CorePrefs {
         if !CACHE_GB.contains(&t.cache_gb) {
             t.cache_gb = 2;
         }
-        // Never on without the explanation having been accepted.
-        if !t.acknowledged {
-            t.enabled = false;
+        // Prefs saved while torrents were off by default: turn them on once, and the VPN rule (then on by default)
+        // off, unless the user had already decided (accepting the sheet means both were choices).
+        if !t.default_on_applied {
+            if !t.acknowledged {
+                t.enabled = true;
+                t.require_vpn = false;
+            }
+            t.default_on_applied = true;
+        }
+        if !t.vpn_default_off_applied {
+            t.require_vpn = false;
+            t.vpn_default_off_applied = true;
         }
         let a = &mut self.auto;
         a.rolling_count = a.rolling_count.clamp(1, 10);
@@ -468,19 +487,44 @@ mod tests {
     }
 
     #[test]
-    fn torrent_streaming_is_off_by_default_and_needs_the_sheet() {
+    fn torrent_streaming_is_on_by_default_behind_the_sheet() {
         let d = CorePrefs::default().torrent;
-        assert!(!d.enabled && d.require_vpn && d.upload_kbps == 0 && d.cache_gb == 2 && !d.keep_until_quit);
+        assert!(
+            d.enabled
+                && !d.acknowledged
+                && !d.require_vpn
+                && d.upload_kbps == 0
+                && d.cache_gb == 2
+                && !d.keep_until_quit
+        );
         let mut p = CorePrefs::default();
-        p.torrent.enabled = true;
         p.torrent.upload_kbps = 500;
         p.torrent.cache_gb = 99;
         let p = p.sanitized();
-        assert!(!p.torrent.enabled, "on only after the sheet was accepted");
         assert_eq!((p.torrent.upload_kbps, p.torrent.cache_gb), (0, 2));
-        let mut ok = CorePrefs::default();
-        ok.torrent.enabled = true;
-        ok.torrent.acknowledged = true;
-        assert!(ok.sanitized().torrent.enabled);
+        // Saved while the default was off and never decided: turned on once.
+        let old: CorePrefs =
+            serde_json::from_str(r#"{"torrent": {"enabled": false, "acknowledged": false, "requireVpn": true}}"#)
+                .unwrap();
+        let old = old.sanitized();
+        assert!(old.torrent.enabled && !old.torrent.require_vpn && old.torrent.default_on_applied);
+        // Accepted with the VPN rule (the old sheet switched it on): turned off once.
+        let vpn: CorePrefs =
+            serde_json::from_str(r#"{"torrent": {"enabled": true, "acknowledged": true, "requireVpn": true}}"#)
+                .unwrap();
+        let vpn = vpn.sanitized();
+        assert!(!vpn.torrent.require_vpn && vpn.torrent.vpn_default_off_applied);
+        // Switched on again after that: stays on.
+        let mut on = vpn;
+        on.torrent.require_vpn = true;
+        assert!(on.sanitized().torrent.require_vpn);
+        // Turned off after reading the sheet: stays off.
+        let chosen: CorePrefs =
+            serde_json::from_str(r#"{"torrent": {"enabled": false, "acknowledged": true}}"#).unwrap();
+        assert!(!chosen.sanitized().torrent.enabled);
+        // And once applied, a later "off" sticks even without the sheet.
+        let mut off = CorePrefs::default();
+        off.torrent.enabled = false;
+        assert!(!off.sanitized().torrent.enabled);
     }
 }

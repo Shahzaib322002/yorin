@@ -58,11 +58,13 @@ import mihon.feature.media.tracking.tv.TvRec
 import mihon.feature.media.ui.MediaLibrarySort
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.detail.MediaDetailScreen
+import mihon.feature.media.ui.library.ContinueWatchingHides
 import mihon.feature.media.ui.library.MediaLibraryEntry
 import mihon.feature.media.ui.library.MediaLibraryGrouping
 import mihon.feature.media.ui.library.MediaLibraryViewModel
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.remainingText
+import mihon.feature.media.ui.library.rememberContinueHidden
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Explore
 import shiori.domain.media.model.Media
@@ -88,7 +90,7 @@ class TvItems(
     /** Plays where the user left off; the page instead when that fails (source gone, nothing stored yet). */
     fun resume(entry: MediaLibraryEntry) {
         scope.launch {
-            runCatching { context.appGraph.mediaPlaybackLauncher.play(context, entry.media, entry.resume?.id) }
+            runCatching { context.appGraph.mediaPlaybackLauncher.pressPlay(context, entry.media, entry.resume?.id) }
                 .onFailure { details(entry.media) }
         }
     }
@@ -108,7 +110,10 @@ class TvItems(
         onClick = { details(entry.media) },
     )
 
-    /** A Continue watching card: plays right away; a long press opens the page. */
+    /** The Continue watching card whose menu (Open page, Remove) is open. */
+    var menuFor by mutableStateOf<MediaLibraryEntry?>(null)
+
+    /** A Continue watching card: plays right away; a long press offers its page and removing it from the row. */
     fun continuing(entry: MediaLibraryEntry): TvItem {
         val episode = entry.resume
         return TvItem(
@@ -124,7 +129,7 @@ class TvItems(
             },
             progress = episode?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs },
             accent = accent(entry.media.kind),
-            onLongClick = { details(entry.media) },
+            onLongClick = { menuFor = entry },
             onClick = { resume(entry) },
         )
     }
@@ -146,18 +151,28 @@ class TvItems(
         onClick = { catalog.open(media) },
     )
 
-    fun stremio(item: StremioMetaPreview, eyebrow: String? = null) = TvItem(
+    fun stremio(item: StremioMetaPreview, eyebrow: String? = null): TvItem {
+        val anime = context.appGraph.animeDetector.knownAnime(item.id.substringBefore(':'))
+        return stremioItem(item, eyebrow, anime)
+    }
+
+    private fun stremioItem(item: StremioMetaPreview, eyebrow: String?, anime: Boolean) = TvItem(
         key = "stremio:${item.type}:${item.id}",
         title = item.name,
         image = item.poster,
         backdrop = item.background,
         meta = meta(
+            context.stringResource(MR.strings.media_kind_anime).takeIf { anime },
             item.releaseInfo,
             item.imdbRating?.let { context.stringResource(MR.strings.tvui_rating, it.toString()) },
             item.genres.take(2).joinToString(", "),
         ),
         description = item.description,
-        accent = if (item.type == "movie") TvAccents.Movies else TvAccents.Shows,
+        accent = when {
+            anime -> TvAccents.Anime
+            item.type == "movie" -> TvAccents.Movies
+            else -> TvAccents.Shows
+        },
         eyebrow = eyebrow,
         onClick = { navigator.push(MediaDetailScreen(MediaSources.STREMIO_ID, item.ref.url, item.name, item.poster)) },
     )
@@ -210,7 +225,27 @@ fun rememberTvItems(): TvItems {
     val navigator = LocalNavigator.currentOrThrow
     val scope = rememberCoroutineScope()
     val catalog = rememberCatalogActions()
-    return remember(navigator, catalog) { TvItems(context, navigator, scope, catalog) }
+    val items = remember(navigator, catalog) { TvItems(context, navigator, scope, catalog) }
+    items.menuFor?.let { entry ->
+        TvChoicePanel(
+            title = entry.media.title,
+            choices = listOf(
+                "open" to stringResource(MR.strings.media_continue_open_page),
+                "remove" to stringResource(MR.strings.media_continue_remove),
+            ),
+            current = null,
+            onDismissRequest = { items.menuFor = null },
+        ) { choice ->
+            items.menuFor = null
+            if (choice == "open") {
+                navigator.push(MediaDetailScreen(entry.media.sourceId, entry.media.url, entry.media.title))
+            } else {
+                val hidden = context.appGraph.mediaPreferences.continueHidden
+                hidden.set(ContinueWatchingHides.hide(hidden.get(), entry.media.id, System.currentTimeMillis()))
+            }
+        }
+    }
+    return items
 }
 
 /** AniList descriptions come with HTML. */
@@ -246,12 +281,13 @@ internal fun libraryState(): MediaLibraryViewModel.State {
 internal fun MediaLibraryViewModel.State.ofMode(mode: MediaMode) =
     entries.filter { MediaLibraryGrouping.matches(it.media, mode) }
 
-internal fun MediaLibraryViewModel.State.continuing(mode: MediaMode?) =
+internal fun MediaLibraryViewModel.State.continuing(mode: MediaMode?, hidden: Map<Long, Long>) =
     MediaLibraryGrouping.continueWatching(
         ungrouped.filter {
             mode == null ||
                 MediaLibraryGrouping.matches(it.media, mode)
         },
+        hidden = hidden,
     )
 
 private fun recent(entries: List<MediaLibraryEntry>) =
@@ -287,7 +323,7 @@ fun TvHomePage() {
     val continueLabel = stringResource(MR.strings.media_continue_watching)
     val featuredLabel = stringResource(MR.strings.discover_row_featured)
     val trendingLabel = stringResource(MR.strings.discover_row_trending)
-    val continuing = library.continuing(null).filter {
+    val continuing = library.continuing(null, rememberContinueHidden()).filter {
         (animeOn || it.media.kind !in MediaMode.ANIME.kinds) &&
             (moviesOn || it.media.kind !in MediaMode.MOVIES_TV.kinds)
     }
@@ -360,7 +396,7 @@ fun TvAnimePage() {
         TvRowData(
             "continue",
             stringResource(MR.strings.media_continue_watching),
-            library.continuing(MediaMode.ANIME).map(items::continuing),
+            library.continuing(MediaMode.ANIME, rememberContinueHidden()).map(items::continuing),
             wide = true,
         ),
     ) + libraryRows(library, MediaMode.ANIME, items) +
@@ -391,7 +427,7 @@ fun TvMoviesPage() {
         TvRowData(
             "continue",
             stringResource(MR.strings.media_continue_watching),
-            library.continuing(MediaMode.MOVIES_TV).map(items::continuing),
+            library.continuing(MediaMode.MOVIES_TV, rememberContinueHidden()).map(items::continuing),
             wide = true,
         ),
     ) + libraryRows(library, MediaMode.MOVIES_TV, items) +

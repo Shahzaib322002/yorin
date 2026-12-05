@@ -107,24 +107,16 @@ fn mapping_precedence_and_imdb_numbering() {
 fn capability_and_defaults() {
     let streams = Manifest::parse(&fixture("stream_addon_manifest.json")).unwrap();
     assert_eq!(anime::support(&streams), Support::Kitsu, "resource-level idPrefixes");
-    assert!(anime::use_for_anime(&streams, None));
-    assert!(!anime::use_for_anime(&streams, Some(false)));
 
     let imdb_only = manifest(
         r#"{"id":"x.imdb","name":"IMDb only","types":["movie","series"],"idPrefixes":["tt"],"resources":["stream"]}"#,
     );
     assert_eq!(anime::support(&imdb_only), Support::ImdbOnly);
-    assert!(
-        !anime::use_for_anime(&imdb_only, None),
-        "IMDb-only is off until switched on"
-    );
-    assert!(anime::use_for_anime(&imdb_only, Some(true)));
 
     let cinemeta = manifest(
         r#"{"id":"com.linvo.cinemeta","name":"Cinemeta","types":["movie","series"],"idPrefixes":["tt"],"resources":["catalog","meta"]}"#,
     );
     assert_eq!(anime::support(&cinemeta), Support::None);
-    assert!(!anime::use_for_anime(&cinemeta, Some(true)));
 
     let anime_type = manifest(
         r#"{"id":"x.anime","name":"Anime only","types":["anime"],"resources":[{"name":"stream","types":["anime"],"idPrefixes":["kitsu"]}]}"#,

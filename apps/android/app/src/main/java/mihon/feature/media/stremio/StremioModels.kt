@@ -102,6 +102,9 @@ data class StremioStream(
     val videoSize: Long?,
     val videoHash: String?,
     val subtitles: List<StremioSubtitle>,
+    /** A torrent's file index (`fileIdx`) and its `sources` (`tracker:<url>`, `dht:<hash>`). */
+    val fileIdx: Int? = null,
+    val sources: List<String> = emptyList(),
 )
 
 /** `type/id`, how Stremio entries are stored in the library (`media.url`). */
@@ -234,6 +237,8 @@ object StremioParser {
             videoSize = (hints?.get("videoSize") as? JsonPrimitive)?.longOrNull,
             videoHash = hints?.text("videoHash"),
             subtitles = subtitleList(obj["subtitles"]),
+            fileIdx = obj.int("fileIdx"),
+            sources = obj.strings("sources"),
         ).takeIf { it.url != null || it.ytId != null || it.externalUrl != null || it.infoHash != null }
     }
 

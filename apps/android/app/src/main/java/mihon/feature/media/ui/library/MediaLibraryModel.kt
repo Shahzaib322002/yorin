@@ -97,9 +97,13 @@ object MediaLibraryGrouping {
         }
     }
 
-    /** Continue watching: started, unfinished entries, most recent first. */
-    fun continueWatching(entries: List<MediaLibraryEntry>, limit: Int = 12): List<MediaLibraryEntry> =
-        entries.filter { it.resume != null && it.lastWatched > 0 }
+    /** Continue watching: started, unfinished entries, most recent first, without the ones the user [hidden]. */
+    fun continueWatching(
+        entries: List<MediaLibraryEntry>,
+        limit: Int = 12,
+        hidden: Map<Long, Long> = emptyMap(),
+    ): List<MediaLibraryEntry> =
+        ContinueWatchingHides.visible(entries.filter { it.resume != null && it.lastWatched > 0 }, hidden)
             .sortedByDescending { it.lastWatched }
             .take(limit)
 

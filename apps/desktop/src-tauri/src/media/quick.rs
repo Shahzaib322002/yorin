@@ -37,7 +37,7 @@ impl ReleaseKey {
         ReleaseKey {
             provider: r.provider_id.clone(),
             group: name.as_deref().and_then(release_group),
-            info_hash: r.torrent.as_ref().map(|t| t.info_hash.to_lowercase()),
+            info_hash: r.torrent().map(|t| t.info_hash.to_lowercase()),
             pattern: name.as_deref().map(name_pattern),
             resolution: resolution(r),
             p2p: r.is_p2p(),

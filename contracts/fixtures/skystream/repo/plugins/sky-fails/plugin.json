@@ -1,0 +1,10 @@
+{
+  "packageName": "test.yorin.sky.fails",
+  "name": "Sky Fails",
+  "version": 1,
+  "baseUrl": "https://fails.sky.example.test",
+  "description": "Always fails",
+  "authors": ["Yorin"],
+  "languages": ["en"],
+  "categories": []
+}

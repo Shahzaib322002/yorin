@@ -56,12 +56,10 @@ struct MediaBrowseView: View {
                 Button { showingExtensions = true } label: {
                     Image(systemName: "shippingbox")
                 }
-                .accessibilityLabel("Extensions & Add-ons")
+                .accessibilityLabel("Sources")
             }
         }
-        .sheet(isPresented: $showingExtensions) {
-            NavigationStack { MediaExtensionsView(initialSegment: mode == .moviesTV ? .addons : .sources) }
-        }
+        .pushesSources($showingExtensions, route: .mediaSourcesHub)
         .task {
             await app.media.start()
             #if DEBUG
@@ -84,15 +82,18 @@ struct MediaBrowseView: View {
                         ContentUnavailableView {
                             Label("No anime sources yet", systemImage: "play.tv")
                         } description: {
-                            Text("Install a source from Extensions & Add-ons to start watching.")
+                            Text("Install a source from Sources to start watching.")
                         } actions: {
-                            Button("Extensions & Add-ons") { showingExtensions = true }
+                            Button("Sources") { showingExtensions = true }
                                 .buttonStyle(.borderedProminent)
                                 .buttonBorderShape(.capsule)
                         }
                         .listRowBackground(Color.clear)
                     }
                 }
+                // Jellyfin / Emby servers and shared folders, each opening its library.
+                MediaServersBrowseSection()
+                MediaSharesBrowseSection()
                 section("Our sources", sources.filter(\.isVerified))
                 section("From external repos", sources.filter { !$0.isVerified })
                 AnimeAddonsSection { showingExtensions = true }
@@ -179,7 +180,7 @@ struct MediaSourceIcon: View {
     }
 }
 
-/// Anime › Sources › Add-ons: the installed Stremio add-ons that take anime ids, each with "Use for anime"
+/// Anime › Sources › Add-ons: the installed Stremio add-ons that take anime ids, all of them asked for anime
 /// (`docs/stremio-anime.md`). Left out when none does.
 struct AnimeAddonsSection: View {
     let manage: () -> Void
@@ -200,13 +201,6 @@ struct AnimeAddonsSection: View {
                                 .foregroundStyle(addon.ref.needsSetup ? .orange : .secondary)
                                 .lineLimit(1)
                         }
-                        Spacer()
-                        Toggle("Use for anime", isOn: Binding(
-                            get: { hub.usesForAnime(addon.manifest) },
-                            set: { hub.setUsesForAnime(addon.manifest, $0) }
-                        ))
-                        .labelsHidden()
-                        .disabled(!addon.ref.isUsable)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -243,6 +237,8 @@ struct StremioSourcesList: View {
     var body: some View {
         let hub = app.media.stremio
         List {
+            MediaServersBrowseSection()
+            MediaSharesBrowseSection()
             Section {
                 ForEach(hub.addons) { addon in
                     NavigationLink(value: Route.stremioAddon(key: addon.key)) {

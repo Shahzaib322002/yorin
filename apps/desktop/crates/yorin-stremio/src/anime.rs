@@ -1,5 +1,5 @@
 //! Stremio add-ons for anime (`docs/stremio-anime.md`): AniList/MAL ids → the Kitsu id (Kitsu's own mappings API)
-//! and the IMDb id with TVDB numbering (ani.zip), which add-ons answer anime ids, the "Use for anime" default, and the
+//! and the IMDb id with TVDB numbering (ani.zip), which add-ons answer anime ids (every one that does is asked; there is no switch), and the
 //! id each add-on is asked for (the first of [`crate::bridge::video_refs`] its manifest answers).
 
 use std::{sync::atomic::Ordering, time::Duration};
@@ -116,6 +116,17 @@ pub fn anizip_is_movie(data: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
+/// ani.zip's `mappings.themoviedb_id` (a string or a number; digits only).
+pub fn anizip_tmdb(data: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(data).ok()?;
+    let id = match &v["mappings"]["themoviedb_id"] {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then_some(id)
+}
+
 /// What the library knows about an anime entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Known {
@@ -131,6 +142,8 @@ pub struct Known {
 #[derive(Debug, Clone, Default)]
 pub struct AnimeIds {
     pub ids: Ids,
+    /// ani.zip's `themoviedb_id` (the TMDB TV show, or the movie), for plugins, which take TMDB ids.
+    pub tmdb: Option<String>,
     pub movie: bool,
     pub mapper: Option<EpisodeMapper>,
 }
@@ -153,6 +166,7 @@ pub fn combine(known: &Known, kitsu: Option<&KitsuEntry>, anizip: Option<&[u8]>)
             mal: known.mal.or(az.mal),
             imdb: az.imdb,
         },
+        tmdb: anizip.and_then(anizip_tmdb),
         movie: known.movie || kitsu.is_some_and(KitsuEntry::is_movie) || anizip.is_some_and(anizip_is_movie),
         mapper,
     }
@@ -239,13 +253,6 @@ pub enum Support {
     None,
 }
 
-impl Support {
-    /// "Use for anime" before the user touches it: on for Kitsu ids, off for IMDb only.
-    pub fn default_on(self) -> bool {
-        self == Self::Kitsu
-    }
-}
-
 const ANIME_TYPES: [&str; 3] = ["series", "anime", "movie"];
 
 /// Whether this manifest's `stream` resource answers anime ids (the resource's own types and id prefixes, else the
@@ -259,12 +266,6 @@ pub fn support(manifest: &Manifest) -> Support {
     } else {
         Support::None
     }
-}
-
-/// Whether the add-on is on for anime: the user's choice when there is one, else the default.
-pub fn use_for_anime(manifest: &Manifest, stored: Option<bool>) -> bool {
-    let s = support(manifest);
-    s != Support::None && stored.unwrap_or(s.default_on())
 }
 
 /// Each usable add-on that is on for anime (`on(addon)`) and answers one of `refs`, in position order, with the ref
@@ -294,5 +295,21 @@ mod tests {
         );
         assert!(kitsu_mapping_url(Site::Mal, 1).contains("myanimelist%2Fanime"));
         assert_eq!(anizip_url(Site::Mal, 5), "https://api.ani.zip/mappings?mal_id=5");
+    }
+
+    #[test]
+    fn anizip_tmdb_ids() {
+        let body = br#"{"mappings":{"themoviedb_id":"324502","type":"TV"}}"#;
+        assert_eq!(anizip_tmdb(body).as_deref(), Some("324502"));
+        assert_eq!(
+            anizip_tmdb(br#"{"mappings":{"themoviedb_id":1234}}"#).as_deref(),
+            Some("1234")
+        );
+        assert_eq!(anizip_tmdb(br#"{"mappings":{"themoviedb_id":"tv/1"}}"#), None);
+        assert_eq!(anizip_tmdb(br#"{"mappings":{}}"#), None);
+        assert_eq!(
+            combine(&Known::default(), None, Some(body)).tmdb.as_deref(),
+            Some("324502")
+        );
     }
 }

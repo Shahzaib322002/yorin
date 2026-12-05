@@ -6,7 +6,11 @@ WasmKit (https://github.com/swiftwasm/WasmKit)
   dependency, with its dependency swift-system, Apache License 2.0).
 
 SwiftSoup (https://github.com/scinfu/SwiftSoup) - MIT License.
+SMBClient 0.3.1 (https://github.com/kishikawakatsumi/SMBClient) - MIT License, Copyright (c) 2024 Kishikawa
+  Katsumi. SMB 2/3 client for shared folders (Swift package dependency).
 GRDB.swift (https://github.com/groue/GRDB.swift) - MIT License.
+crypto-js 4.2.0 (https://github.com/brix/crypto-js) - MIT License. Bundled unmodified for Nuvio-format
+  plugins (MangaKit/Sources/MediaRuntime/Resources/crypto-js.js, licence next to it).
 
 aidoku-rs (https://github.com/Aidoku/aidoku-rs)
   MIT License, Copyright (c) 2022-2025 Skittyblock. Its WebAssembly import and export

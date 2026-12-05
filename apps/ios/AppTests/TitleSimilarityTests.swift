@@ -1,3 +1,4 @@
+import MediaCore
 import Testing
 @testable import Tachiyomi
 
@@ -82,8 +83,8 @@ struct TitleSimilarityTests {
             tracker: .aniList, id: 1, title: "Attack on Titan", cover: nil, format: nil, status: nil,
             chapters: nil, summary: nil, url: "", altTitles: ["Shingeki no Kyojin"]
         )
-        #expect(TitleSimilarity.score(title: "Shingeki no Kyojin", media: media) == 100)
-        #expect(TitleSimilarity.score(title: "Shingeki", alternatives: ["Attack on Titan"], media: media) == 100)
+        #expect(LibraryMatch.rank([media], title: "Shingeki no Kyojin").best?.score == 100)
+        #expect(LibraryMatch.rank([media], title: "Shingeki", alternatives: ["Attack on Titan"]).best?.score == 100)
     }
 
     @Test func ratiosMatchRapidfuzz() {

@@ -27,10 +27,16 @@ yorin-core = { path = "../crates/yorin-core" }
 yorin-db = { path = "../crates/yorin-db" }
 yorin-js = { path = "../crates/yorin-js" }
 yorin-net = { path = "../crates/yorin-net" }
+yorin-html = { path = "../crates/yorin-html" }
 yorin-media-core = { path = "../crates/yorin-media-core" }
 yorin-media-src = { path = "../crates/yorin-media-src" }
+yorin-nuvio = { path = "../crates/yorin-nuvio" }
 yorin-stremio = { path = "../crates/yorin-stremio" }
+yorin-jellyfin = { path = "../crates/yorin-jellyfin" }
+yorin-shares = { path = "../crates/yorin-shares" }
+yorin-suwayomi = { path = "../crates/yorin-suwayomi" }
 yorin-torrent = { path = "../crates/yorin-torrent" }
+yorin-torbox = { path = "../crates/yorin-torbox" }
 yorin-track = { path = "../crates/yorin-track" }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -2,19 +2,25 @@ package eu.kanade.tachiyomi.ui.player
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
+import mihon.feature.media.core.DebridRef
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.MirrorHealth
+import mihon.feature.media.core.P2PStartRule
 import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.SkipModes
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.SkipType
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubtitleRef
+import mihon.feature.media.core.TorrentRef
+import mihon.feature.media.torrent.TorrentStatus
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -74,6 +80,12 @@ class PlayerViewModelTest {
         resolveKind: (suspend (PlayerEpisode, StreamKind?) -> List<MediaStream>)? = null,
         offersSubAndDub: Boolean = false,
         onKindChosen: (StreamKind) -> Unit = {},
+        onStreamClosed: (MediaStream) -> Unit = {},
+        torrentStatus: (MediaStream) -> Flow<TorrentStatus?> = { flowOf(null) },
+        startOffer: (suspend (PlayerEpisode, MediaStream) -> MediaStream)? = null,
+        torrentWarningSeen: () -> Boolean = { true },
+        onlySource: String? = null,
+        onSourceUnavailable: (PlayerEpisode, String, Boolean) -> Unit = { _, _, _ -> },
     ): PlayerViewModel {
         val session = PlaybackSession(
             mediaId = "m",
@@ -94,6 +106,12 @@ class PlayerViewModelTest {
             resolveKind = resolveKind,
             offersSubAndDub = offersSubAndDub,
             onKindChosen = onKindChosen,
+            onStreamClosed = onStreamClosed,
+            torrentStatus = torrentStatus,
+            startOffer = startOffer,
+            torrentWarningSeen = torrentWarningSeen,
+            onlySource = onlySource,
+            onSourceUnavailable = onSourceUnavailable,
         )
         return PlayerViewModel(
             session = session,
@@ -130,6 +148,129 @@ class PlayerViewModelTest {
         assertEquals(PlayerPhase.FAILED, state.phase)
         assertEquals(3, state.deadEnd?.triedCount)
         assertEquals(listOf("A", "B", "C"), engine.loaded.map { it.first.label })
+    }
+
+    @Test
+    fun `play from the last source never switches to another source`() {
+        val left = mutableListOf<Pair<String, Boolean>>()
+        val vm = viewModel(
+            resolve = { listOf(stream("A"), stream("B", quality = "720p"), stream("B", StreamKind.DUB)) },
+            onlySource = "B",
+            onSourceUnavailable = { _, source, missing -> left += source to missing },
+        )
+        scope.runCurrent()
+        assertEquals("B", engine.loaded.last().first.label)
+        engine.emit(EngineEvent.Error("HTTP 403"))
+        assertEquals("B", engine.loaded.last().first.label)
+        engine.emit(EngineEvent.Error("HTTP 403"))
+        assertEquals(listOf("B", "B"), engine.loaded.map { it.first.label })
+        assertEquals(listOf("B" to false), left)
+        assertEquals(true, vm.sourceUnavailable.value)
+    }
+
+    @Test
+    fun `play from the last source leaves when it lacks the episode`() {
+        val left = mutableListOf<Pair<String, Boolean>>()
+        val vm = viewModel(onlySource = "Z", onSourceUnavailable = { _, source, missing -> left += source to missing })
+        scope.runCurrent()
+        assertEquals(emptyList<String?>(), engine.loaded.map { it.first.label })
+        assertEquals(listOf("Z" to true), left)
+        assertEquals(true, vm.sourceUnavailable.value)
+    }
+
+    @Test
+    fun `a torrent with no peers starts again once, then the add-on's next torrents, at most 3`() {
+        fun offer(hash: String) = MediaStream(
+            url = "magnet:?xt=urn:btih:$hash",
+            quality = "1080p",
+            label = "Seeder",
+            torrent = TorrentRef(hash),
+        )
+        val noPeers = TorrentStatus(TorrentStatus.Phase.FAILED, 0, 0, 0, 0, 0, 0, 0, error = "No peers found")
+        val started = mutableListOf<String>()
+        viewModel(
+            resolve = { listOf(stream("Web"), offer("a"), offer("b"), offer("c"), offer("d")) },
+            startOffer = { _, s ->
+                started += s.torrent!!.infoHash
+                s.copy(url = "http://127.0.0.1:4000/t/${s.torrent!!.infoHash}/v.mkv")
+            },
+            torrentStatus = { flowOf(noPeers) },
+        )
+        scope.runCurrent()
+        engine.emit(EngineEvent.Error("HTTP 503"))
+        scope.runCurrent()
+        assertEquals(listOf("a", "a", "b", "c"), started)
+    }
+
+    @Test
+    fun `a picked torrent plays first, shows its status and is closed when the player moves on`() {
+        val torrent = MediaStream(
+            url = "http://127.0.0.1:4000/t/token/Sintel.mkv",
+            quality = "1080p",
+            label = "Add-on",
+            torrent = TorrentRef("08ada5a7a6183aae1e09d831df6748d566095a10"),
+        )
+        val status = TorrentStatus(TorrentStatus.Phase.STREAMING, 4, 2, 1000, 0, 50, 100, 0)
+        val closed = mutableListOf<MediaStream>()
+        val vm = viewModel(
+            resolve = { listOf(stream("A"), torrent, stream("B")) },
+            onStreamClosed = { closed += it },
+            torrentStatus = { flowOf(status) },
+        )
+        scope.runCurrent()
+        assertEquals(torrent, engine.loaded.last().first)
+        assertEquals(status, vm.state.value.torrent)
+        assertTrue(closed.isEmpty())
+
+        // Before its start deadline a player error loads it again.
+        engine.emit(EngineEvent.Error("HTTP 503"))
+        scope.runCurrent()
+        val loads = engine.loaded.size
+        advance(PlayerViewModel.TORRENT_RELOAD_MS)
+        assertEquals(loads + 1, engine.loaded.size)
+        assertEquals(torrent, engine.loaded.last().first)
+        assertTrue(closed.isEmpty())
+
+        // It failed after the deadline: the web streams follow in rank order, and the torrent is let go.
+        advance(P2PStartRule.TORRENT_START_MS)
+        engine.emit(EngineEvent.Error("HTTP 503"))
+        scope.runCurrent()
+        assertEquals("A", engine.loaded.last().first.label)
+        assertEquals(listOf(torrent), closed)
+        assertNull(vm.state.value.torrent)
+
+        vm.release()
+        assertEquals("A", closed.last().label)
+    }
+
+    @Test
+    fun `a TorBox stream plays before P2P torrents, without the torrent explanation`() {
+        val ref = TorrentRef("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", 1)
+        val p2p = MediaStream(
+            url = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10",
+            quality = "2160p",
+            label = "Add-on",
+            torrent = TorrentRef("08ada5a7a6183aae1e09d831df6748d566095a10"),
+        )
+        val torBox = MediaStream(
+            url = "yorin-torbox://${ref.infoHash}/1",
+            quality = "1080p",
+            label = "TorBox · Add-on",
+            debrid = DebridRef("TB", ref),
+        )
+        val started = mutableListOf<MediaStream>()
+        val vm = viewModel(
+            resolve = { listOf(p2p, torBox) },
+            startOffer = { _, offer ->
+                started += offer
+                offer.copy(url = "https://cdn.example.invalid/dl/Harbor.Lights.S01E02.mkv")
+            },
+            torrentWarningSeen = { false },
+        )
+        scope.runCurrent()
+        assertEquals(listOf(torBox), started)
+        assertEquals("https://cdn.example.invalid/dl/Harbor.Lights.S01E02.mkv", engine.loaded.last().first.url)
+        assertNull(vm.state.value.torrentConsent)
     }
 
     @Test
@@ -585,8 +726,9 @@ class PlayerViewModelTest {
             },
         )
         scope.runCurrent()
+        // Anime asks the add-ons while the first stream starts: their streams are listed before anything failed.
+        assertEquals(listOf("A", "B"), vm.state.value.streams.map { it.label })
         engine.emit(EngineEvent.Error("HTTP 403"))
-        assertEquals(PlayerPhase.RESOLVING, vm.state.value.phase)
         scope.runCurrent()
         assertEquals(listOf("A", "B"), engine.loaded.map { it.first.label })
         assertTrue(vm.state.value.toast is PlayerToast.TryingNext)

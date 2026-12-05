@@ -35,7 +35,10 @@ import mihon.feature.media.stremio.StremioMetaPreview
 import mihon.feature.media.stremio.StremioSearchSection
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.detail.MediaDetailScreen
-import mihon.feature.media.ui.search.MediaSearchRanking
+import mihon.feature.media.ui.search.MediaSearchViewModel
+import mihon.feature.media.ui.search.SearchCard
+import mihon.feature.media.ui.search.SearchSection
+import mihon.feature.media.ui.search.searchSection
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Movie
 import mihon.icons.materialsymbols.rounded.TravelExplore
@@ -47,64 +50,37 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.GroupedSectionHeader
 
 /**
- * The Search tab's Movies & TV scope: every add-on catalog that takes a search, asked once typing pauses. The best
- * hit of the first catalog is the top match; then one carousel per catalog ("Movies · Cinemeta").
+ * The Search tab's Movies & TV scope: every add-on catalog that takes a search (asked by [MediaSearchViewModel]).
+ * The best hit of the first catalog is the top match; then In your library, Movies and TV shows, each add-on's
+ * results merged into its type.
  */
 @Composable
-fun StremioSearchResults(query: String, contentPadding: PaddingValues) {
+fun StremioSearchResults(
+    state: MediaSearchViewModel.State,
+    sections: List<Pair<SearchSection, List<SearchCard>>>,
+    contentPadding: PaddingValues,
+    onSeeAll: (SearchSection) -> Unit,
+) {
     val navigator = LocalNavigator.currentOrThrow
-    val provider = LocalContext.current.appGraph.stremioProvider
-    var results by remember { mutableStateOf<List<Pair<StremioSearchSection, List<StremioMetaPreview>>>?>(null) }
-    var searchedFor by remember { mutableStateOf("") }
-
-    LaunchedEffect(query) {
-        val text = query.trim()
-        if (text.isEmpty()) {
-            results = null
-            searchedFor = ""
-            return@LaunchedEffect
-        }
-        delay(MediaSearchRanking.SEARCH_DEBOUNCE_MS)
-        results = null
-        searchedFor = text
-        results = provider.search(text)
-    }
     val open: (StremioMetaPreview) -> Unit = {
         navigator.push(MediaDetailScreen(MediaSources.STREMIO_ID, it.ref.url, it.name, it.poster))
     }
-    val list = results
+    val list = state.stremio
     when {
-        searchedFor.isEmpty() -> EmptyScreen(
-            message = stringResource(MR.strings.stremio_search_hint),
-            icon = MaterialSymbols.Rounded.TravelExplore,
-            modifier = Modifier.padding(contentPadding),
-        )
         list == null -> LoadingScreen(Modifier.padding(contentPadding))
-        list.isEmpty() -> EmptyScreen(
+        sections.isEmpty() -> EmptyScreen(
             message = stringResource(MR.strings.no_results_found),
             icon = MaterialSymbols.Rounded.Movie,
             modifier = Modifier.padding(contentPadding),
         )
-        else -> LazyColumn(
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + 16.dp,
-            ),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val top = list.first().second.first()
-            item(key = "top") {
-                GroupedSectionHeader(stringResource(MR.strings.media_top_match))
-                TopMatch(top) { open(top) }
-            }
-            items(list, key = { (section, _) -> section.addon.key + section.catalog.key }) { (section, items) ->
-                Column(Modifier.padding(top = 8.dp)) {
-                    GroupedSectionHeader(
-                        listOf(typeLabel(section.catalog.type), section.addon.name).joinToString(" · "),
-                    )
-                    StremioPosterRow(items, open)
+        else -> LazyColumn(contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
+            list.firstOrNull { it.second.isNotEmpty() }?.second?.first()?.let { top ->
+                item(key = "top") {
+                    GroupedSectionHeader(stringResource(MR.strings.media_top_match))
+                    TopMatch(top) { open(top) }
                 }
             }
+            sections.forEach { (section, cards) -> searchSection(section, cards, onSeeAll) }
         }
     }
 }
@@ -136,9 +112,10 @@ private fun TopMatch(item: StremioMetaPreview, onClick: () -> Unit) {
             )
             Text(
                 listOfNotNull(
-                    when (item.type) {
-                        "movie" -> stringResource(MR.strings.stremio_movie)
-                        "series" -> stringResource(MR.strings.stremio_show)
+                    when {
+                        rememberStremioAnime(item) -> stringResource(MR.strings.media_kind_anime)
+                        item.type == "movie" -> stringResource(MR.strings.stremio_movie)
+                        item.type == "series" -> stringResource(MR.strings.stremio_show)
                         else -> typeLabel(item.type)
                     },
                     item.releaseInfo,

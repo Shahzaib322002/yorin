@@ -66,33 +66,63 @@ public struct EpisodeCandidate: Sendable, Hashable {
     public var number: Double
     public var playable: Bool
     public var filler: Bool
+    /// 1, 2, 3… regular seasons, 0 Specials, -1 none (absolute numbering).
+    public var season: Int
 
-    public init(id: String, number: Double, playable: Bool = true, filler: Bool = false) {
+    public init(id: String, number: Double, playable: Bool = true, filler: Bool = false, season: Int = -1) {
         self.id = id
         self.number = number
         self.playable = playable
         self.filler = filler
+        self.season = season
     }
 }
 
 public enum NextEpisodeRule {
-    /// The next playable episode after `currentId` by number (ties keep list order). With `skipFiller`, filler is
-    /// passed over unless only filler remains, in which case the first playable one is returned rather than stopping.
+    /// The next playable episode after `currentId`: the following one in the same season, then the first of the next
+    /// season (seasons ascending, episodes without a season after them, ties keep list order). Specials (season 0)
+    /// only follow specials, and nothing else follows them. With `skipFiller`, filler is passed over unless only
+    /// filler remains, in which case the first playable one is returned rather than stopping.
     public static func next(
         after currentId: String,
         in episodes: [EpisodeCandidate],
         skipFiller: Bool
     ) -> EpisodeCandidate? {
-        let ordered = episodes.enumerated()
-            .sorted {
-                $0.element.number != $1.element.number ? $0.element.number < $1.element.number : $0.offset < $1.offset
-            }
-            .map(\.element)
-        guard let index = ordered.firstIndex(where: { $0.id == currentId }) else { return nil }
+        guard let (ordered, index) = watchingOrder(around: currentId, in: episodes) else { return nil }
         let following = ordered[(index + 1)...].filter(\.playable)
         if skipFiller, let canon = following.first(where: { !$0.filler }) {
             return canon
         }
         return following.first
+    }
+
+    /// The episode before `currentId` in the same watching order (specials only among specials).
+    public static func previous(before currentId: String, in episodes: [EpisodeCandidate]) -> EpisodeCandidate? {
+        guard let (ordered, index) = watchingOrder(around: currentId, in: episodes), index > 0 else { return nil }
+        return ordered[index - 1]
+    }
+
+    /// The current episode's run (specials, or everything else) in watching order, and the current one's index.
+    private static func watchingOrder(
+        around currentId: String,
+        in episodes: [EpisodeCandidate]
+    ) -> (ordered: [EpisodeCandidate], index: Int)? {
+        guard let current = episodes.first(where: { $0.id == currentId }) else { return nil }
+        let specials = current.season == 0
+        func rank(_ season: Int) -> Int {
+            season < 0 ? Int.max : season
+        }
+        let ordered = episodes.enumerated()
+            .filter { ($0.element.season == 0) == specials }
+            .sorted { lhs, rhs in
+                let (left, right) = (lhs.element, rhs.element)
+                if left.season != right.season {
+                    return rank(left.season) < rank(right.season)
+                }
+                return left.number != right.number ? left.number < right.number : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+        guard let index = ordered.firstIndex(where: { $0.id == currentId }) else { return nil }
+        return (ordered, index)
     }
 }

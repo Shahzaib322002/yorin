@@ -1,0 +1,23 @@
+{
+  "Name": "Harbor Lights",
+  "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "Id": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c",
+  "PremiereDate": "2021-09-03T00:00:00.0000000Z",
+  "EndDate": "2023-11-20T00:00:00.0000000Z",
+  "OfficialRating": "TV-14",
+  "CommunityRating": 8.1,
+  "ProductionYear": 2021,
+  "Status": "Ended",
+  "Overview": "A synthetic series about the keepers of a small harbor's lights.",
+  "Genres": ["Drama", "Mystery"],
+  "Studios": [{ "Name": "Example Network", "Id": "52525252525252525252525252525252" }],
+  "People": [
+    { "Name": "Riley Fixture", "Id": "p4", "Role": "Nell", "Type": "Actor", "PrimaryImageTag": "pp4" },
+    { "Name": "Sam Synthetic", "Id": "p5", "Type": "Writer" }
+  ],
+  "ProviderIds": { "Imdb": "tt0000002", "Tmdb": "200002", "Tvdb": "300003" },
+  "Type": "Series",
+  "UserData": { "PlaybackPositionTicks": 0, "UnplayedItemCount": 2, "Played": false },
+  "ImageTags": { "Primary": "s3ries7e4b" },
+  "BackdropImageTags": ["s3riesb4ck"]
+}

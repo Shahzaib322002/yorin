@@ -273,7 +273,7 @@ private fun DownloadRow(item: MediaDownloadItem, onClick: () -> Unit, onAction: 
         ).joinToString(" · ")
         DownloadPhase.DONE -> listOfNotNull(info.quality, Formatter.formatShortFileSize(context, item.bytes))
             .joinToString(" · ")
-        DownloadPhase.FAILED -> item.error ?: stringResource(MR.strings.media_download_failed)
+        DownloadPhase.FAILED -> downloadErrorText(item.error)
         else -> stringResource(phaseLabel(item.phase))
     }
     Row(

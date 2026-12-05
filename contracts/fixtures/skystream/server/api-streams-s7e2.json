@@ -1,0 +1,9 @@
+{
+  "streams": [
+    {
+      "file": "https://cdn.sky.example.test/s7/s7e2/index.m3u8",
+      "label": "Decoy",
+      "quality": "720p"
+    }
+  ]
+}

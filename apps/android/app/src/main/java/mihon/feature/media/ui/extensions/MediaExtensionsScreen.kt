@@ -15,10 +15,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -31,22 +29,22 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import mihon.feature.jssources.FindRepositoriesButton
+import mihon.feature.media.jellyfin.ui.MediaServersContent
+import mihon.feature.media.nuvio.ui.NuvioPluginsContent
 import mihon.feature.media.runtime.MediaRepoEntry
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.ui.StremioAddonsContent
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.UnverifiedBadge
 import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.rounded.Add
-import mihon.icons.materialsymbols.rounded.Hub
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.Storage
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.GroupedDivider
 import tachiyomi.presentation.core.components.GroupedRow
 import tachiyomi.presentation.core.components.IosSearchField
-import tachiyomi.presentation.core.components.SegmentedPicker
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
@@ -56,31 +54,57 @@ import tachiyomi.presentation.core.theme.GroupedSectionHeader
 import tachiyomi.presentation.core.theme.IosColors
 import java.util.Locale
 
-/** Extensions & Add-ons: media sources from every repository, and Stremio add-ons. */
-class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
+/** The sections of the Sources hub, in its order. */
+enum class SourcesSection { SOURCES, ADDONS, SERVERS, PLUGINS, STREAMING }
+
+/**
+ * Sources: a hub of big cards (anime and manga sources, Stremio add-ons, plugins, your servers and folders, streaming
+ * setup), each saying what it is for and how it stands; a card opens its section. [section] opens one directly, with
+ * its Add sheet when [startAdding].
+ */
+class MediaExtensionsScreen(
+    private val section: SourcesSection? = null,
+    private val startAdding: Boolean = false,
+) : Screen() {
 
     @Composable
     override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        when (val shown = section) {
+            null -> SourcesHub(onOpen = { open, add -> navigator.push(MediaExtensionsScreen(open, add)) })
+            SourcesSection.SOURCES -> SourcesSectionPage()
+            else -> Scaffold(
+                topBar = { AppBar(title = sectionTitle(shown), navigateUp = navigator::pop) },
+            ) { padding ->
+                Column(Modifier.padding(padding)) {
+                    when (shown) {
+                        SourcesSection.ADDONS -> StremioAddonsContent(startAdding)
+                        SourcesSection.SERVERS -> MediaServersContent(startAdding)
+                        SourcesSection.PLUGINS -> NuvioPluginsContent(startAdding)
+                        else -> StreamingSetupContent()
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SourcesSectionPage() {
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = metroViewModel<MediaExtensionsViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
         val repos by viewModel.repositories.collectAsStateWithLifecycle()
-        var segment by rememberSaveable { mutableIntStateOf(initialSegment) }
+        LaunchedEffect(Unit) { if (startAdding) navigator.push(MediaReposScreen()) }
 
         Scaffold(
             topBar = {
                 AppBar(
-                    title = stringResource(MR.strings.media_extensions_title),
+                    title = stringResource(MR.strings.hub_sources),
                     navigateUp = navigator::pop,
                     actions = {
-                        if (segment == 0) {
-                            IconButton(onClick = { navigator.push(MediaReposScreen()) }) {
-                                Icon(MaterialSymbols.Rounded.Storage, stringResource(MR.strings.media_repositories))
-                            }
-                            IconButton(onClick = viewModel::refresh, enabled = !refreshing) {
-                                Icon(MaterialSymbols.Rounded.Refresh, stringResource(MR.strings.action_webview_refresh))
-                            }
+                        IconButton(onClick = viewModel::refresh, enabled = !refreshing) {
+                            Icon(MaterialSymbols.Rounded.Refresh, stringResource(MR.strings.action_webview_refresh))
                         }
                     },
                 )
@@ -88,19 +112,6 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
             snackbarHost = { SnackbarHost(viewModel.snackbar) },
         ) { padding ->
             Column(Modifier.padding(padding)) {
-                SegmentedPicker(
-                    options = listOf(
-                        stringResource(MR.strings.media_segment_sources),
-                        stringResource(MR.strings.media_segment_addons),
-                    ),
-                    selectedIndex = segment,
-                    onSelect = { segment = it },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                if (segment == 1) {
-                    StremioAddonsContent()
-                    return@Column
-                }
                 IosSearchField(
                     query = state.query,
                     onQueryChange = viewModel::search,
@@ -122,7 +133,7 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
                                     viewModel.refresh()
                                 }
                             },
-                            EmptyScreenAction(MR.strings.media_repositories, MaterialSymbols.Rounded.Storage) {
+                            EmptyScreenAction(MR.strings.hub_manage_repositories, MaterialSymbols.Rounded.Storage) {
                                 navigator.push(MediaReposScreen())
                             },
                         ),
@@ -134,6 +145,8 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
                     )
                     else -> SourcesList(
                         state = state,
+                        repositories = repos.size,
+                        onRepositories = { navigator.push(MediaReposScreen()) },
                         onInstall = viewModel::install,
                         onUpdate = viewModel::update,
                         onUpdateAll = { viewModel.updateAll(state.sections.updates) },
@@ -146,8 +159,21 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
 }
 
 @Composable
+private fun sectionTitle(section: SourcesSection): String = stringResource(
+    when (section) {
+        SourcesSection.SOURCES -> MR.strings.hub_sources
+        SourcesSection.ADDONS -> MR.strings.hub_addons
+        SourcesSection.SERVERS -> MR.strings.hub_servers
+        SourcesSection.PLUGINS -> MR.strings.hub_plugins
+        SourcesSection.STREAMING -> MR.strings.hub_streaming
+    },
+)
+
+@Composable
 private fun SourcesList(
     state: MediaExtensionsViewModel.State,
+    repositories: Int,
+    onRepositories: () -> Unit,
     onInstall: (MediaRepoEntry) -> Unit,
     onUpdate: (MediaRepoEntry) -> Unit,
     onUpdateAll: () -> Unit,
@@ -155,6 +181,16 @@ private fun SourcesList(
 ) {
     val sections = state.sections
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "repositories") {
+            GroupedSection {
+                GroupedRow(
+                    title = stringResource(MR.strings.hub_manage_repositories),
+                    icon = MaterialSymbols.Rounded.Storage,
+                    value = pluralStringResource(MR.plurals.hub_repositories, repositories, repositories),
+                    onClick = onRepositories,
+                )
+            }
+        }
         if (state.broken.isNotEmpty()) {
             item(key = "broken") {
                 GroupedSection(header = stringResource(MR.strings.media_broken_sources)) {

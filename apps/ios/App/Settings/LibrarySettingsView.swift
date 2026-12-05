@@ -30,7 +30,7 @@ struct LibrarySettingsView: View {
                     LabeledContent("Library sections", value: LibrarySectionsView.summary)
                 }
                 NavigationLink(value: Route.smartCategories) {
-                    LabeledContent("Smart categories", value: SmartCategoriesView.summary)
+                    LabeledContent("Categories", value: SmartCategoriesView.summary)
                 }
                 Toggle("Show all categories", isOn: $preferences.showAllCategories)
                 Toggle("Show number of items", isOn: $preferences.categoryItemCounts)

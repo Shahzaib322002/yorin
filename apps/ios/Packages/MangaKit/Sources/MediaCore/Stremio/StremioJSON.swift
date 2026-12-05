@@ -89,7 +89,7 @@ enum StremioJSON {
         (obj?[key] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
     }
 
-    private static func isBool(_ value: NSNumber) -> Bool {
+    static func isBool(_ value: NSNumber) -> Bool {
         CFGetTypeID(value) == CFBooleanGetTypeID()
     }
 

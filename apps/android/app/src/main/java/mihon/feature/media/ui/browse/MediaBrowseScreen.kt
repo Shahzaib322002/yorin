@@ -41,7 +41,9 @@ import mihon.feature.browse.modern.browseOptions
 import mihon.feature.media.discover.schedule.ScheduleScreen
 import mihon.feature.media.discover.ui.DiscoverContent
 import mihon.feature.media.runtime.InstalledMediaSource
-import mihon.feature.media.stremio.ui.AnimeAddonsSection
+import mihon.feature.media.servers.ConnectedServersSection
+import mihon.feature.media.servers.ServerScope
+import mihon.feature.media.servers.rememberServerEntries
 import mihon.feature.media.stremio.ui.StremioSourcesList
 import mihon.feature.media.stremio.ui.TvDiscoverContent
 import mihon.feature.media.ui.MediaChips
@@ -49,6 +51,7 @@ import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.UnverifiedBadge
 import mihon.feature.media.ui.extensions.MediaExtensionsScreen
 import mihon.feature.media.ui.extensions.MediaSourceGroups
+import mihon.feature.media.ui.extensions.SourcesSection
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Hub
@@ -99,7 +102,7 @@ private fun ModernMediaBrowse(mode: MediaMode) {
                                 icon = MaterialSymbols.RoundedFilled.Extension,
                                 iconTint = browseAccent(mode),
                                 onClick = {
-                                    navigator.push(MediaExtensionsScreen(if (mode == MediaMode.MOVIES_TV) 1 else 0))
+                                    navigator.push(MediaExtensionsScreen())
                                 },
                             ),
                         ) + browseOptions(onStyle = { picking = true }, onCustomize = { customizing = true }) +
@@ -152,7 +155,7 @@ private fun TraditionalMediaBrowse(mode: MediaMode) {
                     }
                     IconButton(
                         onClick = {
-                            navigator.push(MediaExtensionsScreen(if (mode == MediaMode.MOVIES_TV) 1 else 0))
+                            navigator.push(MediaExtensionsScreen())
                         },
                     ) {
                         Icon(
@@ -179,7 +182,7 @@ private fun TraditionalMediaBrowse(mode: MediaMode) {
         when {
             mode == MediaMode.MOVIES_TV && discover -> TvDiscoverContent(padding)
             mode == MediaMode.MOVIES_TV -> StremioSourcesList(Modifier.padding(padding)) {
-                navigator.push(MediaExtensionsScreen(1))
+                navigator.push(MediaExtensionsScreen(SourcesSection.ADDONS))
             }
             discover -> DiscoverContent(padding)
             else -> MediaSourcesList(Modifier.padding(padding)) { navigator.push(MediaExtensionsScreen()) }
@@ -199,7 +202,8 @@ private fun MediaSourcesList(modifier: Modifier, onGetSources: () -> Unit) {
         LoadingScreen(modifier)
         return
     }
-    if (loaded.isEmpty()) {
+    val servers = rememberServerEntries(ServerScope.VIDEO)
+    if (loaded.isEmpty() && servers.isEmpty()) {
         EmptyScreen(
             message = stringResource(MR.strings.media_sources_empty),
             description = stringResource(MR.strings.media_sources_empty_description),
@@ -213,6 +217,18 @@ private fun MediaSourcesList(modifier: Modifier, onGetSources: () -> Unit) {
     }
     val groups = MediaSourceGroups.group(loaded.values.toList(), repos, stringResource(MR.strings.media_our_sources))
     LazyColumn(modifier = modifier.fillMaxSize()) {
+        item(key = "servers") { ConnectedServersSection(ServerScope.VIDEO) }
+        if (loaded.isEmpty()) {
+            item(key = "getSources") {
+                GroupedSection {
+                    GroupedRow(
+                        title = stringResource(MR.strings.media_action_get_sources),
+                        icon = MaterialSymbols.Rounded.Storage,
+                        onClick = onGetSources,
+                    )
+                }
+            }
+        }
         groups.forEach { group ->
             item(key = group.title) {
                 GroupedSection(header = group.title) {
@@ -223,7 +239,6 @@ private fun MediaSourcesList(modifier: Modifier, onGetSources: () -> Unit) {
                 }
             }
         }
-        item(key = "stremio-anime") { AnimeAddonsSection() }
         item { Spacer(Modifier.padding(bottom = 24.dp)) }
     }
 }

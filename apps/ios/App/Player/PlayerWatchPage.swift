@@ -6,7 +6,7 @@ struct PlayerWatchPage: View {
     let model: PlayerModel
 
     @State private var synopsisExpanded = false
-    @State private var season: Int?
+    @State private var pickedSeason: Int?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -24,12 +24,13 @@ struct PlayerWatchPage: View {
                         episodesHeader
                     }
                     LazyVStack(spacing: 8) {
-                        ForEach(model.session.showsEpisodes ? shownEpisodes : []) { episode in
+                        ForEach(model.session.showsEpisodes ? seasonList.episodes : []) { episode in
                             PlayerEpisodeRow(
                                 episode: episode,
                                 current: episode.id == model.episode.id,
                                 artwork: model.session.artworkURL,
-                                stillWidth: 140
+                                stillWidth: 140,
+                                showsSeason: seasonList.seasons.isEmpty
                             ) {
                                 Task { await model.play(episode: episode) }
                             }
@@ -41,25 +42,23 @@ struct PlayerWatchPage: View {
                 .padding(.vertical, 18)
             }
             .onAppear {
-                season = model.episode.season
                 proxy.scrollTo(model.episode.id, anchor: .center)
             }
             .onChange(of: model.episode.id) { _, id in
-                season = model.episode.season
+                pickedSeason = nil
                 withAnimation { proxy.scrollTo(id, anchor: .center) }
+            }
+            .onChange(of: pickedSeason) {
+                seasonList.scroll(proxy, playingID: model.episode.id)
             }
         }
         .foregroundStyle(.white)
         .background { PlayerAmbientBackdrop(url: model.session.artworkURL) }
     }
 
-    private var seasons: [Int] {
-        Array(Set(model.episodes.compactMap(\.season))).sorted()
-    }
-
-    private var shownEpisodes: [PlayerEpisode] {
-        guard seasons.count > 1, let season else { return model.episodes }
-        return model.episodes.filter { $0.season == season }
+    /// Season chips (a menu past six) opening on the playing episode's season, Specials last (`EpisodePanelSeasons`).
+    private var seasonList: PlayerSeasonList {
+        PlayerSeasonList(episodes: model.episodes, playing: model.episode, picked: pickedSeason)
     }
 
     private var header: some View {
@@ -101,18 +100,37 @@ struct PlayerWatchPage: View {
         .accessibilityHint(synopsisExpanded ? "Collapses the synopsis" : "Shows the whole synopsis")
     }
 
+    /// Equal tiles, never scrolling sideways (as on Android): all six in a row when each gets 96 points (an iPad),
+    /// else two rows of three.
     private var actions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let tiles = actionTiles
+        return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                chip("gauge.with.needle", model.rate == 1 ? "Speed" : PlayerFormat.rate(model.rate), .speed)
-                chip("captions.bubble", "Audio & Subs", .audioSubtitles)
-                chip("slider.horizontal.3", model.quality.isAuto ? "Quality" : model.quality.label, .quality)
-                chip("server.rack", "Sources", .sources)
-                chip("moon.zzz", model.sleepTimer == nil ? "Sleep" : "Sleep on", .sleepTimer)
-                chip("gearshape", "Settings", .settings)
+                ForEach(tiles.indices, id: \.self) { index in
+                    chip(tiles[index].image, tiles[index].title, tiles[index].sheet).frame(minWidth: 96)
+                }
+            }
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach([0, 3], id: \.self) { start in
+                    GridRow {
+                        ForEach(start ..< min(start + 3, tiles.count), id: \.self) { index in
+                            chip(tiles[index].image, tiles[index].title, tiles[index].sheet)
+                        }
+                    }
+                }
             }
         }
-        .scrollClipDisabled()
+    }
+
+    private var actionTiles: [(image: String, title: String, sheet: PlayerSheet)] {
+        [
+            ("gauge.with.needle", model.rate == 1 ? "Speed" : PlayerFormat.rate(model.rate), .speed),
+            ("captions.bubble", "Audio & Subs", .audioSubtitles),
+            ("slider.horizontal.3", model.quality.isAuto ? "Quality" : model.quality.label, .quality),
+            ("server.rack", "Sources", .sources),
+            ("moon.zzz", model.sleepTimer == nil ? "Sleep" : "Sleep on", .sleepTimer),
+            ("gearshape", "Settings", .settings),
+        ]
     }
 
     @ViewBuilder private var episodesHeader: some View {
@@ -124,28 +142,10 @@ struct PlayerWatchPage: View {
                 .foregroundStyle(.white.opacity(0.55))
         }
         .padding(.top, 4)
-        if seasons.count > 1 {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(seasons, id: \.self) { value in
-                        Button {
-                            Haptics.play(.selection)
-                            season = value
-                        } label: {
-                            Text("Season \(value)")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(season == value ? .black : .white)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(
-                                    season == value ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.12)),
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
+        let list = seasonList
+        if !list.seasons.isEmpty {
+            PlayerSeasonSelector(seasons: list.seasons, shown: list.shown) { pickedSeason = $0 }
+                .id(PlayerSeasonList.selectorID)
         }
     }
 
@@ -153,9 +153,23 @@ struct PlayerWatchPage: View {
         Button {
             model.open(sheet)
         } label: {
-            ReaderControlLabel(systemImage: image, title: title)
+            VStack(spacing: 6) {
+                Image(systemName: image)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(height: 22)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .padding(.horizontal, 4)
+            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 

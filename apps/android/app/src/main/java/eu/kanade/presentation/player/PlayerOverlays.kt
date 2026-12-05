@@ -377,6 +377,8 @@ fun PlayerToastView(toast: PlayerToast?, onUndo: () -> Unit, modifier: Modifier 
     AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         val text = when (toast) {
             is PlayerToast.TryingNext -> stringResource(MR.strings.player_trying_next, toast.label)
+            PlayerToast.P2PRetrying -> stringResource(MR.strings.player_p2p_retrying)
+            is PlayerToast.P2PNext -> stringResource(MR.strings.player_p2p_next, toast.provider)
             is PlayerToast.Skipped -> stringResource(
                 when (toast.type) {
                     SkipType.RECAP -> MR.strings.player_skipped_recap
@@ -391,6 +393,7 @@ fun PlayerToastView(toast: PlayerToast?, onUndo: () -> Unit, modifier: Modifier 
                 toast.tried,
                 toast.current,
             )
+            is PlayerToast.SourceNeedsChoice -> stringResource(MR.strings.player_source_needs_choice, toast.tried)
             is PlayerToast.KindFallback -> stringResource(
                 MR.strings.player_kind_fallback,
                 stringResource(if (toast.wanted == StreamKind.DUB) MR.strings.player_dub else MR.strings.player_sub),

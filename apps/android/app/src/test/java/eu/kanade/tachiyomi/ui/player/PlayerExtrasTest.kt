@@ -52,7 +52,7 @@ class PlayerExtrasTest {
         preferences.cellularStreaming.get() shouldBe CellularStreaming.ALWAYS
         preferences.watchedPercent.get() shouldBe 90
         preferences.doubleTapSeconds.get() shouldBe 10
-        preferences.preferredSubtitleLanguages.get() shouldBe setOf("en")
+        preferences.preferredSubtitleLanguages.get() shouldBe PlayerPreferences.defaultSubtitleLanguages()
         preferences.subtitleStyle() shouldBe SubtitleStyle()
         PlayerSettings().skipModes shouldBe SkipModes(SkipMode.BUTTON, SkipMode.BUTTON, SkipMode.BUTTON)
         PlayerSettings().skipToggles shouldBe SkipToggles()

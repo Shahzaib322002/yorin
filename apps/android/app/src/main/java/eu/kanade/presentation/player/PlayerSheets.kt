@@ -1,10 +1,12 @@
 package eu.kanade.presentation.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,20 +42,39 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.Glass
+import eu.kanade.tachiyomi.ui.player.EpisodePanel
 import eu.kanade.tachiyomi.ui.player.OpenSubtitlesStatus
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerState
 import eu.kanade.tachiyomi.ui.player.ResumeBehaviour
 import eu.kanade.tachiyomi.ui.player.SleepTimer
+import eu.kanade.tachiyomi.ui.player.SubtitleOption
 import eu.kanade.tachiyomi.ui.player.SubtitleOrigin
+import mihon.feature.media.core.MediaLanguage
+import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.StreamKind
+import mihon.feature.media.core.SubtitleCat
+import mihon.feature.media.core.SubtitleLanguageFilter
+import mihon.feature.media.core.offerTorrent
+import mihon.feature.media.ui.detail.StreamFilterChips
+import mihon.feature.media.ui.detail.StreamGroups
+import mihon.feature.media.ui.detail.StreamPicker
+import mihon.feature.media.ui.detail.StreamPickerState
+import mihon.feature.media.ui.detail.StreamRowText
+import mihon.feature.media.ui.detail.bestOf
+import mihon.feature.media.ui.detail.rememberAddonLogos
+import mihon.feature.media.ui.detail.rememberStreamPickerState
+import mihon.feature.media.ui.detail.streamPickerItems
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
+import mihon.icons.materialsymbols.rounded.Folder
 import mihon.icons.materialsymbols.rounded.GraphicEq
+import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.roundedfilled.CheckCircle
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import kotlin.math.roundToInt
@@ -72,6 +94,12 @@ class PlayerSheetActions(
     val resetSubtitleTiming: () -> Unit,
     val searchOpenSubtitles: () -> Unit,
     val startSubtitleSync: () -> Unit,
+    /** Null when SubtitleCat isn't offered. */
+    val searchSubtitleCat: (() -> Unit)? = null,
+    val openSubtitleCatRelease: (SubtitleCat.Release) -> Unit = {},
+    val setAllSubtitleLanguages: (Boolean) -> Unit = {},
+    /** Opens the system file picker for a subtitle file. */
+    val loadSubtitleFile: () -> Unit = {},
     val playEpisode: (PlayerEpisode) -> Unit,
     val switchSource: (String) -> Unit = {},
     val setSleepMinutes: (Int) -> Unit,
@@ -90,9 +118,10 @@ fun PlayerSheetContent(
     actions: PlayerSheetActions,
 ) {
     val listState = rememberLazyListState()
+    val picker = rememberStreamPickerState()
+    val episodePanel = rememberEpisodePanelState(state.episodes, state.episode?.id)
     if (sheet == PlayerSheet.EPISODES) {
-        val index = state.episodes.indexOfFirst { it.id == state.episode?.id }
-        LaunchedEffect(Unit) { if (index > 0) listState.scrollToItem(index) }
+        EpisodePanelScroll(episodePanel, state.episodes, state.episode?.id, listState, before = 0)
     }
     Column(Modifier.fillMaxWidth()) {
         // iOS: an inline navigation title with Done on the trailing side.
@@ -124,11 +153,16 @@ fun PlayerSheetContent(
             when (sheet) {
                 PlayerSheet.SPEED -> speedItems(state, actions)
                 PlayerSheet.QUALITY -> qualityItems(state, actions)
-                PlayerSheet.SOURCES -> sourceItems(state, actions)
+                PlayerSheet.SOURCES -> sourceItems(state, picker, actions)
                 PlayerSheet.AUDIO_SUBS -> audioSubItems(state, actions)
                 PlayerSheet.SUBTITLE_STYLE -> item { SubtitleStyleEditor(preferences, Modifier.padding(top = 8.dp)) }
-                PlayerSheet.EPISODES -> episodeItems(state.episodes, state.episode?.id, state.artworkUrl) {
-                    actions.playEpisode(it)
+                PlayerSheet.EPISODES -> episodePanelItems(
+                    episodePanel,
+                    state.episodes,
+                    state.episode?.id,
+                    state.artworkUrl,
+                ) {
+                    if (it.id != state.episode?.id) actions.playEpisode(it)
                     actions.close()
                 }
                 PlayerSheet.MORE -> moreItems(state, preferences, actions)
@@ -370,7 +404,7 @@ private fun kindLabel(kind: StreamKind): String = when (kind) {
     StreamKind.UNKNOWN -> "?"
 }
 
-private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetActions) {
+private fun LazyListScope.sourceItems(state: PlayerState, picker: StreamPickerState, actions: PlayerSheetActions) {
     if (state.availableKinds.size > 1) {
         header { stringResource(MR.strings.player_version) }
         item {
@@ -383,24 +417,71 @@ private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetAc
             }
         }
     }
-    header { stringResource(MR.strings.player_sources) }
-    itemsIndexed(state.streams) { index, stream ->
-        val active = stream.url == state.activeStream?.url
-        val failed = !active && stream.url in state.triedStreams
-        val details = listOfNotNull(
-            stream.quality,
-            stream.kind.takeIf { it != StreamKind.UNKNOWN }?.let { kindLabel(it) },
-            stream.container.raw.uppercase(),
-            if (failed) stringResource(MR.strings.player_failed_stream) else null,
-        ).joinToString(" · ")
-        CheckRow(
-            title = stream.label ?: stream.quality ?: "#${index + 1}",
-            subtitle = details,
-            selected = active,
-        ) {
+    // Grouped by add-on or server as in the source picker: web streams, then TorBox, then torrents; collapsed to the
+    // best few with filters and a Best match (docs/stream-picker.md), as a list of thousands would clog the sheet.
+    val groups = StreamGroups.indexed(state.streams).map { (name, indices) ->
+        StreamGroups.Server(name.orEmpty(), indices.map(state.streams::get))
+    }
+    val select: (MediaStream) -> Unit = { stream ->
+        val index = state.streams.indexOfFirst { it === stream }
+        if (index >= 0) {
             actions.selectStream(index)
             actions.close()
         }
+    }
+    val sourceRow: @Composable (MediaStream) -> Unit = { stream ->
+        val active = isPlaying(stream, state.activeStream)
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))) {
+            SourceRow(stream = stream, active = active, failed = !active && stream.url in state.triedStreams) {
+                select(stream)
+            }
+        }
+    }
+    val facets = StreamPicker.facets(state.streams, anime = state.availableKinds.size > 1)
+    if (!facets.isEmpty) {
+        item(key = "sources:chips") {
+            StreamFilterChips(facets, picker, contentPadding = PaddingValues(0.dp), labelColor = Color.White)
+        }
+    }
+    val best = bestOf(groups, picker, state.kind)
+    streamPickerItems(
+        groups = groups,
+        state = picker,
+        best = best?.first,
+        bestProvider = best?.second,
+        keyPrefix = "sources",
+        bestRow = { stream, provider ->
+            Column {
+                SheetLabel(stringResource(MR.strings.stream_picker_best_match, provider.ifEmpty { serverOne() }))
+                sourceRow(stream)
+            }
+        },
+        header = { server ->
+            StreamGroupHeader(
+                name = server.name.ifEmpty { serverOne() },
+                logo = rememberAddonLogos()[server.name],
+                qualities = server.qualities,
+            )
+        },
+        row = { _, stream -> sourceRow(stream) },
+        toggle = { label, onClick ->
+            Text(
+                text = label,
+                fontSize = 15.sp,
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        },
+        note = { text -> Text(text, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f)) },
+    )
+    if (state.searching.isNotEmpty()) {
+        note { stringResource(MR.strings.media_still_searching, state.searching.joinToString(", ")) }
+    } else if (state.streams.isEmpty()) {
+        note { stringResource(MR.strings.player_no_streams) }
     }
     if (state.sourceChoices.isNotEmpty()) {
         header { stringResource(MR.strings.player_switch_source) }
@@ -415,6 +496,77 @@ private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetAc
                     },
                     selected = choice.key == state.currentSource,
                 ) { actions.switchSource(choice.key) }
+            }
+        }
+    }
+}
+
+/** A listed torrent stays marked once it started (the player plays it from its loopback or TorBox URL). */
+private fun isPlaying(stream: MediaStream, playing: MediaStream?): Boolean {
+    if (playing == null) return false
+    if (stream.url == playing.url) return true
+    val listed = stream.offerTorrent ?: return false
+    val started = playing.offerTorrent ?: return false
+    return listed.infoHash == started.infoHash && listed.fileIdx == started.fileIdx &&
+        (stream.debrid != null) == (playing.debrid != null)
+}
+
+/** A group's header: the add-on's logo, its name and qualities. */
+@Composable
+private fun StreamGroupHeader(name: String, logo: String?, qualities: String?) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (logo != null) {
+            AsyncImage(
+                model = logo,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = name.uppercase(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.55f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (qualities != null) {
+            Text(
+                text = "  ·  $qualities",
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** One stream in the Sources sheet: quality and chips, facts, release name; the playing one marked. */
+@Composable
+private fun SourceRow(stream: MediaStream, active: Boolean, failed: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (active) Color.White.copy(alpha = 0.1f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StreamRowText(
+            stream = stream,
+            primary = if (failed) Color.White.copy(alpha = 0.55f) else Color.White,
+            secondary = Color.White.copy(alpha = 0.55f),
+            failed = failed,
+            selected = active,
+            modifier = Modifier.weight(1f),
+        )
+        if (active) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 10.dp)) {
+                Icon(MaterialSymbols.RoundedFilled.CheckCircle, contentDescription = null, tint = Color.White)
+                Text(stringResource(MR.strings.player_playing), fontSize = 11.sp, color = Color.White)
             }
         }
     }
@@ -439,42 +591,149 @@ private fun LazyListScope.audioSubItems(state: PlayerState, actions: PlayerSheet
             item { CheckRow(track.label, selected = track.id == state.selectedAudio) { actions.selectAudio(track.id) } }
         }
     }
+    subtitleItems(state, actions)
+}
+
+/**
+ * The subtitle panel, as on iOS: Off, then the tracks grouped by where they come from (Embedded, From the stream,
+ * Online, Custom) with their language flag, the search and "Load file" buttons in their group, then Timing and
+ * Appearance.
+ */
+private fun LazyListScope.subtitleItems(state: PlayerState, actions: PlayerSheetActions) {
     header { stringResource(MR.strings.player_subtitles) }
-    if (state.subtitles.isEmpty()) {
-        note { stringResource(MR.strings.player_no_subtitles) }
-    } else {
-        item {
-            CheckRow(stringResource(MR.strings.player_subtitles_off), selected = state.selectedSubtitle < 0) {
-                actions.selectSubtitle(-1)
-            }
-        }
-        state.subtitles.forEachIndexed { index, option ->
-            item {
-                CheckRow(
-                    title = option.label,
-                    subtitle = when (option.origin) {
-                        SubtitleOrigin.SOURCE -> null
-                        SubtitleOrigin.EMBEDDED -> stringResource(MR.strings.player_subtitle_embedded)
-                        SubtitleOrigin.OPENSUBTITLES -> "OpenSubtitles"
-                    },
-                    selected = index == state.selectedSubtitle,
-                ) { actions.selectSubtitle(index) }
-            }
+    item {
+        CheckRow(stringResource(MR.strings.player_subtitles_off), selected = state.selectedSubtitle < 0) {
+            actions.selectSubtitle(-1)
         }
     }
+    val indexed = state.subtitles.withIndex().toList()
+    fun group(vararg origins: SubtitleOrigin) = indexed.filter { it.value.origin in origins }
+    fun LazyListScope.tracks(list: List<IndexedValue<SubtitleOption>>) = list.forEach { (index, option) ->
+        item {
+            CheckRow(
+                title = subtitleTitle(option),
+                subtitle = when (option.origin) {
+                    SubtitleOrigin.OPENSUBTITLES -> "OpenSubtitles"
+                    SubtitleOrigin.SUBTITLECAT -> "SubtitleCat"
+                    else -> null
+                },
+                selected = index == state.selectedSubtitle,
+            ) { actions.selectSubtitle(index) }
+        }
+    }
+
+    // The chosen "Subtitle languages" list the file's and the stream's tracks too; those without a language go under
+    // Other (docs/subtitle-languages.md).
+    val chosen = state.subtitleLanguages.isNotEmpty()
+    val hidden = SubtitleLanguageFilter.hidden(
+        state.subtitles.map { it.ref.lang },
+        state.selectedSubtitle,
+        state.subtitleLanguages,
+        chosen = chosen,
+        all = state.allSubtitleLanguages,
+    )
+    fun listed(origin: SubtitleOrigin) = group(origin).filter { it.index !in hidden }
+    fun known(list: List<IndexedValue<SubtitleOption>>) =
+        list.filter { !chosen || SubtitleLanguageFilter.isLanguage(it.value.ref.lang) }
+    val embeddedAll = listed(SubtitleOrigin.EMBEDDED)
+    val fromStreamAll = listed(SubtitleOrigin.SOURCE)
+    val embedded = known(embeddedAll)
+    val fromStream = known(fromStreamAll)
+    val other = (embeddedAll - embedded.toSet()) + (fromStreamAll - fromStream.toSet())
+    val hiddenTracks = hidden.count { state.subtitles.getOrNull(it)?.origin in TRACK_ORIGINS }
+    if (embedded.isNotEmpty()) {
+        header { stringResource(MR.strings.player_subtitles_embedded) }
+        tracks(embedded)
+    }
+    if (fromStream.isNotEmpty()) {
+        header { stringResource(MR.strings.player_subtitles_from_stream) }
+        tracks(fromStream)
+    }
+    if (other.isNotEmpty()) {
+        header { stringResource(MR.strings.player_subtitles_other) }
+        tracks(other)
+    }
+    if (embeddedAll.isEmpty() && fromStreamAll.isEmpty() && hiddenTracks == 0) {
+        note { stringResource(MR.strings.player_no_subtitles) }
+    }
+
+    header { stringResource(MR.strings.player_subtitles_online) }
+    tracks(group(SubtitleOrigin.OPENSUBTITLES, SubtitleOrigin.SUBTITLECAT))
     when (state.openSubtitles) {
         OpenSubtitlesStatus.UNAVAILABLE, OpenSubtitlesStatus.LOADED -> Unit
         OpenSubtitlesStatus.IDLE -> item {
-            CheckRow(
+            PanelButton(
                 stringResource(MR.strings.player_search_opensubtitles),
-                selected = false,
+                MaterialSymbols.Rounded.Search,
                 onClick = actions.searchOpenSubtitles,
             )
         }
         OpenSubtitlesStatus.LOADING -> note { stringResource(MR.strings.player_opensubtitles_loading) }
         OpenSubtitlesStatus.EMPTY -> note { stringResource(MR.strings.player_opensubtitles_empty) }
     }
+    val cat = state.subtitleCat
+    if (actions.searchSubtitleCat != null) {
+        when (cat.status) {
+            OpenSubtitlesStatus.UNAVAILABLE -> Unit
+            OpenSubtitlesStatus.IDLE -> item {
+                PanelButton(
+                    stringResource(MR.strings.player_search_subtitlecat),
+                    MaterialSymbols.Rounded.Search,
+                    onClick = actions.searchSubtitleCat,
+                )
+            }
+            OpenSubtitlesStatus.LOADING -> note { stringResource(MR.strings.player_subtitlecat_loading) }
+            OpenSubtitlesStatus.EMPTY -> note { stringResource(MR.strings.player_subtitlecat_empty) }
+            OpenSubtitlesStatus.LOADED -> cat.releases.filter { it.url !in cat.opened }.forEach { release ->
+                item {
+                    val count = release.languages
+                    CheckRow(
+                        title = release.title,
+                        subtitle = if (cat.opening == release.url) {
+                            stringResource(MR.strings.player_subtitlecat_opening)
+                        } else {
+                            listOfNotNull(
+                                "SubtitleCat",
+                                count?.let { pluralStringResource(MR.plurals.player_subtitle_languages, it, it) },
+                                release.size,
+                            ).joinToString(" · ")
+                        },
+                        selected = false,
+                        enabled = cat.opening == null,
+                    ) { actions.openSubtitleCatRelease(release) }
+                }
+            }
+        }
+    }
+    val hiddenCount = state.hiddenOnlineSubtitles + hiddenTracks
+    if (hiddenCount > 0 || state.allSubtitleLanguages) {
+        item {
+            SwitchRow(
+                title = stringResource(MR.strings.player_all_subtitle_languages),
+                checked = state.allSubtitleLanguages,
+                onChange = actions.setAllSubtitleLanguages,
+            )
+        }
+        if (!state.allSubtitleLanguages) {
+            note {
+                pluralStringResource(MR.plurals.player_subtitles_hidden_languages, hiddenCount, hiddenCount)
+            }
+        }
+    }
+
+    header { stringResource(MR.strings.player_subtitles_custom) }
+    tracks(group(SubtitleOrigin.CUSTOM))
+    item {
+        PanelButton(
+            stringResource(MR.strings.player_load_subtitle_file),
+            MaterialSymbols.Rounded.Folder,
+            subtitle = stringResource(MR.strings.player_load_subtitle_file_hint),
+            onClick = actions.loadSubtitleFile,
+        )
+    }
+
     if (state.selectedSubtitle >= 0) {
+        header { stringResource(MR.strings.player_subtitles_timing) }
         item {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -493,8 +752,8 @@ private fun LazyListScope.audioSubItems(state: PlayerState, actions: PlayerSheet
                 )
             }
         }
-        val embedded = state.subtitles.getOrNull(state.selectedSubtitle)?.origin == SubtitleOrigin.EMBEDDED
-        if (!embedded) {
+        val embeddedSelected = state.subtitles.getOrNull(state.selectedSubtitle)?.origin == SubtitleOrigin.EMBEDDED
+        if (!embeddedSelected) {
             item {
                 CheckRow(
                     title = stringResource(MR.strings.player_subtitle_sync),
@@ -507,9 +766,45 @@ private fun LazyListScope.audioSubItems(state: PlayerState, actions: PlayerSheet
             }
         }
     }
+    header { stringResource(MR.strings.player_subtitles_appearance) }
     item {
         CheckRow(stringResource(MR.strings.player_subtitle_style), selected = false) {
             actions.open(PlayerSheet.SUBTITLE_STYLE)
+        }
+    }
+}
+
+private val TRACK_ORIGINS = setOf(SubtitleOrigin.EMBEDDED, SubtitleOrigin.SOURCE)
+
+/** "🇯🇵 Japanese": the language's flag before the track's name, when its language has one. */
+private fun subtitleTitle(option: SubtitleOption): String {
+    val flag = MediaLanguage.flag(option.ref.lang) ?: return option.label
+    return "$flag  ${option.label}"
+}
+
+/** A tinted action in a panel group (search a provider, load a file). */
+@Composable
+private fun PanelButton(
+    title: String,
+    icon: ImageVector,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1)
+            }
         }
     }
 }
@@ -534,23 +829,18 @@ private fun glassSlider() = SliderDefaults.colors(
     inactiveTrackColor = Color.White.copy(alpha = 0.2f),
 )
 
-fun LazyListScope.episodeItems(
-    episodes: List<PlayerEpisode>,
-    currentId: String?,
-    fallbackStill: String?,
-    onClick: (PlayerEpisode) -> Unit,
-) {
-    itemsIndexed(episodes, key = { _, it -> it.id }) { _, episode ->
-        EpisodeRow(episode, fallbackStill, current = episode.id == currentId, onClick = { onClick(episode) })
-    }
-}
-
 /** iOS `PlayerEpisodeRow`: still, "E5" (accent when playing), filler badge, title and the watched check. */
 @Composable
-fun EpisodeRow(episode: PlayerEpisode, fallbackStill: String?, current: Boolean, onClick: () -> Unit) {
+fun EpisodeRow(
+    episode: PlayerEpisode,
+    fallbackStill: String?,
+    current: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (episode.seen && !current) 0.7f else 1f)
             .clip(RoundedCornerShape(12.dp))
@@ -599,6 +889,7 @@ fun EpisodeRow(episode: PlayerEpisode, fallbackStill: String?, current: Boolean,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            EpisodeMeta(episode, current)
         }
         if (episode.seen) {
             Icon(
@@ -606,6 +897,31 @@ fun EpisodeRow(episode: PlayerEpisode, fallbackStill: String?, current: Boolean,
                 contentDescription = stringResource(MR.strings.player_watched),
                 tint = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** "Playing" on the current episode, then its runtime or the minutes left. */
+@Composable
+private fun EpisodeMeta(episode: PlayerEpisode, current: Boolean) {
+    val runtime = EpisodePanel.runtime(episode)
+    if (!current && runtime == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (current) {
+            Badge(
+                stringResource(MR.strings.player_playing),
+                androidx.compose.material3.MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (runtime != null) {
+            Text(
+                text = stringResource(
+                    if (runtime.left) MR.strings.player_minutes_left else MR.strings.player_minutes_short,
+                    runtime.minutes,
+                ),
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.6f),
             )
         }
     }
@@ -754,4 +1070,18 @@ private fun LazyListScope.moreItems(state: PlayerState, preferences: PlayerPrefe
             onSelect = preferences.defaultQuality::set,
         )
     }
+}
+
+@Composable
+private fun serverOne() = stringResource(MR.strings.media_server_n, 1)
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
+    )
 }

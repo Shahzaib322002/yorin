@@ -23,6 +23,8 @@ data class CinemetaMeta(
     val country: String?,
     val awards: String?,
     val background: String?,
+    /** The title's logo (a transparent wordmark), shown instead of the plain title on TV and while a stream loads. */
+    val logo: String? = null,
     /** Episode extras keyed by (season, episode). */
     val videos: Map<Pair<Int, Int>, EpisodeExtra>,
 )
@@ -43,8 +45,51 @@ class CinemetaClient(private val http: MediaHttp) {
         return parse(response.body)
     }
 
+    /**
+     * The IMDb id of Cinemeta's search result named exactly one of [titles] (each searched in turn) in [year]: the
+     * last resort for an anime AniList knows but neither Kitsu nor ani.zip map (`docs/stremio-anime.md`).
+     */
+    suspend fun searchImdb(titles: List<String>, year: Int?, movie: Boolean): String? {
+        if (year == null) return null
+        val type = if (movie) "movie" else "series"
+        for (title in titles.filter { it.isNotBlank() }) {
+            val query = java.net.URLEncoder.encode(title, "UTF-8").replace("+", "%20")
+            val response = try {
+                http.get("$BASE_URL/catalog/$type/top/search=$query.json", emptyMap())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            if (response.status != 200) continue
+            imdbFromSearch(response.body, titles, year)?.let { return it }
+        }
+        return null
+    }
+
     companion object {
         const val BASE_URL = "https://v3-cinemeta.strem.io"
+
+        /** Stremio's logo for an IMDb title (what Cinemeta's `logo` points at); many titles have none (404). */
+        fun logoUrl(imdbId: String): String? =
+            imdbId.takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/logo/medium/$it/img" }
+
+        /** The first search result named exactly one of [titles] (ignoring case) whose year is [year]. */
+        fun imdbFromSearch(body: String, titles: List<String>, year: Int): String? {
+            val metas = try {
+                Json.parseToJsonElement(body).jsonObject["metas"] as? JsonArray
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: return null
+            val wanted = titles.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            return metas.firstNotNullOfOrNull { element ->
+                val meta = element as? JsonObject ?: return@firstNotNullOfOrNull null
+                val name = meta.text("name")?.trim()?.lowercase() ?: return@firstNotNullOfOrNull null
+                val released = meta.text("releaseInfo") ?: meta.text("year") ?: ""
+                (meta.text("imdb_id") ?: meta.text("id"))
+                    ?.takeIf { name in wanted && released.take(4) == year.toString() && it.startsWith("tt") }
+            }
+        }
 
         fun parse(body: String): CinemetaMeta? {
             val meta = try {
@@ -65,6 +110,7 @@ class CinemetaClient(private val http: MediaHttp) {
                 country = meta.text("country"),
                 awards = meta.text("awards"),
                 background = meta.text("background"),
+                logo = meta.text("logo") ?: logoUrl(id),
                 videos = (meta["videos"] as? JsonArray).orEmpty().mapNotNull { element ->
                     val video = element as? JsonObject ?: return@mapNotNull null
                     val season = (video["season"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null

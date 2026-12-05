@@ -1,0 +1,44 @@
+# Yorin for iOS: torrent streaming as a static library with a C API (include/YorinTorrentFFI).
+#
+# The engine is the desktop's crate (apps/desktop/crates/yorin-torrent: librqbit 9.1.0 with `disable-upload`, no
+# listening port, one file, delete on close); this crate adds the loopback HTTP server the players read from and the
+# C functions Swift calls (App/Media/Torrent/TorrentStreaming.swift).
+#
+# Built by apps/ios/scripts/build-torrent-core.sh into build/YorinTorrent.xcframework (aarch64-apple-ios and
+# aarch64-apple-ios-sim), which apps/ios/project.yml links into both app targets.
+[package]
+name = "yorin-torrent-core"
+description = "Yorin iOS: the torrent engine (yorin-torrent) behind a C API, with a loopback HTTP server for the players."
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+name = "yorin_torrent_core"
+# staticlib for the app; rlib for `cargo test`.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+yorin-torrent = { path = "../../desktop/crates/yorin-torrent" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+
+# Its own workspace: not part of the desktop one.
+[workspace]
+
+# rqbit's socket crate (Apache-2.0, Igor Katson) 0.7.0 with one fix: `BindDevice::bind_sref` uses macOS's per-index
+# binding on iOS too (upstream only compiles for macOS, Linux and Windows). Only src/bind_device.rs differs; drop the
+# patch once a release has `target_os = "ios"` there.
+[patch.crates-io]
+librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+# Symbols stay for the app's link; Xcode strips the app binary.
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2

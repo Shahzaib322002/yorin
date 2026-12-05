@@ -7,6 +7,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
@@ -66,6 +68,8 @@ fun AdaptiveSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     enableImplicitDismiss: Boolean = true,
+    /** The centred dialog's width on tablets, for sheets with more to show (Where to watch). */
+    tabletMaxWidth: Dp = 460.dp,
     content: @Composable () -> Unit,
 ) {
     val isTabletUi = isTabletUi()
@@ -79,6 +83,7 @@ fun AdaptiveSheet(
             enableImplicitDismiss = enableImplicitDismiss,
             onDismissRequest = onDismissRequest,
             modifier = modifier,
+            tabletMaxWidth = tabletMaxWidth,
         ) {
             // On TV the sheet's window opens with nothing focused; the remote starts on its first control.
             Box(Modifier.tvFocusOnEnter()) { content() }

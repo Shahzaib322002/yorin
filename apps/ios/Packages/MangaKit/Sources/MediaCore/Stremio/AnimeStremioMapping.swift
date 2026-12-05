@@ -106,6 +106,36 @@ public enum AnimeStremio {
         return (ids, known.movie || kitsu?.isMovie == true)
     }
 
+    // MARK: Cinemeta, the last resort for an IMDb id
+
+    /// Cinemeta's search for a title (`docs/stremio-anime.md`): used when AniList knows the anime but neither Kitsu's
+    /// mappings nor ani.zip give a Kitsu or IMDb id.
+    public static func cinemetaSearchURL(title: String, movie: Bool) -> URL? {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#=&:+"))
+        guard let query = title.addingPercentEncoding(withAllowedCharacters: allowed), !query.isEmpty else { return nil }
+        return URL(string: "https://v3-cinemeta.strem.io/catalog/\(movie ? "movie" : "series")/top/search=\(query).json")
+    }
+
+    /// The IMDb id of the search result whose name is exactly one of `titles` (ignoring case) and whose year is
+    /// `year`; nil without a year or such a result.
+    public static func cinemetaIMDb(searchJSON data: Data, titles: [String], year: Int?) -> String? {
+        guard let year,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let metas = root["metas"] as? [[String: Any]] else { return nil }
+        let wanted = Set(titles.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+        for meta in metas {
+            guard let name = meta["name"] as? String,
+                  wanted.contains(name.trimmingCharacters(in: .whitespaces).lowercased()) else { continue }
+            let released = (meta["releaseInfo"] as? String) ?? (meta["year"] as? String) ?? ""
+            guard released.prefix(4) == String(year) else { continue }
+            let id = (meta["imdb_id"] as? String) ?? (meta["id"] as? String)
+            if let id, id.hasPrefix("tt") {
+                return id
+            }
+        }
+        return nil
+    }
+
     // MARK: Add-ons
 
     /// How an add-on takes anime ids.
@@ -115,11 +145,6 @@ public enum AnimeStremio {
         /// Answers only IMDb (`tt…`) stream ids.
         case imdbOnly = "imdb"
         case none
-
-        /// "Use for anime" before the user touches it: on for Kitsu ids, off for IMDb only.
-        public var defaultOn: Bool {
-            self == .kitsu
-        }
     }
 
     /// Whether the manifest's `stream` resource answers anime ids (its own types and prefixes, else the manifest's).
@@ -133,15 +158,9 @@ public enum AnimeStremio {
         return answers("tt0000001:1:1") ? .imdbOnly : .none
     }
 
-    /// The user's switch when there is one, else the default.
-    public static func useForAnime(_ manifest: StremioManifest, stored: Bool?) -> Bool {
-        let support = support(manifest)
-        return support != .none && (stored ?? support.defaultOn)
-    }
-
-    /// The `UserDefaults` key of the switch, per manifest id.
-    public static func defaultsKey(_ manifestID: String) -> String {
-        "stremio.anime.\(manifestID)"
+    /// Every installed add-on that answers anime ids is asked for anime (there is no per-add-on switch).
+    public static func usedForAnime(_ manifest: StremioManifest) -> Bool {
+        support(manifest) != .none
     }
 
     // MARK: Sub / Dub

@@ -6,8 +6,10 @@ import mihon.gradle.getLatestCommitCount
 import mihon.gradle.getLatestCommitSha
 import mihon.gradle.getLatestCommitTime
 import mihon.gradle.tasks.ReplaceShortcutsPlaceholderTask
+import org.gradle.process.ExecOperations
 import java.io.FileInputStream
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(mihonx.plugins.android.application)
@@ -48,14 +50,65 @@ if (shioriSocial && friendsMissing) {
     )
 }
 
+// Torrent streaming's native engine (torrent-core, Rust), built for these ABIs (comma-separated). The release APKs are
+// arm64-v8a and armeabi-v7a; add x86_64 for an emulator. Empty skips the Rust build, and torrent streaming then shows
+// as unavailable.
+val torrentAbis = (providers.gradleProperty("yorin.torrentAbis").orNull ?: "arm64-v8a,armeabi-v7a")
+    .split(',').map(String::trim).filter(String::isNotEmpty)
+
+abstract class BuildTorrentCoreTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val script: RegularFileProperty
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        if (abis.get().isEmpty()) return
+        exec.exec {
+            commandLine(listOf(script.get().asFile.absolutePath, out.absolutePath) + abis.get())
+        }
+    }
+}
+
+val buildTorrentCore = tasks.register<BuildTorrentCoreTask>("buildTorrentCore") {
+    val crate = layout.settingsDirectory.dir("torrent-core")
+    val engine = layout.settingsDirectory.dir("../desktop/crates/yorin-torrent")
+    sources.from(
+        crate.file("Cargo.toml"),
+        crate.file("Cargo.lock"),
+        crate.dir("src"),
+        engine.file("Cargo.toml"),
+        engine.dir("src"),
+    )
+    script.set(crate.file("build-android.sh"))
+    abis.set(torrentAbis)
+    outputDir.set(layout.buildDirectory.dir("torrent-jni"))
+}
+
 android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
         applicationId = if (shioriSocial) "app.yorin.friends" else "app.yorin"
 
-        versionCode = 68
-        versionName = "0.22.8"
+        versionCode = 69
+        versionName = "0.22.9"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
         // GitHub "owner/repo" whose releases carry the Shiori updates (RELEASING-SHIORI.md); "OWNER/REPO" turns it off
@@ -313,6 +366,7 @@ dependencies {
     implementation(libs.bundles.okhttp)
     implementation(libs.okio)
     implementation(libs.conscrypt) // TLS 1.3 support for Android < 10
+    implementation(libs.smbj) // SMB shared folders (docs/MEDIA_SERVERS.md)
 
     // Data serialization (JSON, protobuf, xml)
     implementation(libs.bundles.serialization)
@@ -503,6 +557,10 @@ androidComponents {
             if (!shioriSocial) excludedShortcutIds.add("shiori_cards")
         }
         resSource.addGeneratedSourceDirectory(replaceShortcutsPlaceholderTask) { it.outputDir }
+    }
+
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildTorrentCore) { it.outputDir }
     }
 
     onVariants(selector().withFlavor("default" to "standard")) {

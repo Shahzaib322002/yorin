@@ -161,7 +161,8 @@ struct ModernMangaBrowseView: View {
     private var sources: [SourceItem] {
         app.sources.map(SourceItem.init)
             .filter {
-                !preferences.hiddenSources.contains(String($0.id)) && preferences.enabledLanguages.contains($0.lang)
+                !preferences.hiddenSources.contains(String($0.id))
+                    && $0.isVisible(languages: preferences.enabledLanguages)
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -255,9 +256,7 @@ struct ModernMangaBrowseView: View {
                 })
             }
         }
-        .sheet(isPresented: $showingExtensions) {
-            NavigationStack { ExtensionsView() }
-        }
+        .pushesSources($showingExtensions, route: .mangaSources)
         .sheet(isPresented: $customizing) {
             CustomizeBrowseSheet(mode: .manga)
         }
@@ -394,9 +393,18 @@ struct ModernMangaBrowseView: View {
                 )
             }
         case BrowseSection.allSources:
+            // Each Suwayomi server's sources under the server's name, then the installed ones.
+            ForEach(SourceSections.servers(sources), id: \.server) { group in
+                SourcesGridSection(
+                    title: SourceSections.title(server: group.server),
+                    sources: group.sources.map(tile),
+                    open: { navigate(.source(id: Int64($0.id) ?? 0, listing: .popular)) },
+                    itemMenu: sourceMenu
+                )
+            }
             SourcesGridSection(
                 title: "All sources",
-                sources: [tile(SourceItem(app.localSource))] + sources.map(tile),
+                sources: [tile(SourceItem(app.localSource))] + sources.filter { $0.server == nil }.map(tile),
                 open: { navigate(.source(id: Int64($0.id) ?? 0, listing: .popular)) },
                 itemMenu: sourceMenu
             )

@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { errorText } from '$lib/api';
   import Button from '$lib/ds/components/Button.svelte';
+  import Chip from '$lib/ds/components/Chip.svelte';
   import EmptyState from '$lib/ds/components/EmptyState.svelte';
   import IconButton from '$lib/ds/components/IconButton.svelte';
   import ProgressBar from '$lib/ds/components/ProgressBar.svelte';
@@ -18,10 +19,25 @@
   import MangaCard from '$lib/manga/MangaCard.svelte';
   import SelectionBar from '$lib/manga/SelectionBar.svelte';
   import { checkItem, openMenu } from '$lib/manga/menu';
+  import AddServerSheet from '$lib/media/AddServerSheet.svelte';
   import ContinueStill from '$lib/media/ContinueStill.svelte';
+  import ServerLibrary from '$lib/media/ServerLibrary.svelte';
+  import ServerStrip from '$lib/media/ServerStrip.svelte';
+  import {
+    chipServer,
+    effectiveSourceFilter,
+    filterBySource,
+    librarySources,
+    serverLook,
+    serverOf,
+    sourceFilterOptions,
+    type LibraryServer,
+  } from '$lib/media/library-sources';
+  import { serversApi, type MediaServer } from '$lib/media/servers';
+  import { sharesApi, type MediaShare } from '$lib/media/shares';
   import { libraryTitle } from '$lib/tracking/titles';
   import MediaCategoryPicker from '$lib/media/MediaCategoryPicker.svelte';
-  import { mediaHref, plural, watchHref } from '$lib/media/format';
+  import { mediaHref, plural, pressHref, watchHref } from '$lib/media/format';
   import { mediaApi, type MediaMode } from '$lib/media';
   import type { ContinueItem, MediaCategory, MediaLibraryEntry } from '$lib/media/types';
   import { modeInfo } from '$lib/nav';
@@ -31,7 +47,8 @@
   /**
    * The Anime and Movies & TV libraries (media-show-page.md "Library categories"): Continue watching, category
    * tabs, a Shows / Movies segment for Movies & TV, grid or list, sort, and multi-select (⌘/Shift-click) with
-   * Categories · Watched · Remove.
+   * Categories · Watched · Remove. With your own servers (Jellyfin, Emby, WebDAV): "Your servers" above the grid,
+   * a source filter (All · Sources & add-ons · each server) and a badge on their titles' posters.
    */
   const mode = $derived(settings.value.mode as MediaMode);
   const info = $derived(modeInfo(settings.value.mode));
@@ -53,6 +70,38 @@
   let reverse = $state(false);
   let selected = $state<number[]>([]);
   let pickerOpen = $state(false);
+
+  // Your servers: nothing of this shows without any.
+  let servers = $state<MediaServer[]>([]);
+  let shares = $state<MediaShare[]>([]);
+  let addServerOpen = $state(false);
+  let addPrefill = $state<MediaServer | MediaShare | null>(null);
+  const sources = $derived(librarySources(servers, shares));
+  const sourceOptions = $derived(sourceFilterOptions(sources));
+  const sourceFilter = $derived(effectiveSourceFilter(settings.value.librarySource[mode], sources));
+  /** A server chip shows that server's own library for the section (`ServerLibrary`), not the saved titles. */
+  const chip = $derived(chipServer(sourceFilter, sources));
+  function setSourceFilter(value: string) {
+    settings.set('librarySource', { ...settings.value.librarySource, [mode]: value });
+  }
+  async function loadServers() {
+    const [a, b] = await Promise.all([
+      serversApi.list().catch(() => [] as MediaServer[]),
+      sharesApi.list().catch(() => [] as MediaShare[]),
+    ]);
+    servers = a;
+    shares = b;
+  }
+  function addServer(s?: LibraryServer) {
+    addPrefill = s ? ([...servers, ...shares].find((x) => x.sourceId === s.sourceId) ?? null) : null;
+    addServerOpen = true;
+  }
+  const badgeOf = (e: MediaLibraryEntry) => {
+    const s = serverOf(e, sources);
+    return s
+      ? { icon: serverLook[s.type].icon, label: `From ${s.name} (${serverLook[s.type].name})` }
+      : undefined;
+  };
 
   async function load(m: MediaMode) {
     try {
@@ -78,6 +127,7 @@
     loaded = false;
     selected = [];
     void load(m);
+    void loadServers();
     let off: (() => void) | undefined;
     let gone = false;
     void mediaApi.onLibraryChanged(() => void load(m)).then((u) => (gone ? u() : (off = u)));
@@ -91,8 +141,10 @@
   const shownTitle = (e: MediaLibraryEntry) => libraryTitle(e.title, e.kind);
   const firstSelected = $derived(entries.find((e) => e.id === selected[0]));
   const inCategory = (e: MediaLibraryEntry, c: string) => c === 'all' || e.categoryIds.includes(Number(c));
+  /** The titles the source filter keeps (the category tabs count these). */
+  const bySource = $derived(filterBySource(entries, sourceFilter, sources));
   const shown = $derived.by(() => {
-    const list = entries.filter(
+    const list = bySource.filter(
       (e) => inCategory(e, category) && (kindFilter === 'all' || e.kind === kindFilter),
     );
     const by: Record<typeof sort, (a: MediaLibraryEntry, b: MediaLibraryEntry) => number> = {
@@ -230,6 +282,11 @@
       ]}
     />
     <IconButton icon="sort" label="Sort" onclick={sortMenu} />
+    <IconButton
+      icon="search"
+      label={mode === 'anime' ? 'Search anime' : 'Search movies and TV shows'}
+      onclick={() => goto(`/search?scope=${mode}`)}
+    />
   {/snippet}
 
   {#if cont.length && !selected.length}
@@ -239,7 +296,12 @@
           item={c}
           width={300}
           menu={() => [
-            { label: 'Resume', icon: 'play', run: () => void goto(watchHref(c.episodeId)) },
+            { label: 'Resume', icon: 'play', run: () => void goto(pressHref(c.episodeId, c.mediaId)) },
+            {
+              label: 'Where to watch…',
+              icon: 'layers',
+              run: () => void goto(watchHref(c.episodeId, { press: 'ask', media: c.mediaId })),
+            },
             { label: 'Open title', icon: 'forward', run: () => void goto(mediaHref(c.kind, c.mediaId)) },
           ]}
         />
@@ -247,20 +309,48 @@
     </Shelf>
   {/if}
 
-  <Tabs
-    label="Categories"
-    bind:value={category}
-    tabs={[
-      { value: 'all', label: 'All', count: entries.length },
-      ...cats.map((c) => ({
-        value: String(c.id),
-        label: c.name,
-        count: entries.filter((e) => inCategory(e, String(c.id))).length,
-      })),
-    ]}
-  />
+  {#if sources.length && !selected.length}
+    <ServerStrip list={sources} onadd={() => addServer()} onsignin={addServer} />
+  {/if}
 
-  {#if !loaded}
+  {#if sourceOptions.length}
+    <div class="sources" role="group" aria-label="Source">
+      {#each sourceOptions as o (o.value)}
+        <Chip
+          selected={sourceFilter === o.value}
+          icon={o.type ? serverLook[o.type].icon : undefined}
+          onclick={() => setSourceFilter(o.value)}
+        >
+          {o.label}
+        </Chip>
+      {/each}
+    </div>
+  {/if}
+
+  {#if !chip}
+    <Tabs
+      label="Categories"
+      bind:value={category}
+      tabs={[
+        { value: 'all', label: 'All', count: bySource.length },
+        ...cats.map((c) => ({
+          value: String(c.id),
+          label: c.name,
+          count: bySource.filter((e) => inCategory(e, String(c.id))).length,
+        })),
+      ]}
+    />
+  {/if}
+
+  {#if chip}
+    <ServerLibrary
+      server={chip}
+      section={mode === 'anime' ? { mode: 'anime' } : { mode: 'movies', kind: kindFilter }}
+      saved={entries.map((e) => e.id)}
+      {cover}
+      onsignin={addServer}
+    />
+  {:else if !loaded}
     <div class="grid" style:--cover="{cover}px">
       {#each [0, 1, 2, 3, 4, 5] as i (i)}<Skeleton ratio="2 / 3" radius="var(--radius-md)" />{/each}
     </div>
@@ -273,7 +363,7 @@
       message="Titles you add from Search or your sources land here."
     >
       {#snippet actions()}
-        <Button variant="primary" icon="search" onclick={() => goto('/search')}>
+        <Button variant="primary" icon="search" onclick={() => goto(`/search?scope=${mode}`)}>
           Find something to watch
         </Button>
       {/snippet}
@@ -287,6 +377,7 @@
           thumbnailUrl={e.thumbnailUrl}
           href={mediaHref(e.kind, e.id)}
           subtitle={progressText(e)}
+          serverBadge={badgeOf(e)}
           unread={e.newEpisodes}
           selected={selectedSet.has(e.id)}
           selecting={selected.length > 0}
@@ -346,7 +437,14 @@
   onsave={(fn) => void applyCategories(fn)}
 />
 
+<AddServerSheet bind:open={addServerOpen} prefill={addPrefill} onadded={() => void loadServers()} />
+
 <style>
+  .sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover), 1fr));

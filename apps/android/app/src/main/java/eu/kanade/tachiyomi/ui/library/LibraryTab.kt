@@ -127,7 +127,9 @@ data object LibraryTab : Tab {
 
         val snackbarHostState = remember { SnackbarHostState() }
 
-        val onClickRefresh: suspend (Category?) -> Boolean = { category ->
+        val onClickRefresh: suspend (Category?) -> Boolean = { tab ->
+            // A smart category (negative ID) isn't stored, so updating it updates the library
+            val category = tab?.takeIf { it.id >= 0 }
             val started = LibraryUpdateWorker.startNow(context.workManager, category)
             scope.launch {
                 val msgRes = when {

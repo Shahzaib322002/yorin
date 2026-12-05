@@ -178,4 +178,39 @@ struct SmartCategoryTests {
         #expect(store.categories == [second])
         #expect(SyncedSettings.kinds[SmartCategoryStore.key] == .string)
     }
+
+    @Test @MainActor func hiddenIsKeptButLeftOutOfTheLibrary() throws {
+        let defaults = try #require(UserDefaults(suiteName: "smart-\(UUID().uuidString)"))
+        let store = SmartCategoryStore(defaults: defaults)
+        let one = SmartCategory(name: "One", rules: [SmartRule(.hasUnread)])
+        store.save(one)
+        // Not written while off, so older builds read the same JSON.
+        #expect(!SmartCategoryStore.encode(store.categories).contains("hidden"))
+        store.setHidden(true, id: one.id)
+        #expect(store.visible.isEmpty)
+        #expect(SmartCategoryStore(defaults: defaults).categories.first?.hidden == true)
+        // The Default switch is this device's own, not a synced setting.
+        store.hideCoveredDefault = true
+        #expect(SmartCategoryStore(defaults: defaults).hideCoveredDefault)
+        #expect(SyncedSettings.kinds[SmartCategoryStore.hideCoveredDefaultKey] == nil)
+    }
+
+    @Test func coveredDefaultHidesOnlyWhenOn() throws {
+        var favourites = CategoryRecord(name: "Favourites", order: 0)
+        favourites.id = 7
+        let binge = [SmartCategory(name: "Binge", rules: [SmartRule(.unreadAtLeast, value: 10)])]
+        func shown(_ items: [LibraryManga], enabled: Bool) -> [Int64] {
+            let stored = LibraryLogic.group(items, categories: [favourites])
+            let smart = SmartCategoryLogic.groups(items, smart: binge, context: context)
+            return SmartCategoryLogic.droppingCoveredDefault(stored, smart: smart, enabled: enabled).map(\.id)
+        }
+        let items = try [item(1, unread: 12), item(2, unread: 11), item(3, unread: 1, categories: "7")]
+        #expect(shown(items, enabled: false) == [CategoryRecord.defaultID, 7])
+        #expect(shown(items, enabled: true) == [7])
+        // One series in Default that no smart category shows brings Default back.
+        #expect(try shown(items + [item(4, unread: 2)], enabled: true) == [CategoryRecord.defaultID, 7])
+        // Without smart categories nothing hides.
+        let stored = LibraryLogic.group(items, categories: [favourites])
+        #expect(SmartCategoryLogic.droppingCoveredDefault(stored, smart: [], enabled: true).count == 2)
+    }
 }

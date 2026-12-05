@@ -2,6 +2,7 @@ package mihon.feature.media.ui.detail
 
 import android.content.Intent
 import android.webkit.WebSettings
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,10 +48,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,11 +86,17 @@ import mihon.feature.account.rememberCanRecommend
 import mihon.feature.media.anilist.AniListAnimeProvider
 import mihon.feature.media.anilist.AniListMatchSheet
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamKind
 import mihon.feature.media.runtime.ChallengeRequired
 import mihon.feature.media.seasons.AnimeSeasonRowActions
 import mihon.feature.media.seasons.AnimeSeasonRowModel
+import mihon.feature.media.switcher.EntryChoice
+import mihon.feature.media.switcher.MatchedNote
+import mihon.feature.media.switcher.SourceChooseSheet
 import mihon.feature.media.switcher.WatchChoice
+import mihon.feature.media.switcher.WatchNeedsChoice
 import mihon.feature.media.switcher.WatchingFromPill
+import mihon.feature.media.torrent.TorrentWarningDialog
 import mihon.feature.media.tracking.TrackRow
 import mihon.feature.media.tracking.TrackerScope
 import mihon.feature.media.tracking.TrackingNotice
@@ -108,6 +117,7 @@ import mihon.feature.tv.TvTitleActions
 import mihon.feature.tv.TvTitlePage
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.BookmarkAdd
+import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
@@ -121,6 +131,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.card
 import tachiyomi.presentation.core.util.LocalIsTv
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.tvInitialFocus
 
 /** A media entry from a source: the show page (see docs/media-show-page.md). */
@@ -132,6 +143,8 @@ class MediaDetailScreen(
     /** The AniList entry the anime season row switched to (docs/anime-seasons.md). */
     private val seasonAnilistId: Long? = null,
 ) : Screen() {
+
+    fun shows(sourceId: Long, url: String) = this.sourceId == sourceId && this.url == url
 
     @Composable
     override fun Content() {
@@ -155,6 +168,7 @@ class MediaDetailScreen(
         val canRecommend = rememberCanRecommend()
         var recommending by remember { mutableStateOf(false) }
         var switchingTo by remember { mutableStateOf<String?>(null) }
+        var choosing by remember { mutableStateOf<EntryChoice?>(null) }
         var categorySheet by remember { mutableStateOf(false) }
         var displaySheet by remember { mutableStateOf(false) }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -163,11 +177,23 @@ class MediaDetailScreen(
         var promptFor by remember { mutableStateOf<Pair<List<AnimeTrackerApi>, () -> Unit>?>(null) }
         val openTrackingSettings = { navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking)) }
 
-        val startPlayback: (EpisodeRow?, MediaStream?) -> Unit = { row, stream ->
+        var pickerNote by remember { mutableStateOf<PlayPress.Note?>(null) }
+        val openPicker: (EpisodeRow, PlayPress.Note?) -> Unit = { row, note ->
+            pickerNote = note
+            pickerFor = row
+        }
+        val startPlayback: (EpisodeRow?, MediaStream?, String?) -> Unit = { row, stream, onlySource ->
             scope.launch {
                 try {
-                    viewModel.play(context, row, stream)
+                    viewModel.play(context, row, stream, onlySource)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    val target = row ?: state.resume
+                    if (onlySource != null && target != null) {
+                        openPicker(target, PlayPress.Note.Failed(onlySource))
+                        return@launch
+                    }
                     val result = snackbar.showSnackbar(
                         message = mediaErrorMessage(context, e),
                         actionLabel = context.stringResource(MR.strings.action_open_in_web_view)
@@ -181,15 +207,32 @@ class MediaDetailScreen(
             }
         }
         // "Track on AniList?" once, before the first play of an entry nothing tracks.
-        val play: (EpisodeRow?, MediaStream?) -> Unit = { row, stream ->
+        val playWith: (EpisodeRow?, MediaStream?, String?) -> Unit = { row, stream, onlySource ->
             scope.launch {
                 val trackers = runCatching { viewModel.firstPlayPrompt() }.getOrDefault(emptyList())
                 if (trackers.isEmpty()) {
-                    startPlayback(row, stream)
+                    startPlayback(row, stream, onlySource)
                 } else {
-                    promptFor = trackers to { startPlayback(row, stream) }
+                    promptFor = trackers to { startPlayback(row, stream, onlySource) }
                 }
             }
+        }
+        val play: (EpisodeRow?, MediaStream?) -> Unit = { row, stream -> playWith(row, stream, null) }
+        val playButton by remember { context.appGraph.playerPreferences.playButton }.collectAsState()
+        val playSource by viewModel.playSource.collectAsStateWithLifecycle()
+        // "When I press Play" (PlayPress): the last source, Where to watch, or the best stream.
+        val pressPlay: (EpisodeRow?) -> Unit = { row ->
+            val target = row ?: state.resume
+            when (val action = PlayPress.decide(playButton, playSource)) {
+                is PlayPress.Action.Ask -> if (target != null) openPicker(target, action.note) else play(row, null)
+                is PlayPress.Action.PlayFrom -> playWith(row, null, action.source)
+                PlayPress.Action.PlayBest -> play(row, null)
+            }
+        }
+        val pickerRequest by viewModel.pickerRequests.collectAsStateWithLifecycle()
+        LaunchedEffect(pickerRequest, state.media?.id, state.episodes) {
+            val request = pickerRequest ?: return@LaunchedEffect
+            viewModel.takePickerRequest(request)?.let { openPicker(it, request.note) }
         }
         LaunchedEffect(viewModel) {
             viewModel.bindFailures.collect { (name, error) ->
@@ -261,6 +304,9 @@ class MediaDetailScreen(
         }
 
         val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+        val downloadSource by viewModel.downloadSource.collectAsStateWithLifecycle()
+        val selection by viewModel.selection.collectAsStateWithLifecycle()
+        BackHandler(enabled = selection != null, onBack = viewModel::endSelection)
         val pageTitle = state.detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: title.orEmpty()
         val openUrl: (String) -> Unit = { link ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
@@ -321,7 +367,7 @@ class MediaDetailScreen(
             scope.launch {
                 switchingTo = choice.name
                 try {
-                    val moved = viewModel.switchSource(choice)
+                    val moved = viewModel.switchSource(choice).media
                     if (moved.sourceId != sourceId || moved.url != url) {
                         navigator.replace(
                             MediaDetailScreen(moved.sourceId, moved.url, title, cover),
@@ -329,6 +375,8 @@ class MediaDetailScreen(
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: WatchNeedsChoice) {
+                    choosing = EntryChoice(e.sourceId, e.sourceName, e.query, e.identity, e.reason)
                 } catch (_: Exception) {
                     val currentName = state.watchChoices
                         .firstOrNull { it.key == state.watchFrom }?.name
@@ -361,14 +409,17 @@ class MediaDetailScreen(
                         fallbackCover = cover,
                         seasonRow = seasonRow,
                         actions = TvTitleActions(
-                            onPlay = { play(it, null) },
+                            onPlay = pressPlay,
                             onSources = { pickerFor = it },
                             onToggleFavorite = viewModel::toggleFavorite,
+                            onMoveToAnime = viewModel::moveToAnime,
                             onTrack = { trackingSheet = true },
                             onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
                             onSourceSeason = viewModel::selectSeason,
                             onAnimeSeason = seasonActions.onSelect,
                             onWatchFrom = switchSource,
+                            onChooseAnother = { state.matchNote?.let { choosing = it.choice() } },
+                            onTrailer = { openUrl("https://www.youtube.com/watch?v=$it") },
                         ),
                         switching = switchingTo,
                     )
@@ -379,6 +430,7 @@ class MediaDetailScreen(
                         actions = ShowPageActions(
                             onBack = navigator::pop,
                             onToggleFavorite = viewModel::toggleFavorite,
+                            onMoveToAnime = viewModel::moveToAnime,
                             onEditCategories = openCategories,
                             onShare = {
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -426,7 +478,7 @@ class MediaDetailScreen(
                                     )
                                 }
                             },
-                            onPlay = { play(it, null) },
+                            onPlay = pressPlay,
                             onPicker = { pickerFor = it },
                             onMatchAniList = { matchAniList = true }.takeIf {
                                 sourceId != MediaSources.STREMIO_ID && sourceId != MediaSources.ANILIST_ID
@@ -443,12 +495,18 @@ class MediaDetailScreen(
                                 if (!searchOpen) viewModel.setQuery("")
                             },
                             onOptions = { displaySheet = true },
-                            onPlay = { play(it, null) },
+                            onPlay = pressPlay,
                             onPicker = { pickerFor = it },
                             onWatched = viewModel::setWatched,
                             onPrevious = viewModel::markPreviousWatched,
                             onDownload = viewModel::download,
                             onDownloadAction = viewModel::downloadAction,
+                            onChooseDownload = viewModel::chooseDownload,
+                            onBulkDownload = viewModel::bulkDownload,
+                            onSelect = viewModel::startSelection,
+                            onToggleSelected = viewModel::toggleSelected,
+                            onToggleSelectAll = { viewModel.toggleSelectAll(state.decorated()) },
+                            onEndSelection = viewModel::endSelection,
                         ),
                         searchOpen = searchOpen,
                         selectedTab = selectedTab,
@@ -456,6 +514,8 @@ class MediaDetailScreen(
                         seasonRow = seasonRow,
                         seasonActions = seasonActions,
                         downloads = downloads,
+                        downloadSource = downloadSource,
+                        selection = selection,
                     )
                 }
                 if (state.detail == null) {
@@ -463,7 +523,20 @@ class MediaDetailScreen(
                 }
                 val resume = state.resume?.let { state.displayed(it) }
                 // Movies have their own Play button; over episodes only, so it never covers cast or details.
-                if (!isTv && resume != null && state.detail != null && !state.movieLayout &&
+                val selected = selection
+                if (!isTv && selected != null && selectedTab == ShowTab.EPISODES.name) {
+                    PlayCapsule(
+                        label = stringResource(MR.strings.media_download_selected),
+                        icon = MaterialSymbols.Rounded.Download,
+                        onClick = viewModel::downloadSelected,
+                        onLongClick = {},
+                        enabled = selected.isNotEmpty(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                    )
+                } else if (!isTv && resume != null && state.detail != null && !state.movieLayout &&
                     selectedTab == ShowTab.EPISODES.name
                 ) {
                     Column(
@@ -481,6 +554,9 @@ class MediaDetailScreen(
                                 switching = switchingTo != null,
                                 onPick = switchSource,
                             )
+                            state.matchNote?.let { note ->
+                                MatchedNote(note, onChooseAnother = { choosing = note.choice() })
+                            }
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -502,7 +578,7 @@ class MediaDetailScreen(
                                         episodeLabel(resume.season, resume.number),
                                     )
                                 },
-                                onClick = { play(resume, null) },
+                                onClick = { pressPlay(resume) },
                                 onLongClick = { pickerFor = resume },
                             )
                         }
@@ -526,9 +602,44 @@ class MediaDetailScreen(
                 promptFor = promptFor,
                 onPromptDone = { promptFor = null },
                 pickerFor = pickerFor,
-                onPickerDone = { pickerFor = null },
+                pickerNote = pickerNote,
+                onPickerDone = {
+                    pickerFor = null
+                    pickerNote = null
+                },
                 play = play,
             )
+            choosing?.let { choice ->
+                SourceChooseSheet(
+                    choice = choice,
+                    onDismissRequest = { choosing = null },
+                    onPick = { item ->
+                        choosing = null
+                        scope.launch {
+                            switchingTo = choice.sourceName
+                            try {
+                                val moved = viewModel.switchToChosen(choice, item.url)
+                                if (moved.sourceId != sourceId || moved.url != url) {
+                                    navigator.replace(MediaDetailScreen(moved.sourceId, moved.url, title, cover))
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                snackbar.showSnackbar(
+                                    context.stringResource(
+                                        MR.strings.media_watch_not_found,
+                                        choice.sourceName,
+                                        state.watchChoices.firstOrNull { it.key == state.watchFrom }?.name
+                                            ?: context.stringResource(MR.strings.media_watch_all_sources),
+                                    ),
+                                )
+                            } finally {
+                                switchingTo = null
+                            }
+                        }
+                    },
+                )
+            }
             if (matchAniList) {
                 AniListMatchSheet(
                     title = state.detail?.item?.title ?: state.media?.title ?: title.orEmpty(),
@@ -577,6 +688,7 @@ private fun Sheets(
     promptFor: Pair<List<AnimeTrackerApi>, () -> Unit>?,
     onPromptDone: () -> Unit,
     pickerFor: EpisodeRow?,
+    pickerNote: PlayPress.Note?,
     onPickerDone: () -> Unit,
     play: (EpisodeRow?, MediaStream?) -> Unit,
 ) {
@@ -647,6 +759,36 @@ private fun Sheets(
             },
         )
     }
+    val context = LocalContext.current
+    val torrentPreferences = remember { context.appGraph.torrentPreferences }
+    // The first torrent the user picks waits for the P2P warning.
+    var torrentWarning by remember { mutableStateOf<Pair<EpisodeRow, MediaStream>?>(null) }
+    torrentWarning?.let { (row, stream) ->
+        TorrentWarningDialog(
+            onConfirm = {
+                torrentWarning = null
+                torrentPreferences.warningSeen.set(true)
+                play(row, stream)
+            },
+            onDismissRequest = { torrentWarning = null },
+        )
+    }
+    val downloadPicker by viewModel.downloadPicker.collectAsStateWithLifecycle()
+    downloadPicker?.let { row ->
+        StreamPickerSheet(
+            if (state.movieLayout) {
+                state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
+            } else {
+                episodeLabel(row.season, row.number)
+            },
+            lanes = { viewModel.lanes(row) },
+            torrentGate = remember(row) { context.appGraph.torrentStreaming.gate() },
+            onDismissRequest = viewModel::dismissDownloadPicker,
+            onPick = { viewModel.downloadWith(row, it) },
+            anime = state.kind == MediaKind.ANIME,
+            mode = StreamPickerMode.DOWNLOAD,
+        )
+    }
     pickerFor?.let { row ->
         val episodeTitle = if (state.movieLayout) {
             state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
@@ -655,19 +797,65 @@ private fun Sheets(
         }
         val onPick: (MediaStream) -> Unit = { stream ->
             onPickerDone()
-            play(row, stream)
+            viewModel.rememberPlaySource(stream)
+            if (stream.torrent != null && !torrentPreferences.warningSeen.get()) {
+                torrentWarning = row to stream
+            } else {
+                play(row, stream)
+            }
+        }
+        val torrentGate = remember(row) { context.appGraph.torrentStreaming.gate() }
+        val anime = state.kind == MediaKind.ANIME
+        val kind = when (state.category) {
+            "sub" -> StreamKind.SUB
+            "dub" -> StreamKind.DUB
+            else -> null
+        }
+        val playSource by viewModel.playSource.collectAsStateWithLifecycle()
+        val onPlayBest = {
+            onPickerDone()
+            play(row, null)
         }
         if (LocalIsTv.current) {
-            TvSourcesPicker(episodeTitle, load = { viewModel.streams(row) }, onPickerDone, onPick)
+            TvSourcesPicker(
+                episodeTitle,
+                lanes = { viewModel.lanes(row) },
+                torrentGate = torrentGate,
+                onDismissRequest = onPickerDone,
+                onPick = onPick,
+                anime = anime,
+                kind = kind,
+                onPlayBest = onPlayBest,
+                continueSource = playSource.ifBlank { null },
+                note = pickerNote?.let { PlayPress.text(it) },
+            )
         } else {
-            StreamPickerSheet(episodeTitle, load = { viewModel.streams(row) }, onPickerDone, onPick)
+            StreamPickerSheet(
+                episodeTitle,
+                lanes = { viewModel.lanes(row) },
+                torrentGate = torrentGate,
+                onDismissRequest = onPickerDone,
+                onPick = onPick,
+                anime = anime,
+                kind = kind,
+                onPlayBest = onPlayBest,
+                continueSource = playSource.ifBlank { null },
+                note = pickerNote?.let { PlayPress.text(it) },
+            )
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayCapsule(
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = MaterialSymbols.RoundedFilled.PlayArrow,
+    enabled: Boolean = true,
+) {
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
@@ -675,7 +863,9 @@ private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> U
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
+            .alpha(if (enabled) 1f else 0.5f)
             .combinedClickable(
+                enabled = enabled,
                 role = Role.Button,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -690,7 +880,7 @@ private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> U
             .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(MaterialSymbols.RoundedFilled.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary)
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary)
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
     }

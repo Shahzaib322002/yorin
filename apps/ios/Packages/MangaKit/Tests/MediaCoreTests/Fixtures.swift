@@ -99,6 +99,9 @@ import Testing
 @Test(arguments: [
     "subtitles/expected.json", "hls/expected.json", "logic-cases.json", "anizip/expected.json",
     "aniskip/expected.json", "opensubtitles/expected.json", "stremio/cinemeta_manifest.json",
+    "jellyfin/expected.json", "jellyfin/item_movie.json", "jellyfin/item_series.json", "jellyfin/shows_episodes.json",
+    "jellyfin/playback_info.json", "jellyfin/views.json", "jellyfin/items_resume.json", "torbox/expected.json",
+    "torbox/mylist.json", "anime-match/cases.json", "anime-match/answers.json",
 ])
 func sharedFixtureIsReadable(_ path: String) throws {
     #expect(try !Fixtures.json(path).isEmpty)

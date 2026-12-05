@@ -429,16 +429,19 @@ pub struct Browse<'a> {
     pub status: Option<&'a str>,
     pub genre: Option<&'a str>,
     pub per_page: i64,
+    /// 1-based; 0 is the first page.
+    pub page: i64,
 }
 
 pub async fn browse(ctx: &Ctx<'_>, kind: Kind, b: &Browse<'_>) -> Result<Vec<SearchHit>> {
     let q = format!(
-        "query ($type: MediaType, $sort: [MediaSort], $season: MediaSeason, $year: Int, $status: MediaStatus, $genre: String, $perPage: Int) {{ Page (perPage: $perPage) {{ media(type: $type, sort: $sort, season: $season, seasonYear: $year, status: $status, genre: $genre, isAdult: false, format_not_in: [NOVEL]) {{ {MEDIA} }} }} }}"
+        "query ($type: MediaType, $sort: [MediaSort], $season: MediaSeason, $year: Int, $status: MediaStatus, $genre: String, $page: Int, $perPage: Int) {{ Page (page: $page, perPage: $perPage) {{ media(type: $type, sort: $sort, season: $season, seasonYear: $year, status: $status, genre: $genre, isAdult: false, format_not_in: [NOVEL]) {{ {MEDIA} }} }} }}"
     );
     let mut vars = json!({
         "type": media_type(kind),
         "sort": [b.sort],
         "perPage": if b.per_page > 0 { b.per_page } else { 24 },
+        "page": b.page.max(1),
     });
     if let Some((season, year)) = b.season {
         vars["season"] = json!(season);

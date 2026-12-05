@@ -70,16 +70,13 @@ class AnimeStremioTest {
     fun `capability and defaults`() {
         val streams = StremioManifest.parse(fixture("stream_addon_manifest.json"))
         AnimeStremio.support(streams) shouldBe AnimeStremio.Support.KITSU
-        AnimeStremio.useForAnime(streams, null) shouldBe true
-        AnimeStremio.useForAnime(streams, false) shouldBe false
+        AnimeStremio.useForAnime(streams) shouldBe true
         val imdbOnly = StremioManifest.parse(StremioFixtures.manifest(id = "x.imdb"))
         AnimeStremio.support(imdbOnly) shouldBe AnimeStremio.Support.IMDB_ONLY
-        AnimeStremio.useForAnime(imdbOnly, null) shouldBe false
-        AnimeStremio.useForAnime(imdbOnly, true) shouldBe true
+        AnimeStremio.useForAnime(imdbOnly) shouldBe true
         val cinemeta = StremioManifest.parse(StremioFixtures.manifest(id = "c", resources = """["catalog","meta"]"""))
         AnimeStremio.support(cinemeta) shouldBe AnimeStremio.Support.NONE
-        AnimeStremio.useForAnime(cinemeta, true) shouldBe false
-        AnimeStremio.prefKey("test.example.streams") shouldBe "stremio_anime_test.example.streams"
+        AnimeStremio.useForAnime(cinemeta) shouldBe false
     }
 
     @Test

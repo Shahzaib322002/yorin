@@ -7,6 +7,8 @@ import mihon.feature.media.core.StreamLink
 import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.core.StreamRanker
 import mihon.feature.media.core.SubtitleRef
+import mihon.feature.media.core.TorrentMagnet
+import mihon.feature.media.core.TorrentRef
 import mihon.feature.media.core.VideoFileHints
 
 /**
@@ -15,7 +17,9 @@ import mihon.feature.media.core.VideoFileHints
  *   `proxyHeaders.request` become the player's request headers; `notWebReady` doesn't matter to ExoPlayer.
  * - `ytId`: a trailer link that opens YouTube.
  * - `externalUrl`: a link opened outside the app.
- * - `infoHash` without a url: counted and hidden. Torrents are never resolved.
+ * - `infoHash` or a `magnet:` url: counted in [StreamOffer.hiddenTorrents] and, when the hash is valid, kept in
+ *   [StreamOffer.torrents] (best quality, then most seeders, first). Only the picker lists them, and only when the
+ *   user turned torrent streaming on; nothing here starts one.
  */
 object StremioStreams {
 
@@ -25,7 +29,8 @@ object StremioStreams {
     fun offer(addonName: String, streams: List<StremioStream>): StreamOffer {
         val playable = mutableListOf<MediaStream>()
         val links = mutableListOf<StreamLink>()
-        var torrents = 0
+        val torrents = mutableListOf<MediaStream>()
+        var torrentCount = 0
         streams.forEach { stream ->
             val url = stream.url
             when {
@@ -42,14 +47,40 @@ object StremioStreams {
                     url = stream.externalUrl,
                     trailer = false,
                 )
-                stream.infoHash != null || url?.startsWith("magnet:", ignoreCase = true) == true -> torrents++
+                stream.infoHash != null || url?.startsWith("magnet:", ignoreCase = true) == true -> {
+                    torrentCount++
+                    torrent(addonName, stream)?.let(torrents::add)
+                }
             }
         }
         // Grouped by add-on already; within it the picker's second step reads best quality first.
         val ordered = playable.withIndex()
             .sortedWith(compareBy({ -(StreamRanker.qualityHeight(it.value.quality) ?: 0) }, { it.index }))
             .map { it.value }
-        return StreamOffer(ordered, links, torrents)
+        // One add-on can list the same file twice (indexer aggregators do); the pickers key rows by URL.
+        val orderedTorrents = torrents.sortedWith(
+            compareBy({ -(StreamRanker.qualityHeight(it.quality) ?: 0) }, { -(it.torrent?.seeders ?: -1) }),
+        ).distinctBy { it.url }
+        return StreamOffer(ordered, links, torrentCount - (torrents.size - orderedTorrents.size), orderedTorrents)
+    }
+
+    /** A torrent stream for the picker; null when its info hash isn't one. */
+    fun torrent(addonName: String, stream: StremioStream): MediaStream? {
+        val magnet = stream.url?.takeIf { it.startsWith("magnet:", ignoreCase = true) }
+        val hash = stream.infoHash?.let(TorrentMagnet::infoHash) ?: magnet?.let(TorrentMagnet::hashOfMagnet)
+            ?: return null
+        val fileIdx = stream.fileIdx?.takeIf { it >= 0 }
+        // A magnet's own trackers, as `tracker:` sources.
+        val sources = stream.sources + magnet?.let(TorrentMagnet::trackersOfMagnet).orEmpty().map { "tracker:$it" }
+        val text = listOfNotNull(stream.name, stream.title, stream.description).joinToString(" ")
+        val played = play(addonName, stream, TorrentMagnet.identity(hash, fileIdx))
+        val hints = played.file ?: VideoFileHints()
+        return played.copy(
+            container = StreamContainer.sniff("https://file/${stream.filename.orEmpty()}"),
+            bingeGroup = null,
+            file = hints.copy(videoSize = hints.videoSize ?: TorrentMagnet.sizeBytes(text)),
+            torrent = TorrentRef(hash, fileIdx, sources, TorrentMagnet.seeders(text)),
+        )
     }
 
     private fun String.isPlayableUrl() = startsWith("http://", true) || startsWith("https://", true)

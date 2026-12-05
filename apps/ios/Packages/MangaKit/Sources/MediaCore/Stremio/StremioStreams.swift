@@ -62,21 +62,31 @@ public struct StremioStreamResult: Sendable, Hashable {
     public var playable: [StremioPlayable]
     public var trailers: [StremioLink]
     public var externalLinks: [StremioLink]
-    /// `infoHash` or `magnet:` streams: never resolved, only counted.
+    /// Every `infoHash` or `magnet:` stream, counted (the picker's "N torrent streams hidden").
     public var hiddenTorrents: Int
+    /// The torrent streams with a valid info hash, best quality first. Never in `streams`: the stream picker
+    /// (`TorrentPickerState`) and the player's list (after every web stream) offer them only with torrent streaming on.
+    public var torrents: [StremioTorrent]
+    /// Why a stream provider had nothing ("Plugin A: The provider took longer than 15 s"), for the picker's footer.
+    public var problems: [String]
 
     public init(
         playable: [StremioPlayable] = [],
         trailers: [StremioLink] = [],
         externalLinks: [StremioLink] = [],
-        hiddenTorrents: Int = 0
+        hiddenTorrents: Int = 0,
+        torrents: [StremioTorrent] = [],
+        problems: [String] = []
     ) {
         self.playable = playable
         self.trailers = trailers
         self.externalLinks = externalLinks
         self.hiddenTorrents = hiddenTorrents
+        self.torrents = torrents
+        self.problems = problems
     }
 
+    /// The web/debrid streams: what autoplay, failover and downloads use. Never a torrent.
     public var streams: [MediaStream] {
         playable.map(\.stream)
     }
@@ -90,7 +100,8 @@ public struct StremioStreamResult: Sendable, Hashable {
 /// - `url` (http/https): played, labelled with the add-on's name; `proxyHeaders.request` become request headers;
 ///   `notWebReady` doesn't matter.
 /// - `ytId`: a trailer link that opens YouTube. `externalUrl`: a link opened outside the app.
-/// - `infoHash` or a `magnet:` url: counted and hidden. Torrents are never resolved.
+/// - `infoHash` or a `magnet:` url: counted, and kept apart in `torrents` for torrent streaming (only the
+///   stream picker offers them; nothing plays or downloads one on its own).
 public enum StremioStreams {
     private static let qualityTokens: [String: String] = [
         "4320p": "4320p", "2160p": "2160p", "4k": "2160p", "uhd": "2160p", "1440p": "1440p", "1080p": "1080p",
@@ -117,8 +128,16 @@ public enum StremioStreams {
                 )
             } else if stream.infoHash != nil || stream.url?.lowercased().hasPrefix("magnet:") == true {
                 result.hiddenTorrents += 1
+                if let torrent = torrent(stream, addonName: addonName) {
+                    result.torrents.append(torrent)
+                }
             }
         }
+        result.torrents = result.torrents.enumerated().sorted { lhs, rhs in
+            let left = StreamRanker.qualityHeight(lhs.element.quality) ?? 0
+            let right = StreamRanker.qualityHeight(rhs.element.quality) ?? 0
+            return left != right ? left > right : lhs.offset < rhs.offset
+        }.map(\.element)
         result.playable = playable.enumerated().sorted { lhs, rhs in
             let left = StreamRanker.qualityHeight(lhs.element.stream.quality) ?? 0
             let right = StreamRanker.qualityHeight(rhs.element.stream.quality) ?? 0
@@ -135,7 +154,11 @@ public enum StremioStreams {
             merged.playable += result.playable.filter { seen.insert($0.stream.url).inserted }
             merged.trailers += result.trailers.filter { seen.insert($0.url).inserted }
             merged.externalLinks += result.externalLinks.filter { seen.insert($0.url).inserted }
-            merged.hiddenTorrents += result.hiddenTorrents
+            let torrents = result.torrents.filter { seen.insert("torrent:" + $0.key).inserted }
+            // A torrent another add-on already listed isn't one more hidden either.
+            merged.hiddenTorrents += result.hiddenTorrents - (result.torrents.count - torrents.count)
+            merged.torrents += torrents
+            merged.problems += result.problems
         }
         return merged
     }
@@ -206,7 +229,7 @@ public enum StremioStreams {
             container: container,
             headers: stream.headers,
             subtitles: stream.subtitles.map {
-                SubtitleRef(url: $0.url, label: MediaLanguage.displayName($0.lang), lang: $0.lang)
+                SubtitleRef(url: $0.url, label: $0.label ?? MediaLanguage.displayName($0.lang), lang: $0.lang)
             }
         )
         let detail = detail(stream)
@@ -224,6 +247,33 @@ public enum StremioStreams {
             videoHash: stream.videoHash,
             detail: detail,
             detailLine: line.isEmpty ? nil : line
+        )
+    }
+
+    /// A torrent stream from `infoHash` (with `fileIdx` and `sources`) or a `magnet:` url; nil without a valid hash.
+    static func torrent(_ stream: StremioStream, addonName: String) -> StremioTorrent? {
+        let magnet = stream.url.flatMap { $0.lowercased().hasPrefix("magnet:") ? $0 : nil }
+        guard let hash = stream.infoHash.flatMap(TorrentMagnet.normalizeInfoHash)
+            ?? magnet.flatMap(TorrentMagnet.infoHash(ofMagnet:)) else { return nil }
+        let trackers = magnet.map(TorrentMagnet.trackers(ofMagnet:)) ?? []
+        let text = [stream.name, stream.title, stream.description, stream.filename].compactMap(\.self)
+            .joined(separator: " ")
+        let detail = detail(stream)
+        let firstLine = (stream.title ?? stream.description)?.split(whereSeparator: \.isNewline).first
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        return StremioTorrent(
+            infoHash: hash,
+            fileIdx: stream.fileIdx.flatMap { $0 >= 0 ? $0 : nil },
+            sources: stream.sources + trackers.map { "tracker:" + $0 },
+            filename: stream.filename,
+            videoSize: stream.videoSize,
+            quality: quality(text),
+            addonName: addonName,
+            detail: detail,
+            seeders: TorrentMagnet.seeders(text),
+            bingeGroup: stream.bingeGroup,
+            name: magnet.flatMap(TorrentMagnet.displayName(ofMagnet:)) ?? stream.filename
+                ?? firstLine.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

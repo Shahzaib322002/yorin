@@ -113,7 +113,7 @@ struct DiscoverView: View {
 
     @ViewBuilder
     private var continueRow: some View {
-        if !model.continueWatching.isEmpty {
+        if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty {
             continueCards
         }
     }
@@ -123,15 +123,17 @@ struct DiscoverView: View {
             DiscoverHeader(title: DiscoverRow.continueWatching.title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(model.continueWatching) { item in
+                    ForEach(ContinueWatchingStore.shared.visible(model.continueWatching)) { item in
                         Button {
                             resume(item)
                         } label: {
                             ContinueWatchingCard(item: item)
                         }
                         .buttonStyle(.plain)
+                        .continueWatchingRemovable(item)
                         .contextMenu {
                             Button("Details", systemImage: "info.circle") { navigate(.mediaDetail(item.target)) }
+                            ContinueWatchingRemoveButton(item: item)
                         }
                     }
                 }
@@ -234,7 +236,9 @@ struct DiscoverView: View {
     private func resume(_ item: MediaHistoryItem) {
         Task {
             do {
-                playback = try await MediaPlaybackBuilder.resume(item, app: app, incognito: preferences.incognitoMode)
+                try await CardPlay.resume(
+                    item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                ) { playback = $0 }
             } catch {
                 navigate(.mediaDetail(item.target))
             }

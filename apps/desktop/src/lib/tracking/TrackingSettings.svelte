@@ -152,7 +152,7 @@
 
 <Group
   header="Discover"
-  footer="Optional. Your own TMDB API key (v3) adds TMDB lists to Movies & TV Discover. Data from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB."
+  footer="Optional. Your own TMDB API key (v3) adds TMDB lists to Movies & TV Discover, and lets plugins (Sources › Plugins) find titles that have no TMDB id. Data from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB."
 >
   <ListRow title="TMDB API key" subtitle={tmdbSet ? 'Saved in the keychain' : 'Not set'}>
     {#snippet trailing()}

@@ -115,6 +115,12 @@ final class PlayerSettings {
         didSet { defaults.set(resume.rawValue, forKey: Keys.resume) }
     }
 
+    /// "When I press Play": continue with the last source (the default), always open Where to watch, or start the best
+    /// stream. Migration in `PlayPressBehavior`.
+    var playPress: PlayPressBehavior {
+        didSet { defaults.set(playPress.rawValue, forKey: Keys.playPress) }
+    }
+
     /// Preferred height (720, 1080 …) on Wi-Fi, nil for Auto.
     var defaultQuality: Int? {
         didSet { defaults.set(defaultQuality ?? 0, forKey: Keys.defaultQuality) }
@@ -158,6 +164,11 @@ final class PlayerSettings {
     /// Subtitle languages in order of preference (ISO codes); the first one a title has is picked.
     var subtitleLanguages: [String] {
         didSet { defaults.set(subtitleLanguages, forKey: Keys.subtitleLanguages) }
+    }
+
+    /// The viewer saved a list (the default only filters online results; `docs/subtitle-languages.md`).
+    var subtitleLanguagesChosen: Bool {
+        defaults.object(forKey: Keys.subtitleLanguages) != nil
     }
 
     /// Looks on OpenSubtitles when the source has no subtitles in a preferred language (needs an IMDb id).
@@ -243,6 +254,7 @@ final class PlayerSettings {
         skipOutro = Self.skipMode(defaults, Keys.skipOutro, legacy: Keys.autoSkipEnding)
         skipRecap = Self.skipMode(defaults, Keys.skipRecap, legacy: Keys.autoSkipRecap)
         resume = ResumeBehavior(rawValue: defaults.integer(forKey: Keys.resume)) ?? .automatic
+        playPress = PlayPressBehavior(stored: defaults.object(forKey: Keys.playPress) as? Int)
         let quality = defaults.integer(forKey: Keys.defaultQuality)
         defaultQuality = quality > 0 ? quality : nil
         let cellularQuality = defaults.integer(forKey: Keys.defaultQualityCellular)
@@ -251,7 +263,9 @@ final class PlayerSettings {
         autoPiP = defaults.object(forKey: Keys.autoPiP) as? Bool ?? true
         volumeBoost = defaults.object(forKey: Keys.volumeBoost) as? Bool ?? true
         preferredKind = defaults.string(forKey: Keys.preferredKind).flatMap(StreamKind.init(rawValue:))
-        subtitleLanguages = defaults.stringArray(forKey: Keys.subtitleLanguages) ?? ["en"]
+        // First run: the device's languages, then English.
+        subtitleLanguages = defaults.stringArray(forKey: Keys.subtitleLanguages)
+            ?? SubtitleLanguages.defaults(preferred: Locale.preferredLanguages)
         onlineSubtitlesAuto = defaults.object(forKey: Keys.onlineSubtitlesAuto) as? Bool ?? true
         let style = SubtitleStyle()
         let size = defaults.double(forKey: Keys.subtitleSize)
@@ -291,6 +305,7 @@ final class PlayerSettings {
         static let skipOutro = "player_skip_outro_mode"
         static let skipRecap = "player_skip_recap_mode"
         static let resume = "player_resume"
+        static let playPress = "player_play_press"
         static let defaultQuality = "player_default_quality"
         static let defaultQualityCellular = "player_default_quality_cellular"
         static let cellularPolicy = "player_cellular_policy"

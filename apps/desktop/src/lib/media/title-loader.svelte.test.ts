@@ -19,14 +19,19 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 /** An in-memory backend: rows by id, with `refresh` scripted per call. */
 class FakeApi {
-  rows = new Map<number, { initialized: boolean; episodes: Episode[] }>();
+  rows = new Map<number, { initialized: boolean; episodes: Episode[]; metaStale?: boolean }>();
   refreshes: number[] = [];
   next: Array<() => Promise<number>> = [];
   episodeGate: Promise<void> | null = null;
 
   async details(id: number) {
     const r = this.rows.get(id)!;
-    return { id, title: `T${id}`, initialized: r.initialized } as unknown as MediaDetails;
+    return {
+      id,
+      title: `T${id}`,
+      initialized: r.initialized,
+      metaStale: r.metaStale ?? false,
+    } as unknown as MediaDetails;
   }
   async episodes(id: number) {
     const snapshot = [...this.rows.get(id)!.episodes];
@@ -41,6 +46,23 @@ class FakeApi {
 }
 
 describe('show page loader', () => {
+  it('fetches a title stored before cast photos, logos and season art once, quietly', async () => {
+    const api = new FakeApi();
+    api.rows.set(1, { initialized: true, episodes: range(3), metaStale: true });
+    api.next.push(async () => {
+      api.rows.set(1, { initialized: true, episodes: range(3), metaStale: false });
+      return 0;
+    });
+    const loader = new TitleLoader(api);
+    await loader.show(1);
+    await tick();
+    await tick();
+    expect(api.refreshes).toEqual([1]);
+    expect(loader.details?.metaStale).toBe(false);
+    await loader.load(true);
+    expect(api.refreshes).toEqual([1]);
+  });
+
   it('fetches an unfetched title even when sync already gave it a few episodes', async () => {
     // E1 and E6 come from another device's watch state (sync), so a non-empty list doesn't mean "fetched".
     const api = new FakeApi();

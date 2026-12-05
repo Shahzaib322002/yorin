@@ -2,9 +2,11 @@
   import TrackingSettings from '$lib/tracking/TrackingSettings.svelte';
   import AccountSettings from '$lib/account/AccountSettings.svelte';
   import DownloadSettings from '$lib/downloads/DownloadSettings.svelte';
+  import CategorySettings from '$lib/manga/CategorySettings.svelte';
   import LibraryUpdateSettings from '$lib/manga/LibraryUpdateSettings.svelte';
   import NotificationSettings from '$lib/downloads/NotificationSettings.svelte';
   import SyncSettings from '$lib/downloads/SyncSettings.svelte';
+  import TorBoxSettings from '$lib/media/TorBoxSettings.svelte';
   import TorrentSettings from '$lib/media/TorrentSettings.svelte';
   import { goto } from '$app/navigation';
   import { platform } from '$lib/platform';
@@ -23,7 +25,7 @@
   import { settingsPages, type SettingsPageId } from '$lib/commands';
   import { api } from '$lib/api';
   import { appInfo, type AppInfo } from '$lib/ipc';
-  import { fuzzyFilter } from '$lib/palette/fuzzy';
+  import { searchSettings } from './search';
   import { modes } from '$lib/nav';
   import { ui } from '$lib/stores/ui.svelte';
   import { updater } from '$lib/updater/updater.svelte';
@@ -41,7 +43,7 @@
   let editing = $state<'light' | 'dark'>(settings.scheme);
   let find = $state('');
   let info = $state<AppInfo | null>(null);
-  const shown = $derived(find ? fuzzyFilter([...settingsPages], find, (p) => p.label) : settingsPages);
+  const hits = $derived(find.trim() ? searchSettings(settingsPages, find) : []);
 
   $effect(() => {
     if (section === 'about' && !info) void appInfo().then((i) => (info = i));
@@ -90,23 +92,46 @@
     <h1 class="t-title2">Settings</h1>
     <SearchField bind:value={find} placeholder="Find a setting" />
     <nav aria-label="Settings sections">
-      {#each find ? [shown.map((p) => p.id)] : groups as group, gi (gi)}
+      {#if find.trim()}
         <ul>
-          {#each group as id (id)}
-            {@const p = settingsPages.find((x) => x.id === id)!}
+          {#each hits as h (h.id)}
+            {@const p = settingsPages.find((x) => x.id === h.id)!}
             <li>
               <a
-                href="/settings/{p.id}"
+                href="/settings/{p.id}{h.anchor ? `#${h.anchor}` : ''}"
                 class:active={p.id === section}
                 aria-current={p.id === section ? 'page' : undefined}
               >
                 <IconSquare icon={p.icon} color={p.color} size={24} />
-                <span>{p.label}</span>
+                <span class="hit">
+                  <span>{p.label}</span>
+                  {#if h.match}<small>{h.match}</small>{/if}
+                </span>
               </a>
             </li>
+          {:else}
+            <li class="none t-footnote t-3">No setting matches “{find.trim()}”</li>
           {/each}
         </ul>
-      {/each}
+      {:else}
+        {#each groups as group, gi (gi)}
+          <ul>
+            {#each group as id (id)}
+              {@const p = settingsPages.find((x) => x.id === id)!}
+              <li>
+                <a
+                  href="/settings/{p.id}"
+                  class:active={p.id === section}
+                  aria-current={p.id === section ? 'page' : undefined}
+                >
+                  <IconSquare icon={p.icon} color={p.color} size={24} />
+                  <span>{p.label}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      {/if}
     </nav>
   </aside>
 
@@ -468,6 +493,7 @@
       </Group>
       <AudioSettings />
       <TorrentSettings />
+      <TorBoxSettings />
     {:else}
       {#if section === 'library'}
         <!-- The one switch on every platform (docs/english-titles.md): the library, title pages, history, updates,
@@ -484,6 +510,7 @@
               />{/snippet}
           </ListRow>
         </Group>
+        <CategorySettings />
         <LibraryUpdateSettings />
       {/if}
       {@const l = later[section]}
@@ -607,5 +634,17 @@
     .settings {
       grid-template-columns: 220px 1fr;
     }
+  }
+  .hit {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+  .hit small {
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+  .none {
+    padding: 8px 10px;
   }
 </style>

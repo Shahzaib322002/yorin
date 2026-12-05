@@ -126,7 +126,9 @@ struct MediaRecentsView: View {
     private func play(_ item: MediaUpdateItem) {
         Task {
             do {
-                playback = try await MediaPlaybackBuilder.play(item, app: app, incognito: preferences.incognitoMode)
+                try await CardPlay.play(
+                    item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                ) { playback = $0 }
             } catch {
                 self.error = error.localizedDescription
             }
@@ -169,7 +171,9 @@ struct MediaRecentsView: View {
     private func resume(_ item: MediaHistoryItem) {
         Task {
             do {
-                playback = try await MediaPlaybackBuilder.resume(item, app: app, incognito: preferences.incognitoMode)
+                try await CardPlay.resume(
+                    item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                ) { playback = $0 }
             } catch {
                 self.error = error.localizedDescription
             }

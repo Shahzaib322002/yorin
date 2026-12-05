@@ -72,11 +72,11 @@ final class PlayerPiP: NSObject, AVPictureInPictureControllerDelegate {
     }
 }
 
-/// The video: an `AVPlayerLayer` with the fit mode as its gravity and pinch zoom as a scale.
+/// The video: an `AVPlayerLayer` with the fit mode as its gravity. The layer is the view's own, so it takes every
+/// new size (rotation, full screen) without an animation lag; pinch zoom scales the SwiftUI view around it.
 struct PlayerVideoSurface: UIViewRepresentable {
     let player: AVPlayer?
     let fit: VideoFit
-    let zoom: Double
     let pip: PlayerPiP
 
     func makeUIView(context _: Context) -> PlayerLayerView {
@@ -101,7 +101,6 @@ struct PlayerVideoSurface: UIViewRepresentable {
             view.playerLayer.videoGravity = gravity
             CATransaction.commit()
         }
-        view.transform = CGAffineTransform(scaleX: zoom, y: zoom)
     }
 }
 

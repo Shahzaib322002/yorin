@@ -1,0 +1,14 @@
+// api.yorin.app: the Yorin account API on our own domain (forwards to the yorin Supabase project).
+// Deploy (owner): `cd apps/api-proxy && npx wrangler deploy`. Nothing secret lives here: the project URL is public.
+{
+  "name": "yorin-api",
+  "main": "src/proxy.js",
+  // Served only on its own domain: no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "api.yorin.app", "custom_domain": true }],
+  "vars": {
+    "SUPABASE_URL": "https://slbxukvxtlcyyhywrtjn.supabase.co",
+  },
+}

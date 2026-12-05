@@ -79,9 +79,12 @@ Every app updates itself. More help: [yorin.app/download](https://yorin.app/down
 
 ## Roadmap
 
-- **Now:** the Yorin account in closed beta (waitlist and invite codes), lighter sync storage, phone-style library
-  updates and read-history sync on desktop.
-- **Next:** translations for every app, Linux packages on every release, more Yorin Bot features.
+- **Just shipped:** torrent streaming, TorBox and plugins (Nuvio, SkyStream); your own servers (Jellyfin, Emby,
+  WebDAV/SMB folders, Suwayomi); search like Stremio, season cards, Play that continues with your last source, and a
+  polished Android TV.
+- **Next:** e-books (EPUB and PDF from your own server), music from your Jellyfin/Emby server and folders, "Continue
+  on…" to hand playback to another Yorin device on your network, an Apple TV app, server extras (transcoding,
+  downloads from your servers, folders as shows, Download in TorBox, maybe Plex), and translations for every app.
 - **Ideas welcome:** open a [Discussion](https://github.com/yorinapp/yorin/discussions) or a feature request.
 
 Good places to start: issues labelled [good first issue](https://github.com/yorinapp/yorin/labels/good%20first%20issue).

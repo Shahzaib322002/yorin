@@ -1,0 +1,124 @@
+[
+  {
+    "packageName": "test.yorin.sky.json",
+    "name": "Sky JSON",
+    "version": 3,
+    "baseUrl": "https://api.sky.example.test",
+    "description": "A JSON API, callbacks and ids",
+    "authors": ["Yorin", "Tests"],
+    "languages": ["en"],
+    "categories": ["Movie", "TvSeries"],
+    "iconUrl": "https://sky.example.test/icons/json.png",
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.json.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.html",
+    "name": "Sky HTML",
+    "version": 7,
+    "baseUrl": "https://www.sky.example.test",
+    "domains": [
+      { "name": "www.sky.example.test", "url": "https://www.sky.example.test" },
+      { "name": "mirror.sky.example.test", "url": "https://mirror.sky.example.test" }
+    ],
+    "description": "HTML, promises, a packed script and AES",
+    "authors": ["Yorin"],
+    "languages": ["en", "hi"],
+    "categories": ["Movie", "TV Series"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.html.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.torrent",
+    "name": "Sky Torrent",
+    "version": 1,
+    "baseUrl": "https://torrent.sky.example.test",
+    "description": "Magnet links",
+    "authors": ["Yorin"],
+    "languages": ["en"],
+    "categories": ["Movie"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.torrent.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.fails",
+    "name": "Sky Fails",
+    "version": 1,
+    "baseUrl": "https://fails.sky.example.test",
+    "description": "Always fails",
+    "authors": ["Yorin"],
+    "languages": ["en"],
+    "categories": [],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.fails.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.captcha",
+    "name": "Sky Captcha",
+    "version": 1,
+    "baseUrl": "https://captcha.sky.example.test",
+    "description": "Needs a captcha",
+    "authors": ["Yorin"],
+    "languages": ["en"],
+    "categories": ["Movie"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.captcha.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.slow",
+    "name": "Sky Slow",
+    "version": 1,
+    "baseUrl": "https://slow.sky.example.test",
+    "description": "Never answers",
+    "authors": ["Yorin"],
+    "languages": ["en"],
+    "categories": ["Movies"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.slow.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.bundle",
+    "name": "Sky Bundle",
+    "version": 2,
+    "baseUrl": "https://bundle.sky.example.test",
+    "description": "One script, two feeds",
+    "authors": ["Yorin"],
+    "languages": ["en"],
+    "categories": ["TvSeries"],
+    "providers": [
+      { "id": "feed-one", "name": "Feed One", "baseUrl": "https://one.sky.example.test" },
+      { "id": "Feed Two!", "name": "Feed Two" }
+    ],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.bundle.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.anime",
+    "name": "Sky Anime",
+    "version": 1,
+    "baseUrl": "https://anime.sky.example.test",
+    "description": "Anime only",
+    "authors": ["Yorin"],
+    "languages": ["ja"],
+    "categories": ["Anime", "AnimeMovie"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.anime.sky"
+  },
+  {
+    "name": "ExampleProvider",
+    "internalName": "ExampleProvider",
+    "url": "https://sky.example.test/repo/dist/ExampleProvider.cs3",
+    "version": 1,
+    "apiVersion": 1,
+    "status": 1,
+    "tvTypes": ["Movie"]
+  },
+  {
+    "packageName": "test.yorin.sky.json",
+    "name": "Sky JSON (repeated)",
+    "version": 1,
+    "baseUrl": "https://api.sky.example.test",
+    "categories": ["Movie"],
+    "url": "https://sky.example.test/repo/dist/test.yorin.sky.json.sky"
+  },
+  {
+    "packageName": "test.yorin.sky.ftp",
+    "name": "Sky FTP",
+    "version": 1,
+    "baseUrl": "https://ftp.sky.example.test",
+    "categories": ["Movie"],
+    "url": "ftp://sky.example.test/repo/dist/test.yorin.sky.ftp.sky"
+  }
+]

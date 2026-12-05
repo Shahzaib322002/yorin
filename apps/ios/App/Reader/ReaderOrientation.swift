@@ -120,17 +120,53 @@ enum OrientationLock {
         }
     }
 
+    /// The player's full screen: asks for `locked` on every device (an iPad in a resizable window too, which may
+    /// refuse) and reports whether the scene refused.
+    static func force(_ locked: UIInterfaceOrientationMask, refused: @escaping @MainActor (Bool) -> Void) {
+        guard let scene else {
+            refused(true)
+            return
+        }
+        mask = locked
+        update(scene, done: refused)
+    }
+
+    /// The foreground window is wider than tall.
+    static var windowIsLandscape: Bool {
+        guard let bounds = scene?.coordinateSpace.bounds else { return false }
+        return bounds.width > bounds.height
+    }
+
     private static var scene: UIWindowScene? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
     }
 
-    private static func update(_ scene: UIWindowScene) {
+    private static func update(_ scene: UIWindowScene, done: (@MainActor (Bool) -> Void)? = nil) {
+        // The presented full screen cover (the player) decides as much as the root does.
         for window in scene.windows {
-            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            var controller = window.rootViewController
+            while let current = controller {
+                current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller = current.presentedViewController
+            }
         }
-        // Refused (an iPad in a resizable window, an unsupported orientation): stay as is.
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        // Refused (an iPad in a resizable window, an unsupported orientation): stay as is. The handler only runs on
+        // a refusal, so success is reported after a moment without one.
+        let refusal = RefusalFlag()
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in
+            Task { @MainActor in refusal.refused = true }
+        }
+        guard let done else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            done(refusal.refused)
+        }
+    }
+
+    @MainActor
+    private final class RefusalFlag {
+        var refused = false
     }
 }
 

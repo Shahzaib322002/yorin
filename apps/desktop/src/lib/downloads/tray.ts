@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { commands } from '$lib/ipc/bindings';
 import { readerHref } from '$lib/manga/stores.svelte';
-import { watchHref } from '$lib/media/format';
+import { pressHref } from '$lib/media/format';
 
 /**
  * The tray's "Continue": opens the most recent thing in progress across manga, anime and movies & TV (the same
@@ -16,7 +16,10 @@ export async function continueLatest() {
     ]);
     const options = [
       ...history.map((h) => ({ at: h.lastRead ?? 0, href: readerHref(h.mangaId, h.chapterId) })),
-      ...[...anime, ...video].map((c) => ({ at: c.lastSeenAt ?? 0, href: watchHref(c.episodeId) })),
+      ...[...anime, ...video].map((c) => ({
+        at: c.lastSeenAt ?? 0,
+        href: pressHref(c.episodeId, c.mediaId),
+      })),
     ].sort((a, b) => b.at - a.at);
     await goto(options[0]?.href ?? '/');
   } catch {

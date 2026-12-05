@@ -31,7 +31,9 @@ fun accountProperty(name: String, env: String): String =
 val accountUrl = accountProperty("yorin.account.url", "YORIN_ACCOUNT_URL").trimEnd('/')
 val accountKey = accountProperty("yorin.account.key", "YORIN_ACCOUNT_KEY")
 if (accountUrl.isEmpty() || accountKey.isEmpty()) {
-    logger.warn("w: Yorin account is not configured (yorin.account.url / yorin.account.key); it is hidden in this build")
+    logger.warn(
+        "w: Yorin account is not configured (yorin.account.url / yorin.account.key); it is hidden in this build",
+    )
 }
 
 android {

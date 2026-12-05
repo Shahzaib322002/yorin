@@ -1,0 +1,7 @@
+{
+  "title": "Example Movie (2020)",
+  "sources": [
+    { "res": "1080p", "label": "Server A · English", "file": "https://cdn.example.test/hls/1001/1080/index.m3u8", "size": "1.4 GB" },
+    { "res": "720p", "label": "Server B", "file": "https://cdn.example.test/mp4/1001-720.mp4", "size": 734003200 }
+  ]
+}

@@ -196,6 +196,17 @@ class MediaBridgeTest {
     }
 
     @Test
+    fun `leaves Accept-Encoding to OkHttp so compressed bodies are decoded`() {
+        val http = bridge { request -> ok(request.header("Accept-Encoding") ?: "none") }
+        val response = runBlocking {
+            http.send(
+                MediaBridgeRequest(url = "https://site.test/", headers = mapOf("Accept-Encoding" to "gzip, deflate")),
+            )
+        }
+        response.body shouldBe "none"
+    }
+
+    @Test
     fun `refuses a redirect into the local network`() {
         val http = bridge {
             Response.Builder().code(302).message("Found")

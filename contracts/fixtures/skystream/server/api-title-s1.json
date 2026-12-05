@@ -1,0 +1,25 @@
+{
+  "id": "s1",
+  "title": "Example Show International",
+  "year": 2019,
+  "kind": "series",
+  "tmdb": "2002",
+  "imdb": "tt0002002",
+  "episodes": [
+    {
+      "id": "s1e1",
+      "season": 1,
+      "episode": 1
+    },
+    {
+      "id": "s1e2",
+      "season": 1,
+      "episode": 2
+    },
+    {
+      "id": "s2e1",
+      "season": 2,
+      "episode": 1
+    }
+  ]
+}

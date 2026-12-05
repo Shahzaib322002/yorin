@@ -87,7 +87,7 @@ fun MediaRecentsScreen(mode: MediaMode, updates: Boolean, onSelectSegment: (Int)
     val play: (MediaHistoryItem, MediaEpisode?) -> Unit = { item, episode ->
         scope.launch {
             try {
-                launcher.play(context, item.media, episode?.id)
+                launcher.pressPlay(context, item.media, episode?.id)
             } catch (e: Exception) {
                 snackbar.showSnackbar(mediaErrorMessage(context, e))
             }
@@ -141,7 +141,7 @@ fun MediaRecentsScreen(mode: MediaMode, updates: Boolean, onSelectSegment: (Int)
                     onPlay = { item ->
                         scope.launch {
                             try {
-                                launcher.play(context, item.media, item.episode.id)
+                                launcher.pressPlay(context, item.media, item.episode.id)
                             } catch (e: Exception) {
                                 snackbar.showSnackbar(mediaErrorMessage(context, e))
                             }

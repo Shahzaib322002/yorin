@@ -5,6 +5,7 @@
 //! - `cover/<mangaId>?v=…`: the manga's thumbnail (Local: the first page of its oldest chapter).
 //! - `page/<chapterId>/<index>`: a page of a chapter opened with `reader_open`.
 //! - `icon?u=<url>`: an extension icon from a known repo.
+//! - `suwayomi/<serverId>?u=<url>`: a source or extension icon on a Suwayomi server (with its auth header).
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -56,6 +57,7 @@ pub async fn handle(state: Arc<MangaState>, path: String, query: String) -> Resp
         ["cover", id] => cover(&state, id.parse().unwrap_or(-1)).await,
         ["page", chapter, index] => page(&state, chapter.parse().unwrap_or(-1), index.parse().unwrap_or(-1)).await,
         ["icon"] => icon(&state, &query).await,
+        ["suwayomi", server] => suwayomi_icon(&state, server.parse().unwrap_or(-1), &query).await,
         ["img"] => image(&state, &query).await,
         _ => Err(AppError::NotFound(path.clone())),
     };
@@ -104,6 +106,15 @@ async fn fetch_image(
     Ok(body)
 }
 
+async fn fetch_user_image(url: &str) -> Result<Bytes, AppError> {
+    let net = yorin_net::user::shared().ok_or_else(|| AppError::NotFound("img".into()))?;
+    let resp = net.send(Request::get(url)).await?;
+    if !(200..300).contains(&resp.status) || !looks_like_image(&resp.body) {
+        return Err(AppError::NotFound("not an image".into()));
+    }
+    Ok(resp.body.to_vec())
+}
+
 fn looks_like_image(body: &[u8]) -> bool {
     if body.is_empty() {
         return false;
@@ -131,6 +142,14 @@ async fn cover(state: &MangaState, id: i64) -> Result<Bytes, AppError> {
     }
     if let Some(hit) = cached(state, "covers", &thumb).await {
         return Ok(hit);
+    }
+    if state.suwayomi.is_source(source) {
+        let bytes = super::suwayomi::source_image(state, source, &thumb).await?;
+        if !looks_like_image(&bytes) {
+            return Err(AppError::NotFound("not an image".into()));
+        }
+        store(state, "covers", &thumb, &bytes).await;
+        return Ok(bytes);
     }
     let base = state
         .source(source)
@@ -176,6 +195,14 @@ async fn page(state: &MangaState, chapter_id: i64, index: i64) -> Result<Bytes, 
 
 /// A page image through its source (image URL, image request headers), for the reader and for downloads.
 pub async fn source_page(state: &MangaState, source_id: i64, mut page: Page) -> Result<Bytes, AppError> {
+    if state.suwayomi.is_source(source_id) {
+        let url = page.image_url.unwrap_or(page.url);
+        let bytes = super::suwayomi::source_image(state, source_id, &url).await?;
+        if !looks_like_image(&bytes) {
+            return Err(AppError::NotFound(format!("not an image: {url}")));
+        }
+        return Ok(bytes);
+    }
     let (ext, idx) = state.source(source_id)?;
     if page.image_url.as_deref().unwrap_or_default().is_empty() {
         page.image_url = Some(ext.ext.image_url(idx, &page).await?);
@@ -204,6 +231,27 @@ async fn icon(state: &MangaState, query: &str) -> Result<Bytes, AppError> {
     Ok(bytes)
 }
 
+/// An icon on a Suwayomi server the user added (the auth header goes to that server only).
+async fn suwayomi_icon(state: &MangaState, server_id: i64, query: &str) -> Result<Bytes, AppError> {
+    let url = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "u")
+        .map(|(_, v)| v.into_owned())
+        .ok_or_else(|| AppError::NotFound("icon".into()))?;
+    let server = state
+        .suwayomi
+        .server(server_id)
+        .ok_or_else(|| AppError::NotFound("server".into()))?;
+    if let Some(hit) = cached(state, "icons", &url).await {
+        return Ok(hit);
+    }
+    let bytes = super::suwayomi::fetch_image(state, &server, &url).await?;
+    if !looks_like_image(&bytes) {
+        return Err(AppError::NotFound("not an image".into()));
+    }
+    store(state, "icons", &url, &bytes).await;
+    Ok(bytes)
+}
+
 /// A remote image for media pages (posters, backdrops, stills), fetched through the guarded client and cached.
 async fn image(state: &MangaState, query: &str) -> Result<Bytes, AppError> {
     let url = url::form_urlencoded::parse(query.as_bytes())
@@ -214,7 +262,12 @@ async fn image(state: &MangaState, query: &str) -> Result<Bytes, AppError> {
     if let Some(hit) = cached(state, "media-img", &url).await {
         return Ok(hit);
     }
-    let bytes = fetch_image(state, &url, vec![], None).await?;
+    // Artwork from a server the user added (Jellyfin on the home network) skips the source guard.
+    let bytes = if yorin_net::user::is_trusted(&url) {
+        fetch_user_image(&url).await?
+    } else {
+        fetch_image(state, &url, vec![], None).await?
+    };
     store(state, "media-img", &url, &bytes).await;
     Ok(bytes)
 }

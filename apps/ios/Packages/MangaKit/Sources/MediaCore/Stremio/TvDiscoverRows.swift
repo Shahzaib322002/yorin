@@ -122,6 +122,14 @@ public enum TvDiscoverRows {
         return fixed + others
     }
 
+    /// The catalog Search's "Popular movies" / "Popular TV shows" row shows for `type` (`movie`, `series`):
+    /// Cinemeta's popular one, else the first enabled add-on's plain catalog of that type.
+    public static func popular(_ addons: [StremioAddonRef], type: String, year: Int) -> TvCatalogRow? {
+        let rows = catalogRows(addons, year: year)
+        let fixed: TvFixedRow = type == "movie" ? .popularMovies : .popularSeries
+        return rows.first { $0.fixed == fixed } ?? rows.first { $0.fixed == nil && $0.catalog.type == type }
+    }
+
     /// Every row id, in the default order.
     public static func available(_ catalogRows: [TvCatalogRow], hasGenres: Bool) -> [String] {
         let fixed = catalogRows.filter { $0.fixed != nil }.map(\.id)

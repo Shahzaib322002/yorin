@@ -12,6 +12,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.network.dohCloudflare
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.feature.media.runtime.AndroidKeystoreSecretCipher
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import shiori.data.media.AccountMediaSource
 import tachiyomi.core.common.i18n.stringResource
@@ -70,6 +72,8 @@ import yorin.account.SyncEngine
 import yorin.account.SyncReport
 import yorin.account.SyncStore
 import yorin.account.ThisDevice
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -112,6 +116,7 @@ class YorinAccount(
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .dns(SystemThenDoh(OkHttpClient.Builder().dohCloudflare().build().dns))
         .build()
     val api = AccountApi(http)
     private val store: SyncStore by lazy { AccountStorage.open(context) }
@@ -539,5 +544,17 @@ class YorinAccount(
 
         /** Feed posts per sync, so a big import doesn't flood friends' feeds. */
         private const val MAX_POSTS = 3
+    }
+}
+
+/**
+ * The device's DNS first, Cloudflare's DNS over HTTPS when it can't find the account server: some networks' DNS
+ * doesn't resolve it (a user's TV did, while their projector on another network did).
+ */
+private class SystemThenDoh(private val doh: Dns) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> = try {
+        Dns.SYSTEM.lookup(hostname)
+    } catch (e: UnknownHostException) {
+        doh.lookup(hostname)
     }
 }

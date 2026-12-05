@@ -35,12 +35,30 @@ final class MPVVideoView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Called with the new size when the view changes size (rotation, full screen), so mpv redraws a
+    /// paused frame at it.
+    var onResize: ((CGSize) -> Void)?
+    private var lastSize: CGSize = .zero
+
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         metalLayer.frame = bounds
+        // MoltenVK set the drawable size explicitly, so the layer no longer follows its bounds on its own; mpv reads
+        // this size when it reconfigures (`MPVEngine.viewResized`).
+        metalLayer.drawableSize = CGSize(
+            width: bounds.width * metalLayer.contentsScale,
+            height: bounds.height * metalLayer.contentsScale
+        )
         CATransaction.commit()
+        // MoltenVK rebuilds its swapchain at the layer's new size on the next frame it draws; a paused video draws
+        // none, so mpv is told (`MPVEngine.viewResized`).
+        let size = bounds.size
+        if size != lastSize, size.width > 1, size.height > 1 {
+            lastSize = size
+            onResize?(size)
+        }
     }
 
     /// Width over height, for Stretch.
@@ -49,11 +67,11 @@ final class MPVVideoView: UIView {
     }
 }
 
-/// Puts an engine's own video view (mpv) on screen, with the fit mode and pinch zoom.
+/// Puts an engine's own video view (mpv) on screen, with the fit mode; it fills the host with autoresizing, so it
+/// keeps an identity transform (pinch zoom scales the SwiftUI view).
 struct EngineVideoSurface: UIViewRepresentable {
     let view: UIView
     let fit: VideoFit
-    let zoom: Double
     let setFit: (VideoFit) -> Void
 
     func makeUIView(context _: Context) -> UIView {
@@ -67,13 +85,37 @@ struct EngineVideoSurface: UIViewRepresentable {
         return host
     }
 
-    func updateUIView(_ host: UIView, context _: Context) {
+    func updateUIView(_ host: UIView, context: Context) {
         if view.superview !== host {
             view.removeFromSuperview()
+            view.transform = .identity
             view.frame = host.bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(view)
         }
-        setFit(fit)
-        view.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+        // Only a changed fit: every SwiftUI update setting it again would undo a resize in progress.
+        if context.coordinator.fit != fit {
+            context.coordinator.fit = fit
+            setFit(fit)
+        }
     }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator {
+        var fit: VideoFit?
+    }
+}
+
+/// How a new view size reaches mpv (`MPVEngine.viewResized`).
+enum MPVResize {
+    /// The aspect override that forces a reconfiguration: 0.01 % off the video's own, too little to see.
+    static func nudgedAspect(_ aspect: Double) -> Double {
+        aspect * 1.0001
+    }
+
+    /// How long the nudged aspect stays before the real one returns.
+    static let settleMs = 120
 }

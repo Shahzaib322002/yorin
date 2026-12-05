@@ -28,6 +28,7 @@ final class Onboarding {
         var isTesting: Bool {
             arguments.contains("-uitest-reset") || arguments.contains("-uitest-player")
                 || arguments.contains("-uitest-tv") || arguments.contains("-uitest-browse")
+                || arguments.contains("-uitest-search") || arguments.contains("-uitest-servers")
                 || environment["XCTestConfigurationFilePath"] != nil
                 || arguments.contains("-uitest-media-download") || arguments.contains("-uitest-video-downloads")
         }

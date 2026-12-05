@@ -148,7 +148,7 @@ struct LibraryOptionsSheet: View {
 }
 
 /// Create, rename, reorder and delete categories (J2K's category controller).
-private struct CategoriesEditor: View {
+struct CategoriesEditor: View {
     let categories: [CategoryRecord]
 
     @Environment(AppModel.self) private var app

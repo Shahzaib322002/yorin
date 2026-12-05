@@ -16,7 +16,8 @@ export function openDiscover(c: DiscoverCard) {
   // The title you see is the one searched (iOS searches the shown recommendation title too).
   const shown = displayTitle(c);
   const query = shown !== c.title ? shown : c.query;
-  void goto(`/search?q=${encodeURIComponent(query)}`);
+  // Searched in that section only (anime or manga), as a section's search is.
+  void goto(`/search?q=${encodeURIComponent(query)}&scope=${mode}`);
 }
 
 /** Local midnight today, in ms. */

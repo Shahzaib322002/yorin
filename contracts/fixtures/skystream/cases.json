@@ -1,0 +1,230 @@
+{
+  "comment": "Shared SkyStream-format cases (docs/CLOUDSTREAM_SKYSTREAM.md, 'Fixtures'). 'repositories': add each link against server/routes.json; either the Yorin form must read as 'expect' (only the fields given are compared; in 'skystream', null = must be missing) or adding fails with 'error' (cloudstream, noMediaPlugins). 'cases': install the first repository, then run 'provider' with 'request' and YORIN_TITLE = 'title' (absent = not set). 'streams' lists the normalised streams in order (only the fields given are compared, null = missing); 'error' is the failure kind: script (message contains 'contains'), timeout. Limits for the error cases: providerTimeoutMs.",
+  "providerTimeoutMs": 1500,
+  "repositories": [
+    {
+      "link": "https://sky.example.test/repo/repo.json",
+      "url": "https://sky.example.test/repo/repo.json",
+      "expect": {
+        "name": "Yorin Test SkyStream",
+        "description": "Synthetic SkyStream plugins for Yorin's tests",
+        "format": "skystream",
+        "providerIds": [
+          "test.yorin.sky.json",
+          "test.yorin.sky.html",
+          "test.yorin.sky.torrent",
+          "test.yorin.sky.fails",
+          "test.yorin.sky.captcha",
+          "test.yorin.sky.slow",
+          "test.yorin.sky.bundle.feed-one",
+          "test.yorin.sky.bundle.FeedTwo"
+        ],
+        "providers": {
+          "test.yorin.sky.json": {
+            "name": "Sky JSON",
+            "version": "3",
+            "author": "Yorin, Tests",
+            "description": "A JSON API, callbacks and ids",
+            "supportedTypes": ["movie", "tv"],
+            "filename": "https://sky.example.test/repo/dist/test.yorin.sky.json.sky",
+            "logo": "https://sky.example.test/icons/json.png",
+            "contentLanguage": ["en"],
+            "skystream": {
+              "packageName": "test.yorin.sky.json",
+              "name": "Sky JSON",
+              "baseUrl": "https://api.sky.example.test",
+              "providerId": null,
+              "url": null
+            }
+          },
+          "test.yorin.sky.html": {
+            "name": "Sky HTML",
+            "version": "7",
+            "supportedTypes": ["movie", "tv"],
+            "contentLanguage": ["en", "hi"],
+            "skystream": { "baseUrl": "https://www.sky.example.test" }
+          },
+          "test.yorin.sky.torrent": { "supportedTypes": ["movie"] },
+          "test.yorin.sky.fails": { "supportedTypes": ["movie", "tv"] },
+          "test.yorin.sky.slow": { "supportedTypes": ["movie"] },
+          "test.yorin.sky.bundle.feed-one": {
+            "name": "Feed One",
+            "supportedTypes": ["tv"],
+            "filename": "https://sky.example.test/repo/dist/test.yorin.sky.bundle.sky",
+            "skystream": { "name": "Sky Bundle", "baseUrl": "https://one.sky.example.test", "providerId": null }
+          },
+          "test.yorin.sky.bundle.FeedTwo": {
+            "name": "Feed Two",
+            "supportedTypes": ["tv"],
+            "filename": "https://sky.example.test/repo/dist/test.yorin.sky.bundle.sky",
+            "skystream": { "baseUrl": "https://bundle.sky.example.test", "providerId": "Feed Two!" }
+          }
+        }
+      }
+    },
+    {
+      "link": "sky.example.test/repo/dist/plugins.json",
+      "url": "https://sky.example.test/repo/dist/plugins.json",
+      "expect": {
+        "name": "sky.example.test",
+        "format": "skystream",
+        "providerIds": [
+          "test.yorin.sky.json",
+          "test.yorin.sky.html",
+          "test.yorin.sky.torrent",
+          "test.yorin.sky.fails",
+          "test.yorin.sky.captcha",
+          "test.yorin.sky.slow",
+          "test.yorin.sky.bundle.feed-one",
+          "test.yorin.sky.bundle.FeedTwo"
+        ]
+      }
+    },
+    { "link": "https://cs.example.test/cloudstream/repo.json", "error": "cloudstream" },
+    { "link": "cloudstreamrepo://cs.example.test/cloudstream/repo.json", "error": "cloudstream" },
+    { "link": "https://sky.example.test/repo/dist/anime-only.json", "error": "noMediaPlugins" }
+  ],
+  "cases": [
+    {
+      "name": "JSON movie: ids, headers and subtitles kept, MAGIC_PROXY_v1 unwrapped, DRM and magic_m3u8 dropped",
+      "provider": "test.yorin.sky.json",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020, "tmdbId": "1001", "imdbId": "tt0001001" },
+      "streams": [
+        {
+          "url": "https://cdn.sky.example.test/m1/1080.m3u8",
+          "name": "Sky JSON",
+          "title": "Server A\nExample Movie (2020)",
+          "quality": "1080p",
+          "headers": { "Referer": "https://player.sky.example.test/" },
+          "subtitles": [{ "url": "https://subs.sky.example.test/m1.en.vtt", "lang": "en", "label": "English" }],
+          "infoHash": null
+        },
+        {
+          "url": "https://cdn.sky.example.test/m1/720.mp4",
+          "name": "Sky JSON",
+          "title": "Server B\nExample Movie (2020)",
+          "quality": "720p",
+          "headers": {}
+        }
+      ]
+    },
+    {
+      "name": "JSON episode: the original title is searched too, and ids beat a same-name show",
+      "provider": "test.yorin.sky.json",
+      "request": { "tmdbId": "2002", "mediaType": "tv", "season": 2, "episode": 1 },
+      "title": { "title": "Exemplo de Série", "originalTitle": "Example Show", "year": 2019, "tmdbId": "2002" },
+      "streams": [
+        {
+          "url": "https://cdn.sky.example.test/s1/s2e1/index.m3u8",
+          "name": "Sky JSON",
+          "title": "Server A\nExample Show International (2019)",
+          "quality": "1080p"
+        }
+      ]
+    },
+    {
+      "name": "JSON episode by title and year when no id matches",
+      "provider": "test.yorin.sky.json",
+      "request": { "tmdbId": "9999", "mediaType": "tv", "season": 1, "episode": 2 },
+      "title": { "title": "Example Show", "year": 2019 },
+      "streams": [
+        {
+          "url": "https://cdn.sky.example.test/s7/s7e2/index.m3u8",
+          "title": "Decoy\nExample Show (2019)",
+          "quality": "720p"
+        }
+      ]
+    },
+    {
+      "name": "Nothing found is no streams",
+      "provider": "test.yorin.sky.json",
+      "request": { "tmdbId": "3003", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Nothing Here" },
+      "streams": []
+    },
+    {
+      "name": "Without the title there is nothing to search for",
+      "provider": "test.yorin.sky.json",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "error": { "kind": "script", "contains": "needs the title" }
+    },
+    {
+      "name": "HTML: an esbuild bundle, promises, parse_html, JSDOM, P.A.C.K.E.R. and AES; decoys by year, type and title",
+      "provider": "test.yorin.sky.html",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020 },
+      "streams": [
+        {
+          "url": "https://cdn.sky.example.test/html/master.m3u8",
+          "name": "Sky HTML",
+          "title": "Packed\nExample Movie (2020)",
+          "quality": "Auto",
+          "headers": { "Referer": "https://www.sky.example.test/" }
+        },
+        {
+          "url": "https://cdn.sky.example.test/html/backup.mp4",
+          "title": "Backup\nExample Movie (2020)",
+          "quality": "480p"
+        }
+      ]
+    },
+    {
+      "name": "Torrent: the item's own streams, a magnet link",
+      "provider": "test.yorin.sky.torrent",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020 },
+      "streams": [
+        {
+          "infoHash": "0123456789abcdef0123456789abcdef01234567",
+          "name": "Sky Torrent",
+          "title": "1080p · 1.4 GB\nExample Movie (2020)",
+          "quality": "1080p",
+          "sources": ["tracker:udp://tracker.example.test:1337/announce"]
+        }
+      ]
+    },
+    {
+      "name": "A plugin's failure is its error",
+      "provider": "test.yorin.sky.fails",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020 },
+      "error": { "kind": "script", "contains": "The site is offline" }
+    },
+    {
+      "name": "Captchas are refused",
+      "provider": "test.yorin.sky.captcha",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020 },
+      "error": { "kind": "script", "contains": "captchas" }
+    },
+    {
+      "name": "A plugin that never answers times out",
+      "provider": "test.yorin.sky.slow",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "title": { "title": "Example Movie", "year": 2020 },
+      "error": { "kind": "timeout" }
+    },
+    {
+      "name": "Sub-provider with its own baseUrl; episodes without seasons carry their streams",
+      "provider": "test.yorin.sky.bundle.feed-one",
+      "request": { "tmdbId": "2002", "mediaType": "tv", "season": 1, "episode": 2 },
+      "title": { "title": "Example Show", "year": 2019 },
+      "streams": [
+        {
+          "url": "https://one.sky.example.test/e2.m3u8",
+          "name": "Sky Bundle",
+          "title": "Feed one\nExample Show (2019)",
+          "quality": "720p"
+        }
+      ]
+    },
+    {
+      "name": "Dynamic sub-provider: providerId instead of a baseUrl",
+      "provider": "test.yorin.sky.bundle.FeedTwo",
+      "request": { "tmdbId": "2002", "mediaType": "tv", "season": 1, "episode": 2 },
+      "title": { "title": "Example Show", "year": 2019 },
+      "streams": [{ "url": "https://two.sky.example.test/e2.m3u8", "title": "Feed Feed Two!\nExample Show (2019)" }]
+    }
+  ]
+}

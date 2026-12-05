@@ -1,0 +1,42 @@
+# Yorin for Android: opt-in torrent streaming as a JNI library (libyorin_torrent_jni.so).
+#
+# The engine is the desktop's crate (apps/desktop/crates/yorin-torrent: librqbit 9.1.0 with `disable-upload`, no
+# listening port, one file, delete on close); this crate adds the loopback HTTP server ExoPlayer reads from and the
+# JNI functions of mihon.feature.media.torrent.TorrentNative.
+#
+# Built by build-android.sh (called from the app's Gradle build) for arm64-v8a and armeabi-v7a.
+[package]
+name = "yorin-torrent-android"
+description = "Yorin Android: the torrent engine (yorin-torrent) behind JNI, with a loopback HTTP server for the player."
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+name = "yorin_torrent_jni"
+doctest = false
+# cdylib for the app; rlib for `cargo test` on the host.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "=0.21.1", default-features = false }
+yorin-torrent = { path = "../../desktop/crates/yorin-torrent" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+
+# Its own workspace: not part of the desktop one.
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+# Unwinding stays on: a panic in the engine becomes an error for Kotlin instead of killing the app.
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2

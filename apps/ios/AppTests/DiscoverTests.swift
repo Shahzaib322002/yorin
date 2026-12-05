@@ -1,4 +1,5 @@
 import Foundation
+import MediaCore
 import MediaRuntime
 import Testing
 @testable import Tachiyomi
@@ -436,6 +437,23 @@ struct SearchScopeAndOnboardingTests {
         #expect(SearchScope.all.includesManga && SearchScope.all.includesAnime)
         #expect(!SearchScope.anime.includesManga)
         #expect(SearchScope.allCases.map(\.title) == ["All", "Manga", "Anime", "Movies & TV"])
+    }
+
+    @Test func eachScopeShowsOnlyItsTypes() {
+        #expect(SearchScope.all.sections == Set(UnifiedSearch.Section.allCases))
+        #expect(SearchScope.moviesTV.sections == [.library, .movies, .shows])
+        #expect(SearchScope.anime.sections == [.library, .anime])
+        #expect(SearchScope.manga.sections == [.library, .manga])
+    }
+
+    @MainActor
+    @Test func searchTabOpensOnAllAndASectionsSearchIsLocked() {
+        let tab = SearchScopeState(mode: .anime)
+        #expect(tab.scope == .all)
+        #expect(!tab.locked)
+        let section = SearchScopeState(mode: .moviesTV, locked: true)
+        #expect(section.scope == .moviesTV)
+        #expect(section.locked)
     }
 
     @MainActor

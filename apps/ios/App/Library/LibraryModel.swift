@@ -354,13 +354,16 @@ final class LibraryModel {
     func groups(preferences: AppPreferences, query: String, defaultSort: String) -> [LibraryLogic.Group] {
         let context = currentContext()
         let visible = LibraryLogic.filter(items, preferences.libraryFilters(query: query), context: context)
-        let smart = SmartCategoryLogic.groups(
-            visible,
-            smart: SmartCategoryStore.shared.categories,
-            context: smartContext(context)
+        let store = SmartCategoryStore.shared
+        let smartCategories = store.visible
+        let smart = SmartCategoryLogic.groups(visible, smart: smartCategories, context: smartContext(context))
+        let stored = SmartCategoryLogic.droppingCoveredDefault(
+            LibraryLogic.group(visible, categories: categories),
+            smart: zip(smartCategories, smart).filter { !$0.0.rules.isEmpty }.map(\.1),
+            enabled: store.hideCoveredDefault
         )
         let sorted = LibraryLogic.sorted(
-            LibraryLogic.group(visible, categories: categories) + smart,
+            stored + smart,
             fallback: preferences.librarySortMode,
             defaultCode: defaultSort,
             scores: PersonalStore.shared.scores(for: visible),

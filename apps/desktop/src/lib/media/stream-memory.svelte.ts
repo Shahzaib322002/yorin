@@ -1,11 +1,12 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { availableLanguages } from './streams';
 import type { StreamOption } from './types';
+import type { StreamTrait } from '$lib/player/p2p-continuity';
 
 const KEY = 'yorin.streamLanguages.v1';
 const LIMIT = 400;
 
-type Entry = { langs: string[]; at: number };
+type Entry = { langs: string[]; at: number; trait?: StreamTrait };
 
 /**
  * "Available in: EN · ES · IT" on title and episode pages: the audio languages the last stream list named, kept
@@ -35,10 +36,20 @@ class StreamMemory {
     this.#save();
   }
 
-  /** The user chose a stream from the list for this title (Play › "Show the stream list: first time"). */
+  /** A stream of this title played or was chosen from the list. */
   markPicked(mediaId: number) {
     this.#map.set(`p${mediaId}`, { langs: [], at: Date.now() });
     this.#save();
+  }
+
+  /** The stream that last played for this title (its add-on, kind, resolution…): "Continue with" starts near it. */
+  rememberTrait(mediaId: number, trait: StreamTrait) {
+    this.#map.set(`t${mediaId}`, { langs: [], at: Date.now(), trait });
+    this.#save();
+  }
+
+  lastTrait(mediaId: number): StreamTrait | null {
+    return this.#map.get(`t${mediaId}`)?.trait ?? null;
   }
 
   picked(mediaId: number): boolean {

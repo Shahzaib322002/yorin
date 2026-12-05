@@ -1,0 +1,25 @@
+[package]
+name = "yorin-nuvio"
+description = "Nuvio- and SkyStream-format stream plugins: repositories and sandboxed providers on QuickJS (fetch, crypto-js, a cheerio subset, the SkyStream adapter)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.3"
+rquickjs = { version = "0.15", features = ["classes"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+url = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+yorin-html = { path = "../yorin-html" }
+yorin-net = { path = "../yorin-net" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }

@@ -15,6 +15,10 @@ packages:
   MPVKit:
     url: https://github.com/mpvkit/MPVKit
     exactVersion: 1.1.0-n9.0.2
+  # SMB shared folders (docs/MEDIA_SERVERS.md, Part 2): a pure-Swift SMB 2/3 client, MIT. Pinned exactly.
+  SMBClient:
+    url: https://github.com/kishikawakatsumi/SMBClient
+    exactVersion: 0.3.1
 
 settings:
   base:
@@ -23,6 +27,8 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
+    # Simulators run arm64 only (Apple silicon): the torrent library has no x86_64 simulator slice.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 
 targetTemplates:
   # What every app target shares. XcodeGen appends template sources, so the App folder itself
@@ -57,6 +63,12 @@ targetTemplates:
         product: YorinAccount
       - package: MPVKit
         product: MPVKit
+      - package: SMBClient
+        product: SMBClient
+      # Opt-in torrent streaming: the Rust engine in TorrentCore (shared with the desktop app), a static library.
+      # Build it before generating the project: scripts/build-torrent-core.sh (README, "Torrent streaming").
+      - framework: TorrentCore/build/YorinTorrent.xcframework
+        embed: false
     settings:
       base:
         # Merged with the generated Info.plist; holds the App Transport Security exception.
@@ -81,8 +93,8 @@ targetTemplates:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         # Shared with the Android app's versionCode/versionName; bump with scripts/bump-ios-build.sh.
-        CURRENT_PROJECT_VERSION: 71
-        MARKETING_VERSION: "0.22.9"
+        CURRENT_PROJECT_VERSION: 72
+        MARKETING_VERSION: "0.22.10"
         # The home screen name since build 52: Yorin, or Yorin Friends (SocialApp). Brand.name
         # follows it.
         YORIN_DISPLAY_NAME: Yorin

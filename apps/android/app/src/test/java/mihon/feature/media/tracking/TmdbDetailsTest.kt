@@ -43,16 +43,21 @@ class TmdbDetailsTest {
     }
 
     @Test
-    fun `show details read the US content rating, networks and seasons`() {
+    fun `show details read the US content rating, networks, seasons and season posters`() {
         val body = """
             {"id": 1396, "episode_run_time": [47], "networks": [{"name": "AMC"}],
-             "seasons": [{"season_number": 0}, {"season_number": 1}, {"season_number": 2}],
+             "seasons": [{"season_number": 0, "poster_path": "/s0.jpg"}, {"season_number": 1},
+                         {"season_number": 2, "poster_path": "/s2.jpg"}],
              "content_ratings": {"results": [{"iso_3166_1": "US", "rating": "TV-MA"}]}}
         """.trimIndent()
         val details = TmdbParser.details(body, MediaKind.TV)!!
         details.certification shouldBe "TV-MA"
         details.networks shouldBe listOf("AMC")
         details.seasons shouldBe listOf(1, 2)
+        details.seasonPosters shouldBe mapOf(
+            0 to "https://image.tmdb.org/t/p/w342/s0.jpg",
+            2 to "https://image.tmdb.org/t/p/w342/s2.jpg",
+        )
         details.runtimeMinutes shouldBe 47
     }
 

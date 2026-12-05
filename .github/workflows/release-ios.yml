@@ -1,7 +1,7 @@
 # Yorin for iOS release on a GitHub-hosted macOS runner, in the public yorinapp/yorin only (docs/RELEASING.md,
 # docs/RELEASING-IOS.md).
 #
-# Builds the unsigned IPAs of both targets with apps/ios/scripts/build-ipas.sh (Yorin.ipa, Yorin-Friends.ipa and their
+# Builds the unsigned IPAs of both targets with apps/ios/scripts/build-ipas.sh (the Rust torrent library first; Yorin.ipa, Yorin-Friends.ipa and their
 # bundle-ID copies app.yorin.ios.ipa, app.yorin.ios.friends.ipa; SideStore re-signs on install), which runs the leak
 # guard on Yorin.ipa, publishes them as release `v<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` on yorinapp/yorin-ios
 # with the notes in release-notes/ios-<build>.md, then regenerates the SideStore sources and pushes them to
@@ -105,6 +105,17 @@ jobs:
           # Tachiyomi.xcodeproj is generated, not committed; build-ipas.sh runs xcodegen.
           brew install xcodegen
           xcodegen --version
+
+      # The torrent library (apps/ios/TorrentCore, Rust, linked into both apps): build-ipas.sh builds its device slice
+      # with `cargo build --locked --release --target aarch64-apple-ios`.
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/ios/TorrentCore -> target
+          key: release-ios
 
       # The git-ignored local configuration build-ipas.sh and the leak guard expect. `//` starts an xcconfig comment,
       # hence https:/$()/host.

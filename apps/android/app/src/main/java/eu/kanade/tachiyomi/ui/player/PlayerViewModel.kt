@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -14,15 +15,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import mihon.feature.media.core.CueIndex
+import mihon.feature.media.core.CustomSubtitleFile
 import mihon.feature.media.core.EmbeddedCueTimeline
 import mihon.feature.media.core.EpisodeCandidate
 import mihon.feature.media.core.MediaLanguage
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.MirrorHealth
 import mihon.feature.media.core.NextEpisodeRule
+import mihon.feature.media.core.OnlineSubtitleFilter
+import mihon.feature.media.core.P2PAttempts
+import mihon.feature.media.core.P2PCandidate
+import mihon.feature.media.core.P2PFailure
+import mihon.feature.media.core.P2PRetryRule
+import mihon.feature.media.core.P2PRetryStep
+import mihon.feature.media.core.P2PStartRule
+import mihon.feature.media.core.SameSourceRule
 import mihon.feature.media.core.SkipLogic
 import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.SkipSegment
@@ -30,16 +41,26 @@ import mihon.feature.media.core.SkipType
 import mihon.feature.media.core.StreamFailover
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.StreamPreferences
+import mihon.feature.media.core.StreamProvider
 import mihon.feature.media.core.StreamRanker
+import mihon.feature.media.core.StreamTrait
 import mihon.feature.media.core.SubDubChoice
+import mihon.feature.media.core.SubtitleCat
 import mihon.feature.media.core.SubtitleCue
+import mihon.feature.media.core.SubtitleDocument
 import mihon.feature.media.core.SubtitleParser
 import mihon.feature.media.core.SubtitleRef
 import mihon.feature.media.core.SubtitleSync
 import mihon.feature.media.core.SubtitleSyncPlan
+import mihon.feature.media.core.TorrentMagnet
+import mihon.feature.media.core.TorrentSpace
 import mihon.feature.media.core.TrackSelection
 import mihon.feature.media.core.VideoFileHints
 import mihon.feature.media.core.WatchProgressPolicy
+import mihon.feature.media.core.isOffer
+import mihon.feature.media.core.isP2pOffer
+import mihon.feature.media.torrent.TorrentPatience
+import mihon.feature.media.ui.detail.StreamGroups
 import mihon.feature.titles.TitleKind
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
@@ -65,6 +86,8 @@ class PlayerViewModel(
         episode: Int?,
         file: VideoFileHints?,
     ) -> List<SubtitleRef> = { _, _, _, _ -> emptyList() },
+    /** subtitlecat.com; null leaves it out of the panel. */
+    private val subtitleCat: SubtitleCat? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val mirrors: MirrorHealth = MirrorHealth.shared,
 ) : ViewModel() {
@@ -76,9 +99,11 @@ class PlayerViewModel(
             single = session.kind == PlayerMediaKind.MOVIE ||
                 (session.kind == PlayerMediaKind.ANIME && session.episodes.size <= 1),
             artworkUrl = session.backdropUrl ?: session.posterUrl,
+            logoUrl = session.logoUrl,
             description = session.description,
             episodes = session.episodes,
             fit = settings.defaultFit,
+            subtitleLanguages = settings.subtitleLanguagesShown,
             openSubtitles = if (session.imdbId != null) OpenSubtitlesStatus.IDLE else OpenSubtitlesStatus.UNAVAILABLE,
             sourceChoices = session.sourceSwitch?.choices.orEmpty(),
             currentSource = session.sourceSwitch?.current,
@@ -102,6 +127,11 @@ class PlayerViewModel(
     /** The session to restart on after "Switch source for this show". */
     val restart: StateFlow<PlaybackSession?> = _restart.asStateFlow()
 
+    private val _sourceUnavailable = MutableStateFlow(false)
+
+    /** [PlaybackSession.onlySource] had nothing that played: the activity leaves for the title's Where to watch. */
+    val sourceUnavailable: StateFlow<Boolean> = _sourceUnavailable.asStateFlow()
+
     /** "Switch source for this show": re-maps the show; the activity then restarts on the new source. */
     fun switchSource(key: String) {
         val switch = session.sourceSwitch ?: return
@@ -114,6 +144,8 @@ class PlayerViewModel(
                 _restart.value = switch.switch(key, episode)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (_: mihon.feature.media.switcher.WatchNeedsChoice) {
+                toast(PlayerToast.SourceNeedsChoice(name))
             } catch (_: Exception) {
                 toast(PlayerToast.SourceNotFound(name, switch.currentName))
             } finally {
@@ -144,8 +176,19 @@ class PlayerViewModel(
     private var kind: StreamKind? = session.preferredKind
     private var pickedLabel: String? = session.rememberedLabel
 
+    /** Until a stream starts, failover stays within this source (`PlaybackSession.onlySource`). */
+    private var onlySource: String? = session.onlySource
+
     /** The binge group of the last stream that played: the next episode stays on the same release. */
     private var bingeGroup: String? = null
+
+    /** The last stream that played: the next episode starts on the same provider and kind ([SameSourceRule]). */
+    private var lastPlayed: StreamTrait? = null
+    private var p2pAttempts = P2PAttempts()
+
+    /** This episode's P2P add-on is done ([P2PRetryRule]): failover goes on without starting torrents on its own. */
+    private var p2pDone = false
+    private var torrentStartedAt = 0L
     private var loadStartMs = 0L
 
     /** Resume target not yet reached; blocks auto-skip and progress writes until playback gets there. */
@@ -175,6 +218,12 @@ class PlayerViewModel(
     private var sourceOptions: List<SubtitleOption> = emptyList()
     private var embeddedOptions: List<SubtitleOption> = emptyList()
     private var openSubtitleOptions: List<SubtitleOption> = emptyList()
+    private var subtitleCatOptions: List<SubtitleOption> = emptyList()
+    private var customOptions: List<SubtitleOption> = emptyList()
+
+    /** Loaded files by their option's ref URL (`custom:<n>`). */
+    private val customDocuments = mutableMapOf<String, SubtitleDocument>()
+    private var subtitleCatJob: Job? = null
     private var openSubtitlesFetchedFor: String? = null
     private val embeddedCues = EmbeddedCueTimeline()
     private var embeddedActive = false
@@ -202,6 +251,10 @@ class PlayerViewModel(
     private var resumePillJob: Job? = null
     private var openSubtitlesJob: Job? = null
     private var prefetchJob: Job? = null
+    private var torrentJob: Job? = null
+    private var offerJob: Job? = null
+    private var addonJob: Job? = null
+    private var liveJob: Job? = null
     private val tickJob: Job
 
     init {
@@ -220,6 +273,7 @@ class PlayerViewModel(
     /** Settings changed in the player's More sheet or in Settings while playing. */
     fun updateSettings(settings: PlayerSettings) {
         this.settings = settings
+        _state.update { it.copy(subtitleLanguages = settings.subtitleLanguagesShown) }
     }
 
     fun togglePlay() {
@@ -289,7 +343,8 @@ class PlayerViewModel(
         subtitlesOff = index !in options.indices
         subtitleChoice = options.getOrNull(index)?.label
         userPickedSubtitle = true
-        if (_state.value.activeStream?.kind != StreamKind.DUB) {
+        val custom = options.getOrNull(index)?.origin == SubtitleOrigin.CUSTOM
+        if (_state.value.activeStream?.kind != StreamKind.DUB && !custom) {
             val key = options.getOrNull(index)?.let { TrackSelection.memoryKey(candidate(it)) } ?: TrackSelection.OFF
             rememberedSubtitle = key
             session.onSubtitleChosen(key)
@@ -320,6 +375,81 @@ class PlayerViewModel(
 
     /** Lists OpenSubtitles results for this episode next to the source's tracks. */
     fun searchOpenSubtitles() = fetchOpenSubtitles(auto = false)
+
+    /** Online results in every language, or only the "Subtitle languages". */
+    fun setAllSubtitleLanguages(all: Boolean) {
+        _state.update { it.copy(allSubtitleLanguages = all) }
+        setOptions()
+    }
+
+    /** Asks SubtitleCat for this episode's releases (by title, plus SxxEyy for a show). */
+    fun searchSubtitleCat() {
+        val client = subtitleCat ?: return
+        if (_state.value.subtitleCat.status == OpenSubtitlesStatus.LOADING) return
+        val target = episode
+        val number = target.number.takeIf { it > 0 && it == Math.floor(it) }?.toInt()
+        val query = if (session.kind == PlayerMediaKind.MOVIE) {
+            SubtitleCat.query(session.title, null, null)
+        } else {
+            SubtitleCat.query(session.title, target.season ?: 1, number)
+        }
+        _state.update { it.copy(subtitleCat = SubtitleCatState(OpenSubtitlesStatus.LOADING)) }
+        subtitleCatJob?.cancel()
+        subtitleCatJob = viewModelScope.launch {
+            val releases = client.search(query).take(MAX_SUBTITLECAT_RELEASES)
+            if (target.id != episode.id) return@launch
+            val status = if (releases.isEmpty()) OpenSubtitlesStatus.EMPTY else OpenSubtitlesStatus.LOADED
+            _state.update { it.copy(subtitleCat = SubtitleCatState(status, releases)) }
+        }
+    }
+
+    /** Adds [release]'s languages to the list and selects the best one in a preferred language. */
+    fun openSubtitleCatRelease(release: SubtitleCat.Release) {
+        val client = subtitleCat ?: return
+        val target = episode
+        _state.update { it.copy(subtitleCat = it.subtitleCat.copy(opening = release.url)) }
+        subtitleCatJob?.cancel()
+        subtitleCatJob = viewModelScope.launch {
+            val languages = client.languages(release)
+            if (target.id != episode.id) return@launch
+            val added = languages.map { language ->
+                val ref = SubtitleRef(language.url, language.name, language.lang)
+                SubtitleOption(ref, language.name, SubtitleOrigin.SUBTITLECAT)
+            }.filter { new -> subtitleCatOptions.none { it.ref.url == new.ref.url } }
+            subtitleCatOptions = subtitleCatOptions + added
+            _state.update {
+                it.copy(subtitleCat = it.subtitleCat.copy(opening = null, opened = it.subtitleCat.opened + release.url))
+            }
+            setOptions()
+            if (added.isEmpty()) return@launch toast(PlayerToast.SubtitleFailed)
+            val options = _state.value.subtitles
+            val visible = added.filter { it in options }
+            val best = TrackSelection.preferredIndex(visible.map(::candidate), settings.preferredSubtitleLanguages)
+            visible.getOrNull(best.coerceAtLeast(0))?.let { selectSubtitle(options.indexOf(it)) }
+        }
+    }
+
+    /** A file the viewer picked: listed as "Custom · <name>" and selected; false when it holds no subtitles. */
+    suspend fun loadCustomSubtitle(name: String, bytes: ByteArray): Boolean {
+        val document = withContext(Dispatchers.Default) {
+            try {
+                CustomSubtitleFile.parse(bytes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Player: custom subtitle $name failed" }
+                null
+            }
+        } ?: return false
+        val ref = SubtitleRef("custom:${++customCount}", CustomSubtitleFile.label(name))
+        customDocuments[ref.url] = document
+        customOptions = customOptions + SubtitleOption(ref, ref.label, SubtitleOrigin.CUSTOM)
+        setOptions()
+        selectSubtitle(_state.value.subtitles.indexOfFirst { it.ref.url == ref.url })
+        return true
+    }
+
+    private var customCount = 0
 
     /** Starts two-tap sync on the next line of the current subtitle file. */
     fun startSubtitleSync() {
@@ -408,6 +538,7 @@ class PlayerViewModel(
 
     /** Plays another stream of this episode from the current position. */
     fun selectStream(stream: MediaStream) {
+        onlySource = null
         pickedLabel = stream.label
         tried.clear()
         playStream(stream, currentPositionForSwitch())
@@ -565,6 +696,8 @@ class PlayerViewModel(
     /** "Try again" on the dead-end card: re-resolves and goes through every stream once more. */
     fun retry() {
         prefetched = null
+        p2pAttempts = P2PAttempts()
+        p2pDone = false
         open(episode, keepPositionMs = currentPositionForSwitch().takeIf { it > 0 })
     }
 
@@ -584,6 +717,8 @@ class PlayerViewModel(
 
     private fun open(target: PlayerEpisode, keepPositionMs: Long?) {
         val sameEpisode = target.id == episode.id && _state.value.episode != null
+        // Another episode (autoplay, Next) goes on as Play always did.
+        if (_state.value.episode != null && !sameEpisode) onlySource = null
         if (!sameEpisode) {
             saveProgress(force = true)
             watchedFired = false
@@ -597,13 +732,21 @@ class PlayerViewModel(
             openSubtitlesJob?.cancel()
             openSubtitleOptions = emptyList()
             openSubtitlesFetchedFor = null
+            subtitleCatJob?.cancel()
+            subtitleCatOptions = emptyList()
+            customOptions = emptyList()
+            customDocuments.clear()
             prefetchStartedFor = null
+            p2pAttempts = P2PAttempts()
+            p2pDone = false
         }
         episode = target
         if (!sameEpisode) _state.update { it.copy(playRequested = true) }
         resolveJob?.cancel()
         fallbackJob?.cancel()
         upNextJob?.cancel()
+        liveJob?.cancel()
+        _state.update { it.copy(searching = emptyList()) }
         cancelLoadJobs()
         loadGeneration++
         readyThisLoad = false
@@ -623,6 +766,7 @@ class PlayerViewModel(
                     sameEpisode -> it.openSubtitles
                     else -> OpenSubtitlesStatus.IDLE
                 },
+                subtitleCat = if (sameEpisode) it.subtitleCat else SubtitleCatState(),
                 positionMs = keepPositionMs ?: 0,
                 durationMs = if (sameEpisode) it.durationMs else target.durationMs,
             )
@@ -651,13 +795,19 @@ class PlayerViewModel(
                 val reason = e.message ?: e::class.simpleName.orEmpty()
                 return@launch askFallback(reason, keepPositionMs ?: resumeTarget(target))
             }
-            ranked = order(streams)
+            ranked = sameSourceFirst(order(streams))
             tried.clear()
             _state.update {
                 it.copy(streams = ranked, triedStreams = emptySet(), availableKinds = availableKinds(ranked))
             }
+            if (session.live != null) {
+                followLive(target, fellBackTo ?: kind)
+            } else if (streams.isNotEmpty()) {
+                addAnimeAddonStreams()
+            }
             val start = keepPositionMs ?: resumeTarget(target)
-            val first = ranked.firstOrNull() ?: return@launch askFallback(NO_STREAMS, start)
+            val first = (onlySource?.let(::fromSource) ?: ranked).firstOrNull(::mayStart)
+                ?: return@launch askFallback(NO_STREAMS, start)
             val wanted = kind
             val playing = fellBackTo
                 ?: SubDubChoice.fallbackKind(wanted, first).takeIf { session.kind == PlayerMediaKind.ANIME }
@@ -680,7 +830,93 @@ class PlayerViewModel(
                 supportsMkv = engine.supportsMkv,
             ),
         ).filter { it.supported }.map { it.stream }
-        return StreamFailover.order(ranked, pickedLabel, kind) { mirrors.isDead(it.url) }
+        // A started torrent is here because the user picked it in the source picker: it plays first. Listed torrents
+        // (not started) come after every web stream; listed TorBox streams are web streams.
+        val (picked, rest) = ranked.partition { it.torrent != null && !it.isOffer }
+        val (offers, online) = rest.partition { it.isP2pOffer }
+        return picked + StreamFailover.order(online, pickedLabel, kind) { mirrors.isDead(it.url) } + offers
+    }
+
+    /** After a stream played, its provider's streams of the same kind first, closest to it (downloads stay first). */
+    private fun sameSourceFirst(list: List<MediaStream>): List<MediaStream> {
+        val previous = lastPlayed ?: return list
+        val (local, online) = list.partition { it.downloadId != null }
+        return local + SameSourceRule.order(online, previous, session.torrentFreeSpace(), StreamGroups::provider)
+    }
+
+    /** A listed P2P torrent starts on its own only while its add-on isn't done and it fits in free space. */
+    private fun mayStart(stream: MediaStream): Boolean =
+        !stream.isP2pOffer || (!p2pDone && TorrentSpace.fits(stream, session.torrentFreeSpace()))
+
+    private fun nextToStart(list: List<MediaStream>): MediaStream? = StreamFailover.next(list.filter(::mayStart), tried)
+
+    /** Listed torrents after every other stream, also once more streams joined the list. */
+    private fun torrentOffersLast(list: List<MediaStream>): List<MediaStream> {
+        val (offers, others) = list.partition { it.isP2pOffer }
+        return others + offers
+    }
+
+    /**
+     * Starts a listed torrent (a P2P one after the one-time explanation, a TorBox one by fetching its link) and plays
+     * it; a failure moves on like any stream's.
+     */
+    private fun startOffer(offer: MediaStream, startMs: Long) {
+        cancelLoadJobs()
+        _state.value.activeStream?.takeIf { it.url != offer.url }?.let(::closeStream)
+        val generation = ++loadGeneration
+        tried += offer.url
+        readyThisLoad = false
+        loadStartMs = startMs
+        _state.update {
+            it.copy(
+                activeStream = offer,
+                triedStreams = tried.toSet(),
+                phase = PlayerPhase.LOADING,
+                deadEnd = null,
+            )
+        }
+        if (offer.torrent != null && !session.torrentWarningSeen()) {
+            _state.update { it.copy(torrentConsent = offer) }
+            return
+        }
+        if (offer.torrent != null) didStartTorrent(offer)
+        val start = session.startOffer ?: return failover(TIMED_OUT)
+        val target = episode
+        offerJob?.cancel()
+        offerJob = viewModelScope.launch {
+            val started = try {
+                start(target, offer)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Player: ${offer.label} didn't start" }
+                if (generation == loadGeneration) failover(e.message ?: TIMED_OUT)
+                return@launch
+            }
+            if (generation != loadGeneration) {
+                session.onStreamClosed(started)
+                return@launch
+            }
+            playStream(started, startMs)
+        }
+    }
+
+    /** The one-time explanation was accepted (the torrent starts) or cancelled (the next stream, if any). */
+    fun answerTorrentConsent(accepted: Boolean) {
+        val offer = _state.value.torrentConsent ?: return
+        _state.update { it.copy(torrentConsent = null) }
+        if (!accepted) return failover(TIMED_OUT, P2PFailure.BLOCKED)
+        session.acceptTorrentWarning()
+        startOffer(offer, loadStartMs)
+    }
+
+    private fun closeStream(stream: MediaStream?) {
+        stream ?: return
+        if (stream.torrent != null) {
+            torrentJob?.cancel()
+            _state.update { it.copy(torrent = null) }
+        }
+        session.onStreamClosed(stream)
     }
 
     private fun resumeTarget(target: PlayerEpisode): Long {
@@ -702,8 +938,16 @@ class PlayerViewModel(
     }
 
     private fun playStream(stream: MediaStream, startMs: Long) {
+        if (stream.isOffer) return startOffer(stream, startMs)
         cancelLoadJobs()
+        _state.value.activeStream?.takeIf { it.url != stream.url }?.let(::closeStream)
         val generation = ++loadGeneration
+        if (stream.torrent != null) {
+            didStartTorrent(stream)
+            torrentStartedAt = clock()
+            torrentJob?.cancel()
+            torrentJob = viewModelScope.launch { watchTorrent(stream, generation) }
+        }
         readyThisLoad = false
         tracksSeenThisLoad = false
         audioAppliedThisLoad = false
@@ -740,9 +984,12 @@ class PlayerViewModel(
         if (!_state.value.playRequested) engine.pause()
         setupSubtitles(stream)
         updateSkipSegments(stream, engine.position().durationMs)
-        watchdogJob = viewModelScope.launch {
-            delay(START_TIMEOUT_MS)
-            if (generation == loadGeneration && !readyThisLoad) failover(TIMED_OUT)
+        // A torrent has its own patience (watchTorrent): it may be slow to start and still deliver.
+        if (stream.torrent == null) {
+            watchdogJob = viewModelScope.launch {
+                delay(START_TIMEOUT_MS)
+                if (generation == loadGeneration && !readyThisLoad) failover(TIMED_OUT)
+            }
         }
         if (startMs > 0) {
             resumeJob = viewModelScope.launch { verifyResume(generation, startMs) }
@@ -767,10 +1014,16 @@ class PlayerViewModel(
         if (generation == loadGeneration) pendingResumeMs = null
     }
 
-    private fun failover(reason: String) {
+    /** [p2pFailure]: why a torrent failed, when [reason] doesn't say it. */
+    private fun failover(reason: String, p2pFailure: P2PFailure? = null) {
         val resumeAt = if (readyThisLoad) engine.position().positionMs else loadStartMs
-        _state.value.activeStream?.takeIf { it.downloadId == null }?.let { mirrors.failed(it.url) }
-        val next = StreamFailover.next(ranked, tried) ?: return askFallback(reason, resumeAt)
+        val active = _state.value.activeStream
+        active?.takeIf { it.downloadId == null && it.torrent == null }?.let { mirrors.failed(it.url) }
+        if (active?.torrent != null && !p2pDone) {
+            if (p2pRetry(active, p2pFailure ?: P2PFailure.classify(reason), resumeAt)) return
+        }
+        val next = nextToStart(onlySource?.let(::fromSource) ?: ranked)
+            ?: return askFallback(reason, resumeAt)
         logcat(LogPriority.INFO) {
             "Player: ${_state.value.activeStream?.label} failed ($reason), trying ${next.label}"
         }
@@ -778,9 +1031,132 @@ class PlayerViewModel(
         playStream(next, resumeAt)
     }
 
+    /** The key a torrent is counted by: its listed offer's URL, also once it started. */
+    private fun torrentKey(stream: MediaStream): String =
+        stream.torrent?.let { TorrentMagnet.identity(it.infoHash, it.fileIdx) } ?: stream.url
+
+    private fun p2pProvider(stream: MediaStream): String? = StreamProvider.name(StreamGroups.provider(stream))
+
+    private fun didStartTorrent(stream: MediaStream) {
+        val provider = p2pProvider(stream) ?: return
+        p2pAttempts = p2pAttempts.didStart(torrentKey(stream), provider)
+    }
+
+    /**
+     * Rule 3 for a failed torrent ([P2PRetryRule]): the same one again from scratch once, then the add-on's next one
+     * that fits. False when the add-on is done and failover goes on to other sources.
+     */
+    private fun p2pRetry(failed: MediaStream, failure: P2PFailure, resumeAt: Long): Boolean {
+        val key = torrentKey(failed)
+        val provider = p2pProvider(failed)
+        val free = session.torrentFreeSpace()
+        val offers = ranked.filter { it.isP2pOffer }
+        val candidates = offers.map {
+            P2PCandidate(it.url, p2pProvider(it), fits = TorrentSpace.fits(it, free), tried = it.url in tried)
+        }
+        val step = provider?.let { P2PRetryRule.step(key, it, failure, p2pAttempts, candidates) }
+        when (step) {
+            is P2PRetryStep.Retry -> {
+                logcat(LogPriority.INFO) { "Player: ${failed.label} got no peers, retrying" }
+                p2pAttempts = p2pAttempts.didRetry(key)
+                closeStream(failed)
+                toast(PlayerToast.P2PRetrying)
+                val again = offers.firstOrNull { it.url == key } ?: failed.copy(url = key, headers = emptyMap())
+                startOffer(again, resumeAt)
+            }
+            is P2PRetryStep.Next -> {
+                logcat(LogPriority.INFO) { "Player: ${failed.label} failed ($failure), trying its next torrent" }
+                toast(PlayerToast.P2PNext(provider))
+                startOffer(offers.first { it.url == step.key }, resumeAt)
+            }
+            P2PRetryStep.FallBack, null -> {
+                p2pDone = true
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Anime: the add-ons' streams (their torrents too) join the list while the source's stream starts, so Sources
+     * offers them and failover reaches them. It is this load's one fallback lookup ([askFallback] waits for it).
+     */
+    private fun addAnimeAddonStreams() {
+        if (session.kind != PlayerMediaKind.ANIME || fallbackAsked) return
+        val fallback = session.fallback ?: return
+        fallbackAsked = true
+        val target = episode
+        addonJob?.cancel()
+        addonJob = viewModelScope.launch {
+            val extra = try {
+                withTimeout(RESOLVE_TIMEOUT_MS) { fallback(target) }
+            } catch (_: TimeoutCancellationException) {
+                emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Player: add-on streams for ${target.id} failed" }
+                emptyList()
+            }
+            if (target.id != episode.id || extra.isEmpty()) return@launch
+            ranked = torrentOffersLast(StreamFailover.merge(ranked, order(extra)))
+            _state.update { it.copy(streams = ranked, availableKinds = availableKinds(ranked)) }
+        }
+    }
+
+    /**
+     * The providers that hadn't answered when playback started: each one's streams join the list (and failover) when
+     * it answers, and Sources lists who is still being asked.
+     */
+    private fun followLive(target: PlayerEpisode, asked: StreamKind?) {
+        val live = session.live ?: return
+        liveJob?.cancel()
+        liveJob = viewModelScope.launch {
+            live(target, asked).collect { sources ->
+                if (target.id != episode.id) return@collect
+                val known = ranked.mapTo(HashSet()) { it.url }
+                val fresh = sources.streams.filter { it.url !in known }
+                if (fresh.isNotEmpty()) ranked = torrentOffersLast(StreamFailover.merge(ranked, order(fresh)))
+                _state.update {
+                    it.copy(streams = ranked, searching = sources.pending, availableKinds = availableKinds(ranked))
+                }
+            }
+            _state.update { it.copy(searching = emptyList()) }
+        }
+    }
+
+    /** [source]'s streams in failover order: what "Continue with last source" may play (its P2P torrents last). */
+    private fun fromSource(source: String): List<MediaStream> =
+        ranked.filter { StreamProvider.name(StreamGroups.provider(it)) == StreamProvider.name(source) }
+
+    /** Play from the last source found nothing that plays: no other source, Where to watch says why. */
+    private fun leaveForSource(source: String) {
+        cancelLoadJobs()
+        engine.stop()
+        closeStream(_state.value.activeStream)
+        session.onSourceUnavailable(episode, source, tried.isEmpty())
+        _sourceUnavailable.value = true
+    }
+
     /** Every stream failed: once per load, asks the session for other add-ons or sources before dead-ending. */
     private fun askFallback(reason: String, resumeAt: Long) {
+        onlySource?.let { return leaveForSource(it) }
         val fallback = session.fallback
+        val pending = addonJob?.takeIf { it.isActive }
+        if (pending != null) {
+            // The add-ons were already asked: what they answer is the last thing to try.
+            cancelLoadJobs()
+            engine.stop()
+            _state.update { it.copy(phase = PlayerPhase.RESOLVING) }
+            fallbackJob?.cancel()
+            fallbackJob = viewModelScope.launch {
+                pending.join()
+                val next = nextToStart(ranked) ?: return@launch fail(reason)
+                toast(PlayerToast.TryingNext(next.label ?: next.quality ?: ""))
+                playStream(next, resumeAt)
+            }
+            return
+        }
         if (fallbackAsked || fallback == null) return fail(reason)
         fallbackAsked = true
         cancelLoadJobs()
@@ -800,9 +1176,9 @@ class PlayerViewModel(
                 emptyList()
             }
             if (target.id != episode.id) return@launch
-            ranked = StreamFailover.merge(ranked, order(extra))
+            ranked = torrentOffersLast(StreamFailover.merge(ranked, order(extra)))
             _state.update { it.copy(streams = ranked) }
-            val next = StreamFailover.next(ranked, tried) ?: return@launch fail(reason)
+            val next = nextToStart(ranked) ?: return@launch fail(reason)
             toast(PlayerToast.TryingNext(next.label ?: next.quality ?: ""))
             playStream(next, resumeAt)
         }
@@ -811,6 +1187,7 @@ class PlayerViewModel(
     private fun fail(reason: String) {
         cancelLoadJobs()
         engine.stop()
+        closeStream(_state.value.activeStream)
         _state.update {
             it.copy(phase = PlayerPhase.FAILED, deadEnd = DeadEnd(reason, tried.size), triedStreams = tried.toSet())
         }
@@ -826,7 +1203,7 @@ class PlayerViewModel(
 
     /** A stream that buffers for [STALL_TIMEOUT_MS] mid-play has a dead mirror: move on from where it stopped. */
     private fun watchStall() {
-        if (stallJob?.isActive == true) return
+        if (stallJob?.isActive == true || _state.value.activeStream?.torrent != null) return
         val generation = loadGeneration
         stallJob = viewModelScope.launch {
             delay(STALL_TIMEOUT_MS)
@@ -834,6 +1211,38 @@ class PlayerViewModel(
             if (generation == loadGeneration && state.phase == PlayerPhase.BUFFERING && state.playRequested) {
                 failover(STALLED)
             }
+        }
+    }
+
+    /**
+     * Feeds the P2P chip and gives the torrent up only when it failed or sent nothing while the player waited
+     * ([TorrentPatience]); a torrent paused because the VPN dropped just waits for it.
+     */
+    private suspend fun watchTorrent(stream: MediaStream, generation: Int) {
+        val patience = TorrentPatience(clock)
+        session.torrentStatus(stream).collect { status ->
+            _state.update { it.copy(torrent = status) }
+            val state = _state.value
+            val waiting = state.phase == PlayerPhase.LOADING ||
+                (state.phase == PlayerPhase.BUFFERING && state.playRequested)
+            if (generation == loadGeneration && patience.giveUp(status, waiting, readyThisLoad)) {
+                val failure = when {
+                    status?.error != null -> P2PFailure.classify(status.error)
+                    !readyThisLoad && (status == null || status.length == 0L || status.peers == 0) ->
+                        P2PFailure.NO_PEERS
+                    else -> P2PFailure.OTHER
+                }
+                failover(status?.error ?: if (readyThisLoad) STALLED else TIMED_OUT, failure)
+            }
+        }
+    }
+
+    private fun reloadTorrent(stream: MediaStream) {
+        val generation = loadGeneration
+        watchdogJob?.cancel()
+        watchdogJob = viewModelScope.launch {
+            delay(TORRENT_RELOAD_MS)
+            if (generation == loadGeneration && !readyThisLoad) engine.load(stream, loadStartMs)
         }
     }
 
@@ -849,8 +1258,12 @@ class PlayerViewModel(
             EngineEvent.Ready -> {
                 readyThisLoad = true
                 playedThisEpisode = true
+                onlySource = null
                 watchdogJob?.cancel()
                 _state.value.activeStream?.let { mirrors.played(it.url) }
+                _state.value.activeStream?.takeIf { it.downloadId == null }
+                    ?.let { StreamTrait.of(it, StreamGroups.provider(it)) }
+                    ?.let { lastPlayed = it }
                 _state.update {
                     it.copy(phase = if (engine.isPlaying()) PlayerPhase.PLAYING else PlayerPhase.PAUSED)
                 }
@@ -892,6 +1305,13 @@ class PlayerViewModel(
             EngineEvent.Ended -> onEnded()
             is EngineEvent.Error -> {
                 logcat(LogPriority.WARN) { "Player: engine error ${event.message}" }
+                val active = _state.value.activeStream
+                // A torrent that hasn't played keeps its start deadline: the player asks its engine again.
+                if (active?.torrent != null && !readyThisLoad &&
+                    clock() - torrentStartedAt < P2PStartRule.deadlineMs(isP2p = true, webMs = START_TIMEOUT_MS)
+                ) {
+                    return reloadTorrent(active)
+                }
                 failover(event.message)
             }
             is EngineEvent.Tracks -> onTracks(event)
@@ -1126,7 +1546,7 @@ class PlayerViewModel(
         }
         embeddedOptions = emptyList()
         userPickedSubtitle = false
-        val options = sourceOptions + openSubtitleOptions
+        val options = allOptions()
         _state.update { it.copy(subtitles = options, selectedSubtitle = -1) }
         loadSubtitle(initialSubtitle(options, stream))
         maybeAutoOpenSubtitles(stream)
@@ -1164,9 +1584,25 @@ class PlayerViewModel(
         if (options.getOrNull(index) != options.getOrNull(_state.value.selectedSubtitle)) loadSubtitle(index)
     }
 
+    /**
+     * The panel's list: the stream's tracks, then online results in the "Subtitle languages" (unless all are on),
+     * then the viewer's files. The selected track always stays listed.
+     */
+    private fun allOptions(): List<SubtitleOption> {
+        val state = _state.value
+        val selected = state.subtitles.getOrNull(state.selectedSubtitle)
+        val online = openSubtitleOptions + subtitleCatOptions
+        val languages = settings.preferredSubtitleLanguages
+        val shown = online.filter {
+            it == selected || OnlineSubtitleFilter.keep(it.ref.lang, languages, state.allSubtitleLanguages)
+        }
+        _state.update { it.copy(hiddenOnlineSubtitles = online.size - shown.size) }
+        return sourceOptions + embeddedOptions + shown + customOptions
+    }
+
     /** Rebuilds the list, keeping the selected track selected. */
     private fun setOptions() {
-        val options = sourceOptions + embeddedOptions + openSubtitleOptions
+        val options = allOptions()
         _state.update { state ->
             val current = state.subtitles.getOrNull(state.selectedSubtitle)
             state.copy(subtitles = options, selectedSubtitle = current?.let { options.indexOf(it) } ?: -1)
@@ -1241,6 +1677,12 @@ class PlayerViewModel(
             _state.update { it.copy(selectedSubtitle = -1, subtitleLoading = false) }
             return
         }
+        customDocuments[option.ref.url]?.let { document ->
+            cueIndex = CueIndex(document.cues)
+            _state.update { it.copy(selectedSubtitle = index, subtitleLoading = false) }
+            refreshCues(engine.position().positionMs)
+            return
+        }
         // OpenSubtitles files are not on the stream's host, so they don't get its headers.
         val headers = if (option.origin ==
             SubtitleOrigin.SOURCE
@@ -1304,13 +1746,17 @@ class PlayerViewModel(
 
     // endregion
 
-    private fun orderedEpisodes(): List<PlayerEpisode> = _state.value.episodes.sortedBy { it.number }
+    private fun orderedEpisodes(): List<PlayerEpisode> =
+        NextEpisodeRule.ordered(episode.id, _state.value.episodes, ::candidate)
+
+    private fun candidate(episode: PlayerEpisode) =
+        EpisodeCandidate(episode.id, episode.number, filler = episode.filler, season = episode.season)
 
     private fun nextEpisode(skipFiller: Boolean): PlayerEpisode? {
         val episodes = _state.value.episodes
         val next = NextEpisodeRule.next(
             episode.id,
-            episodes.map { EpisodeCandidate(it.id, it.number, filler = it.filler) },
+            episodes.map(::candidate),
             skipFiller,
         ) ?: return null
         return episodes.firstOrNull { it.id == next.id }
@@ -1341,6 +1787,8 @@ class PlayerViewModel(
         openSubtitlesJob?.cancel()
         prefetchJob?.cancel()
         cancelLoadJobs()
+        closeStream(_state.value.activeStream)
+        session.onClose()
         engine.listener = null
     }
 
@@ -1358,12 +1806,16 @@ class PlayerViewModel(
 
     companion object {
         const val TICK_MS = 250L
+        private const val MAX_SUBTITLECAT_RELEASES = 12
         const val PUBLISH_MS = 1_000L
         const val PROGRESS_INTERVAL_MS = 10_000L
 
         /** A stream that isn't ready by then is treated as dead and the next one is tried. */
         const val START_TIMEOUT_MS = 20_000L
         const val STALL_TIMEOUT_MS = 20_000L
+
+        /** A torrent the player failed to read before its deadline is loaded again after this. */
+        const val TORRENT_RELOAD_MS = 3_000L
         const val RESOLVE_TIMEOUT_MS = 45_000L
         const val RESUME_VERIFY_TRIES = 16
         const val RESUME_VERIFY_INTERVAL_MS = 750L

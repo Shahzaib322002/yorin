@@ -8,9 +8,17 @@ extension PlayerModel {
         TitleTrackMemory.key(mediaID: session.mediaID, title: session.title)
     }
 
-    /// Every track the viewer can pick: the stream's, the embedded renditions, then OpenSubtitles results.
+    /// Every track the viewer can pick: the stream's, the embedded renditions, then OpenSubtitles results, the
+    /// SubtitleCat tracks loaded and the viewer's own files.
     var allSubtitleTracks: [SubtitleRef] {
-        subtitleTracks + onlineSubtitles.filter { online in !subtitleTracks.contains { $0.url == online.url } }
+        let online = onlineSubtitles + catSubtitles
+        return subtitleTracks + online.filter { online in !subtitleTracks.contains { $0.url == online.url } }
+            + customSubtitles
+    }
+
+    /// Tracks that don't come from the stream's host (online providers, loaded files): fetched without its headers.
+    func isOwnSubtitle(_ ref: SubtitleRef) -> Bool {
+        onlineSubtitles.contains(ref) || catSubtitles.contains(ref) || customSubtitles.contains(ref)
     }
 
     /// The stream's own tracks plus its embedded renditions.
@@ -122,7 +130,7 @@ extension PlayerModel {
         }
         engine.selectSubtitleOption(nil)
         guard let url = URL(string: ref.url) else { return }
-        let headers = onlineSubtitles.contains(ref) ? [:] : activeStream?.headers ?? [:]
+        let headers = isOwnSubtitle(ref) ? [:] : activeStream?.headers ?? [:]
         let fetch = fetch
         let onEngine = engine.rendersExternalSubtitle(ref)
         subtitleOnEngine = onEngine
@@ -259,6 +267,12 @@ extension PlayerModel {
     func resetSubtitleState() {
         onlineSubtitles = []
         onlineState = .idle
+        customSubtitles = []
+        catState = .idle
+        catReleases = []
+        catDownloads = [:]
+        catSubtitles = []
+        catError = nil
         subtitleUserChosen = false
         audioApplied = false
         syncSession.reset()

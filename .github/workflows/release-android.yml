@@ -100,6 +100,22 @@ jobs:
       # everything from Maven Central, which rate-limits busy runners (HTTP 429).
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      # Torrent streaming's engine (apps/android/torrent-core, Rust): the Gradle build (buildTorrentCore) compiles it
+      # for arm64-v8a and armeabi-v7a with the NDK version the app declares (gradle/mihon.versions.toml).
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android, armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/android/torrent-core -> target
+          key: release-android
+      - name: Android NDK
+        run: |
+          ver=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' apps/android/gradle/mihon.versions.toml)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ver" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ver" >> "$GITHUB_ENV"
+
       # build-shiori.sh is a zsh script (also used on the Mac).
       - name: zsh
         run: sudo apt-get update && sudo apt-get install -y zsh

@@ -19,6 +19,132 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    id: '2026-12-desktop-0.1.11',
+    version: '0.1.11',
+    title: 'Torrents on by default',
+    date: 'December 2026',
+    highlights: [
+      {
+        icon: 'film',
+        color: 'indigo',
+        title: 'A new title page',
+        detail:
+          'Movies and shows open on their big backdrop with the title’s logo, one row of actions (Play, Where to watch, Download, Library, Trailer) and the cast with photos and roles, plus directors and writers. Seasons are poster cards with their episode counts, Specials last; the button beside them switches to plain tabs. In the player, Episodes shows one season at a time with stills, runtimes and progress.',
+      },
+      {
+        icon: 'play',
+        color: 'pink',
+        title: 'Play continues with your last source',
+        detail:
+          'Play now starts the episode from the source you last watched that title on, movies too, without asking. When that source doesn’t have the episode or can’t play it, Where to watch opens and says so; it never switches source behind your back. Settings › Anime, Movies & TV › When I press Play: Continue with last source, Always ask or Play the best stream. Right-click a Continue watching card for Where to watch.',
+      },
+      {
+        icon: 'search',
+        color: 'blue',
+        title: 'Search like Stremio',
+        detail:
+          'Before you type, Search shows Popular movies, TV shows and anime, each with Show all. Results keep In your library first and every type has Show all. Searching from the Anime, Movies & TV or Manga library shows only that section’s titles. The Library results switch (on Search and in ⌘K) hides or shows your own titles.',
+      },
+      {
+        icon: 'downloads',
+        color: 'orange',
+        title: 'A nicer Downloads screen',
+        detail:
+          'Every download shows its type (Movie, TV show, Anime, Manga) and you can filter by type. The queue shows progress, speed and time left; finished downloads are grouped per title with the cover, count and size, and open to their episodes or chapters.',
+      },
+      {
+        icon: 'sparkles',
+        color: 'purple',
+        title: 'Smart categories',
+        detail:
+          'Manga categories that fill themselves from rules: unread count, genre, source, tracker status, publishing status, updates, last read, downloads or another category. They show as ✨ tabs after your categories; start from Binge-ready, Finished on tracker, Updated this week or Stalled. Settings › Library › Categories has them all in one place, a Show in library switch for each, and “Hide Default when smart categories cover it”.',
+      },
+      {
+        icon: 'download',
+        color: 'purple',
+        title: 'Torrent streaming is on',
+        detail:
+          'Torrent and magnet streams from your add-ons now show for everyone, after the normal streams. The first one you pick explains what torrents mean before it starts, and nothing is ever uploaded. The next episode stays on the same add-on, and a torrent with no peers gets a retry, then the add-on’s next torrent.',
+      },
+      {
+        icon: 'shield',
+        color: 'green',
+        title: 'VPN rule, if you want it',
+        detail:
+          'Turn on “Only when a VPN is connected” in Settings › Anime, Movies & TV › Torrent streaming, and torrents start only with a VPN and pause if it drops.',
+      },
+      {
+        icon: 'cloud',
+        color: 'teal',
+        title: 'TorBox',
+        detail:
+          'Paste your TorBox API key in Settings › Anime, Movies & TV › Debrid, and torrents TorBox has cached play from its servers as fast “TB ⚡” streams, no peer to peer.',
+      },
+      {
+        icon: 'layers',
+        color: 'indigo',
+        title: 'Your own servers and folders',
+        detail:
+          'Add your Jellyfin or Emby server, or a WebDAV shared folder, in Sources › Your servers & folders and watch your own movies and shows in Yorin. Jellyfin and Emby keep your progress in sync.',
+      },
+      {
+        icon: 'server',
+        color: 'purple',
+        title: 'Your servers in Library',
+        detail:
+          'Your Jellyfin, Emby and WebDAV servers sit above your Movies & TV and Anime library, one tap from their shelves, with a filter for each server and a small badge on their posters. Picking a server in the filter shows that server’s own movies or shows for the section, loading more as you scroll, with the titles already in Yorin marked In library; if it can’t load, Open <server> takes you there.',
+      },
+      {
+        icon: 'server',
+        color: 'green',
+        title: 'Suwayomi servers',
+        detail:
+          'Use Android extensions through your own Suwayomi server: Connect a Suwayomi server right in Manga › Sources. Its sources are listed there under the server’s name and work like any other source, in browse and in search, with your library, updates and reader; Extensions shows each server to install and update its extensions. Setup guide at yorin.app/guides/suwayomi.',
+      },
+      {
+        icon: 'storage',
+        color: 'indigo',
+        title: 'Your servers next to your sources',
+        detail:
+          'In Anime and Movies & TV, Sources lists your Jellyfin, Emby and WebDAV servers under Your servers: one click opens the server’s library. Each part of Sources is its own step, so Back returns to the one before.',
+      },
+      {
+        icon: 'puzzle',
+        color: 'orange',
+        title: 'Plugins',
+        detail:
+          'Add Nuvio or SkyStream plugin repositories in Sources › Plugins for more streams for movies, shows and anime. A bundle link or a GitHub repository page adds every repository it holds. Plugins are code you choose to install; they run sandboxed with network access only.',
+      },
+      {
+        icon: 'grid',
+        color: 'pink',
+        title: 'A clearer Sources page',
+        detail:
+          'Sources opens on one card per kind of source, each saying what it is for and how it is set up: Sources, Stremio add-ons, Plugins, Your servers & folders, and Streaming setup.',
+      },
+      {
+        icon: 'play',
+        color: 'red',
+        title: 'Streams as they come',
+        detail:
+          'Where to watch opens at once and fills in as each source, add-on and plugin answers. Play best match and Continue with your last source sit on top, and plugins are never picked for you while an add-on has a stream. A slow source can be retried. Anime gets your add-ons and plugins too, with no switch to turn on. Anime that Stremio lists under TV shows or movies now says Anime, in search too, goes to your Anime library when you add it and gets your anime sources too.',
+      },
+      {
+        icon: 'search',
+        color: 'blue',
+        title: 'Find a setting finds more',
+        detail: 'Search in Settings now looks inside each page: try "torrent", "subtitles" or "trackers".',
+      },
+      {
+        icon: 'sparkles',
+        color: 'pink',
+        title: 'Search, downloads and subtitles, tidied up',
+        detail:
+          '⌘K searches your library and every source, split into Movies, TV shows, Anime and Manga, with recent searches. Download asks "Download from…" once per title, Download… on a show queues the next 5 or 10, every unwatched or every episode (or ⌘-click episodes to pick them), the subtitle panel has sections, SubtitleCat and "Load subtitle file…", and × removes a title from Continue watching. Pick your subtitle languages in Settings and the player lists only those, with the rest one click away.',
+      },
+    ],
+  },
+  {
     id: '2026-12-desktop-0.1.10',
     version: '0.1.10',
     title: 'Smarter updates, history everywhere',

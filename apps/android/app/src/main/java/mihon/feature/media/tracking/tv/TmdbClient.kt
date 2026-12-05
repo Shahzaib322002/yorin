@@ -72,6 +72,8 @@ data class TmdbDetails(
     val certification: String?,
     val networks: List<String>,
     val seasons: List<Int>,
+    /** Season posters by season number, specials (0) included. */
+    val seasonPosters: Map<Int, String> = emptyMap(),
     /** The YouTube key of the official trailer. */
     val trailerYoutube: String?,
     val cast: List<TmdbCast>,
@@ -107,6 +109,10 @@ object TmdbParser {
             certification = certification(root, kind),
             networks = root.objects("networks").mapNotNull { it.text("name") },
             seasons = root.objects("seasons").mapNotNull { it.int("season_number") }.filter { it > 0 },
+            seasonPosters = root.objects("seasons").mapNotNull { season ->
+                val number = season.int("season_number") ?: return@mapNotNull null
+                season.text("poster_path")?.let { number to IMAGES + it }
+            }.toMap(),
             trailerYoutube = trailer(root),
             cast = (root["credits"] as? JsonObject)?.objects("cast").orEmpty().take(30).mapNotNull { person ->
                 TmdbCast(

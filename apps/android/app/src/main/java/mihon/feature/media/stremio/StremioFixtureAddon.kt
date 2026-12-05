@@ -7,7 +7,8 @@ import mihon.feature.media.core.MediaHttpResponse
  * Debug builds only: an add-on answered in-process at [MANIFEST_URL], for trying the stream picker without a real
  * stream add-on. Its streams are a dead mirror first (it never resolves, so playback and downloads show their
  * failover), public test videos (Mux's HLS test stream and Blender's open films), a YouTube trailer, an external link
- * and two torrents that must stay hidden.
+ * and two torrents as desktop's fixture has them: Sintel (Blender, CC BY) and a dead one, listed only with torrent
+ * streaming on.
  */
 object StremioFixtureAddon {
     private const val BASE = "https://fixture.yorin.invalid"
@@ -50,8 +51,12 @@ object StremioFixtureAddon {
            "url":"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"},
           {"title":"Big Buck Bunny trailer","ytId":"aqz-KE-bpKQ"},
           {"title":"Open the film's site","externalUrl":"https://peach.blender.org/"},
-          {"name":"Torrent","infoHash":"0000000000000000000000000000000000000001","fileIdx":0},
-          {"name":"Torrent","infoHash":"0000000000000000000000000000000000000002"}
+          {"name":"Test Streams\nP2P 1080p","title":"Sintel (2010) · Blender open movie\n👤 25 💾 129 MB",
+           "infoHash":"08ada5a7a6183aae1e09d831df6748d566095a10",
+           "sources":["tracker:udp://tracker.opentrackr.org:1337/announce",
+             "dht:08ada5a7a6183aae1e09d831df6748d566095a10"]},
+          {"name":"Test Streams\nP2P","title":"Dead torrent (tries failover)",
+           "infoHash":"0000000000000000000000000000000000000002","fileIdx":0}
         ]}
     """.trimIndent()
 }

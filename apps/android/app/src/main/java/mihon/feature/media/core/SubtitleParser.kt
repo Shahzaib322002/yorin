@@ -4,6 +4,9 @@ enum class SubtitleFormat(val raw: String) {
     SRT("srt"),
     VTT("vtt"),
     ASS("ass"),
+
+    /** MicroDVD `.sub`: `{start frame}{end frame}text`. */
+    MICRODVD("sub"),
 }
 
 /**
@@ -33,6 +36,7 @@ object SubtitleParser {
         val cues = when (format) {
             SubtitleFormat.ASS -> AssParser.parse(text)
             SubtitleFormat.SRT, SubtitleFormat.VTT -> parseBlocks(text, isVtt = format == SubtitleFormat.VTT)
+            SubtitleFormat.MICRODVD -> MicroDvdParser.parse(text)
         }
         return SubtitleDocument(format, cues.sortedBy { it.startMs })
     }
@@ -42,6 +46,7 @@ object SubtitleParser {
         if (head.startsWith("WEBVTT")) return SubtitleFormat.VTT
         val lower = text.lowercase()
         if ("[script info]" in lower || "[events]" in lower) return SubtitleFormat.ASS
+        if (MicroDvdParser.LINE.containsMatchIn(head.substringBefore('\n'))) return SubtitleFormat.MICRODVD
         return SubtitleFormat.SRT
     }
 
@@ -281,5 +286,39 @@ internal object AssParser {
             }
         }
         return SubtitleParser.tidyLines(out.toString()) to top
+    }
+}
+
+/**
+ * MicroDVD: frame numbers instead of times. A first line `{1}{1}23.976` gives the frame rate; without it 23.976 is
+ * assumed, the rate most of these files were made for. `|` breaks lines, `{y:i}` / `{y:b}` style a line.
+ */
+internal object MicroDvdParser {
+    val LINE = Regex("""^\{(\d+)\}\{(\d*)\}(.*)$""")
+    private const val DEFAULT_FPS = 23.976
+
+    fun parse(text: String): List<SubtitleCue> {
+        val lines = text.lines().map { it.trim() }.mapNotNull { LINE.matchEntire(it) }
+        val first = lines.firstOrNull()
+        val header = first?.groupValues?.get(3)?.trim()?.toDoubleOrNull()?.takeIf {
+            it in 1.0..200.0 && first.groupValues[1].toLong() <= 1
+        }
+        val fps = header ?: DEFAULT_FPS
+        return lines.drop(if (header != null) 1 else 0).mapNotNull { match ->
+            val start = match.groupValues[1].toLong()
+            val end = match.groupValues[2].toLongOrNull() ?: (start + (fps * 3).toLong())
+            val body = match.groupValues[3].split('|').joinToString("\n") { line ->
+                val styled = Regex("""^\{[yY]:([ib,]+)\}""").find(line)
+                val plain = line.replace(Regex("""\{[^}]*\}"""), "").trim()
+                when {
+                    styled == null -> plain
+                    'i' in styled.groupValues[1] -> "<i>$plain</i>"
+                    else -> "<b>$plain</b>"
+                }
+            }
+            val cleaned = SubtitleParser.tidyLines(body)
+            if (cleaned.isEmpty()) return@mapNotNull null
+            SubtitleCue((start * 1000 / fps).toLong(), (end * 1000 / fps).toLong(), cleaned)
+        }
     }
 }

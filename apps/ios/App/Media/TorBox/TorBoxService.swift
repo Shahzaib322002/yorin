@@ -1,0 +1,194 @@
+import Foundation
+import MediaCore
+import Observation
+
+/// TorBox, a debrid service (`docs/TORBOX.md`; the desktop's `media/torbox.rs`): the API key in the Keychain,
+/// Settings › Watching › TorBox, the cache check over the add-ons' torrents, and the HTTPS link a TorBox stream plays.
+///
+/// The key never leaves the Keychain except into TorBox requests: never logged, never in `UserDefaults`, a backup or
+/// sync. With a key, the add-ons' torrents TorBox has cached become `TorBoxStreams` placeholders (one `checkcached`
+/// call per lookup), resolved only when one plays.
+@MainActor
+@Observable
+final class TorBoxService {
+    static let shared = TorBoxService()
+
+    /// The Keychain account (the app's `Keychain` helper, as tracker and Jellyfin tokens).
+    nonisolated static let keychainKey = "torbox.apiKey"
+    /// The cache check runs while the stream list waits.
+    nonisolated static let checkSeconds: Double = 8
+
+    /// A key is stored.
+    private(set) var connected = false
+    /// The plan behind it, once asked (Settings).
+    private(set) var account: TorBoxAccount?
+
+    @ObservationIgnored private var client: TorBoxClient?
+    @ObservationIgnored private let http: any MediaHTTP
+    @ObservationIgnored private let readKey: () -> String?
+    @ObservationIgnored private let writeKey: (String?) -> Void
+
+    /// Placeholders listed: URL → the torrent and its episode.
+    @ObservationIgnored private var offered: [String: (torrent: StremioTorrent, episode: (season: Int, number: Int)?)] =
+        [:]
+    /// Links resolved: CDN URL → the torrent, for the player's Sources rows.
+    @ObservationIgnored private var started: [String: StremioTorrent] = [:]
+
+    init(
+        http: (any MediaHTTP)? = nil,
+        readKey: @escaping () -> String? = { Keychain.get(TorBoxService.keychainKey) },
+        writeKey: @escaping (String?) -> Void = { Keychain.set($0, for: TorBoxService.keychainKey) }
+    ) {
+        self.http = http ?? URLSessionMediaHTTP(session: URLSession(configuration: .ephemeral))
+        self.readKey = readKey
+        self.writeKey = writeKey
+        if let key = readKey(), !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            client = TorBoxClient(http: self.http, key: key)
+            connected = true
+        }
+    }
+
+    // MARK: Settings
+
+    /// Checks `key` with TorBox (`/user/me`) and stores it when TorBox accepts it.
+    func connect(key raw: String) async throws {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !key.contains(where: \.isWhitespace) else {
+            throw TorBoxServiceError.notAKey
+        }
+        let candidate = TorBoxClient(http: http, key: key)
+        let account = try await candidate.account()
+        writeKey(key)
+        client = candidate
+        connected = true
+        self.account = account
+    }
+
+    /// Asks TorBox for the plan behind the stored key.
+    func refreshAccount() async throws {
+        guard let client else { return }
+        account = try await client.account()
+    }
+
+    func disconnect() {
+        writeKey(nil)
+        client = nil
+        connected = false
+        account = nil
+    }
+
+    // MARK: Streams
+
+    /// The info hashes among `torrents` TorBox has cached; empty without a key, or when TorBox doesn't answer in time
+    /// (the list is then the one without TorBox).
+    func cached(_ torrents: [StremioTorrent]) async -> Set<String> {
+        guard let client, !torrents.isEmpty else { return [] }
+        let hashes = torrents.map(\.infoHash)
+        return await (try? withTimeout(Self.checkSeconds) { try await client.cached(hashes) }) ?? []
+    }
+
+    /// The player's placeholders for the torrents TorBox has cached, and the torrents left for P2P. Nothing is
+    /// resolved here.
+    func offers(
+        _ torrents: [StremioTorrent],
+        episode: (season: Int, number: Int)?
+    ) async -> (streams: [MediaStream], rest: [StremioTorrent]) {
+        let cached = await cached(torrents)
+        guard !cached.isEmpty else { return ([], torrents) }
+        var streams: [MediaStream] = []
+        var rest: [StremioTorrent] = []
+        for torrent in torrents {
+            guard cached.contains(torrent.infoHash) else {
+                rest.append(torrent)
+                continue
+            }
+            let stream = TorBoxStreams.stream(torrent)
+            offered[stream.url] = (torrent, episode)
+            streams.append(stream)
+        }
+        return (streams, rest)
+    }
+
+    /// A placeholder for a torrent picked in the stream picker (already known to be cached).
+    func offer(_ torrent: StremioTorrent, episode: (season: Int, number: Int)?) -> MediaStream {
+        let stream = TorBoxStreams.stream(torrent)
+        offered[stream.url] = (torrent, episode)
+        return stream
+    }
+
+    /// The torrent behind a listed placeholder or a resolved link.
+    func torrent(for url: String) -> StremioTorrent? {
+        offered[url]?.torrent ?? started[url]
+    }
+
+    func isStarted(_ url: String?) -> Bool {
+        url.map { started[$0] != nil } ?? false
+    }
+
+    /// Resolves a listed placeholder to TorBox's HTTPS link (adding the torrent to the account when needed).
+    func start(offer url: String) async throws -> MediaStream {
+        guard let offer = offered[url] else { throw TorBoxServiceError.notListed }
+        guard let client else { throw TorBoxServiceError.notConnected }
+        let torrent = offer.torrent
+        let link = try await client.link(
+            hash: torrent.infoHash,
+            fileIdx: torrent.fileIdx,
+            filename: torrent.filename,
+            episode: offer.episode
+        )
+        started[link] = torrent
+        return MediaStream(
+            url: link,
+            quality: torrent.quality,
+            label: TorBoxStreams.label(addonName: torrent.addonName),
+            container: torrent.container
+        )
+    }
+}
+
+enum TorBoxServiceError: LocalizedError {
+    case notAKey
+    case notConnected
+    case notListed
+
+    var errorDescription: String? {
+        switch self {
+        case .notAKey: "Paste the API key from torbox.app › Settings."
+        case .notConnected: "TorBox isn't connected. Add your API key in Settings › Watching › TorBox."
+        case .notListed: "This TorBox stream is no longer listed."
+        }
+    }
+}
+
+/// The add-ons' torrents in the player's list (Play, failover, Sources), whichever way each plays: a TorBox stream
+/// when TorBox has it cached (a key set), else a P2P offer (torrent streaming on). Nothing starts here; the player's
+/// offer path (`PlayerModel.loadOffer`) starts the one that plays.
+@MainActor
+enum StreamOffers {
+    static func offers(_ torrents: [StremioTorrent], episode: (season: Int, number: Int)?) async -> [MediaStream] {
+        let (torbox, rest) = await TorBoxService.shared.offers(torrents, episode: episode)
+        return torbox + TorrentStreaming.shared.offers(rest, episode: episode)
+    }
+
+    /// A listed stream that starts only when it plays: a P2P torrent or a TorBox placeholder.
+    nonisolated static func isOffer(_ url: String?) -> Bool {
+        TorrentStreaming.isOffer(url) || TorBoxStreams.isPlaceholder(url)
+    }
+
+    /// The torrent behind any listed or started offer.
+    static func torrent(for url: String) -> StremioTorrent? {
+        TorrentStreaming.shared.torrent(for: url) ?? TorBoxService.shared.torrent(for: url)
+    }
+
+    /// A stream an offer started (a torrent's loopback URL, a TorBox link).
+    static func isStarted(_ url: String?) -> Bool {
+        TorrentStreaming.shared.isTorrent(url) || TorBoxService.shared.isStarted(url)
+    }
+
+    static func start(offer url: String) async throws -> MediaStream {
+        if TorBoxStreams.isPlaceholder(url) {
+            return try await TorBoxService.shared.start(offer: url)
+        }
+        return try await TorrentStreaming.shared.start(offer: url)
+    }
+}

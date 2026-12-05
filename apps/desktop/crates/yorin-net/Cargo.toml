@@ -24,7 +24,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["sync", "time", "net", "rt", "io-util", "fs"] }
+tokio = { version = "1", features = ["sync", "time", "net", "rt", "io-util", "fs", "macros"] }
 url = "2"
 
 [dev-dependencies]

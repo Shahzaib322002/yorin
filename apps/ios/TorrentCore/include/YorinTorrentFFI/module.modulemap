@@ -1,0 +1,4 @@
+module YorinTorrentFFI {
+    header "yorin_torrent.h"
+    export *
+}

@@ -250,7 +250,13 @@ private struct WebViewSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebViewScreen(url: url, onClose: onClose, onCheckPassed: { dismiss() })
+            WebViewScreen(url: url, onClose: onClose, onCheckPassed: {
+                // A site that asks again right after a passed check would open and close this page in a loop
+                // (the screen blinking black): the second time it stays open until Done.
+                if ChallengeLoopGuard.shared.mayAutoClose(host: url.host ?? "", now: .now) {
+                    dismiss()
+                }
+            })
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -304,6 +310,24 @@ final class WebViewModel {
         guard ClearanceCheck.hasNewClearance(in: cookies, host: host, stale: staleClearances) else { return }
         await CookieSync.fromWebView(host: nil)
         clearancePassed = true
+    }
+}
+
+/// The Cloudflare page closes itself once the check passes, but only once per host a minute: when the source is
+/// still blocked right after (its requests rejected again), closing would reopen the page at once, over and over.
+@MainActor
+final class ChallengeLoopGuard {
+    static let shared = ChallengeLoopGuard()
+    static let window: TimeInterval = 60
+
+    private var lastAutoClose: [String: Date] = [:]
+
+    func mayAutoClose(host: String, now: Date) -> Bool {
+        if let last = lastAutoClose[host], now.timeIntervalSince(last) < Self.window {
+            return false
+        }
+        lastAutoClose[host] = now
+        return true
     }
 }
 

@@ -59,7 +59,8 @@ export class TitleLoader {
       this.episodes = episodes;
       this.loadError = null;
       if (details.initialized) this.fetchError = null;
-      const wanted = !details.initialized || (!quiet && episodes.length === 0);
+      // A title fetched before the page stored cast photos, logos and season art is fetched again once.
+      const wanted = !details.initialized || details.metaStale || (!quiet && episodes.length === 0);
       if (wanted && !this.refreshing && this.#autoTries < AUTO_TRIES) {
         this.#autoTries += 1;
         void this.refresh(true).catch(() => {});

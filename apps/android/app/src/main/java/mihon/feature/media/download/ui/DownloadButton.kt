@@ -1,8 +1,11 @@
 package mihon.feature.media.download.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +35,8 @@ import mihon.feature.media.download.DownloadAction
 import mihon.feature.media.download.DownloadPhase
 import mihon.feature.media.download.DownloadQueue
 import mihon.feature.media.download.MediaDownloadItem
+import mihon.feature.media.download.NoDownload
+import mihon.feature.media.download.NoDownloadReason
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.Delete
@@ -48,14 +53,17 @@ import tachiyomi.presentation.core.theme.IosColors
 
 /**
  * An episode's download control: a quiet arrow, a ring while it downloads (empty and turning while queued), a check
- * once it is on the device, a red mark when it failed. Tapping a started download offers what its state allows.
+ * once it is on the device, a red mark when it failed. Tapping a started download offers what its state allows (a
+ * failed one says why); a long press picks the source to download from.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadButton(
     item: MediaDownloadItem?,
     onDownload: () -> Unit,
     onAction: (DownloadAction) -> Unit,
     modifier: Modifier = Modifier,
+    onChooseSource: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val label = item?.let { stringResource(phaseLabel(it.phase)) } ?: stringResource(MR.strings.media_download_episode)
@@ -63,25 +71,48 @@ fun DownloadButton(
         modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = label) { if (item == null) onDownload() else menu = true }
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = label,
+                onLongClickLabel = onChooseSource?.let { stringResource(MR.strings.media_download_choose_source) },
+                onLongClick = onChooseSource?.takeIf { item == null || item.phase == DownloadPhase.FAILED },
+            ) { if (item == null) onDownload() else menu = true }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         DownloadGlyph(item)
         if (item != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DownloadQueue.actions(item.phase).forEach { action ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(actionLabel(action))) },
-                        leadingIcon = { Icon(actionIcon(action), null) },
-                        onClick = {
-                            menu = false
-                            onAction(action)
-                        },
-                    )
-                }
-            }
+            DownloadMenu(item, menu, onDismiss = { menu = false }, onAction = onAction, onChooseSource)
         }
+    }
+}
+
+/** Why a download failed, in words: no stream (and why), or the error itself. */
+@Composable
+fun downloadErrorText(error: String?): String {
+    val (reason, source) = NoDownload.parse(error) ?: return error?.ifBlank { null }
+        ?: stringResource(MR.strings.media_download_failed)
+    return noDownloadText(reason, source)
+}
+
+@Composable
+private fun noDownloadText(reason: NoDownloadReason, source: String?): String = when (reason) {
+    NoDownloadReason.ONLY_TORRENTS -> stringResource(MR.strings.media_download_only_torrents)
+    NoDownloadReason.ONLY_LINKS -> stringResource(MR.strings.media_download_only_links)
+    NoDownloadReason.NOTHING_FOUND -> stringResource(MR.strings.media_download_nothing_found)
+    NoDownloadReason.NOT_FROM_SOURCE -> stringResource(MR.strings.media_download_not_from_source, source.orEmpty())
+}
+
+/** "Download from…" with nothing to list: why. */
+@Composable
+fun NoDownloadMessage(reason: NoDownloadReason, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(MR.strings.media_download_no_stream), style = MaterialTheme.typography.titleMedium)
+        Text(
+            noDownloadText(reason, null),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

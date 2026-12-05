@@ -10,10 +10,11 @@ use yorin_db::manga::{self as db, ChapterRow, LibraryEntry, NetworkChapter, Netw
 use yorin_js::models::{MangasPage, Page, SChapter, SManga};
 
 use super::{
-    local::LocalImportResult, protocol::icon_url, repo_base, IndexSource, LibraryUpdateError, LibraryUpdateProgress,
-    MangaState, LOCAL_SOURCE_ID,
+    local::LocalImportResult, protocol::icon_url, repo_base, suwayomi, IndexSource, LibraryUpdateError,
+    LibraryUpdateProgress, MangaState, LOCAL_SOURCE_ID,
 };
 use crate::commands::AppError;
+use yorin_suwayomi::BrowseType;
 
 type St<'a> = State<'a, Arc<MangaState>>;
 
@@ -215,6 +216,9 @@ pub struct SourceInfo {
     pub icon_url: Option<String>,
     pub nsfw: bool,
     pub is_local: bool,
+    /// A source on a Suwayomi server: the server's id and name ("Suwayomi · <name>").
+    pub server_id: Option<String>,
+    pub server_name: Option<String>,
 }
 
 #[tauri::command]
@@ -237,6 +241,8 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
                 icon_url: icon_url(ext.info.icon_url.as_deref()),
                 nsfw: ext.info.nsfw,
                 is_local: false,
+                server_id: None,
+                server_name: None,
             }
         })
         .collect();
@@ -245,6 +251,23 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
             .cmp(&b.lang)
             .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
+    for r in state.suwayomi.records() {
+        for s in &r.sources {
+            out.push(SourceInfo {
+                id: yorin_suwayomi::source_id(r.server_id, &s.id).to_string(),
+                name: s.name.clone(),
+                lang: s.lang.clone(),
+                base_url: r.url.clone(),
+                supports_latest: s.supports_latest,
+                pkg: format!("suwayomi:{}", r.server_id),
+                icon_url: super::suwayomi::icon_url(&r, s.icon_url.as_deref()),
+                nsfw: s.is_nsfw,
+                is_local: false,
+                server_id: Some(r.server_id.to_string()),
+                server_name: Some(r.name.clone()),
+            });
+        }
+    }
     out.insert(
         0,
         SourceInfo {
@@ -257,6 +280,8 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
             icon_url: None,
             nsfw: false,
             is_local: true,
+            server_id: None,
+            server_name: None,
         },
     );
     Ok(out)
@@ -345,6 +370,10 @@ pub async fn source_popular(state: St<'_>, source_id: String, page: u32) -> Resu
     if id == LOCAL_SOURCE_ID {
         return local_page(&state, "");
     }
+    if state.suwayomi.is_source(id) {
+        let result = suwayomi::browse(&state, id, BrowseType::Popular, page, None).await?;
+        return to_page(&state, id, result);
+    }
     let (ext, idx) = state.source(id)?;
     let result = ext.ext.popular(idx, page).await?;
     to_page(&state, id, result)
@@ -356,6 +385,10 @@ pub async fn source_latest(state: St<'_>, source_id: String, page: u32) -> Resul
     let id = sid(&source_id)?;
     if id == LOCAL_SOURCE_ID {
         return local_page(&state, "");
+    }
+    if state.suwayomi.is_source(id) {
+        let result = suwayomi::browse(&state, id, BrowseType::Latest, page, None).await?;
+        return to_page(&state, id, result);
     }
     let (ext, idx) = state.source(id)?;
     let result = ext.ext.latest(idx, page).await?;
@@ -378,6 +411,15 @@ pub async fn source_search(
     if id == LOCAL_SOURCE_ID {
         return local_page(&state, &query);
     }
+    if state.suwayomi.is_source(id) {
+        // Suwayomi's search takes a query; a blank one lists popular titles.
+        let (kind, q) = match query.trim() {
+            "" => (BrowseType::Popular, None),
+            q => (BrowseType::Search, Some(q)),
+        };
+        let result = suwayomi::browse(&state, id, kind, page, q).await?;
+        return to_page(&state, id, result);
+    }
     let (ext, idx) = state.source(id)?;
     let result = ext.ext.search(idx, page, &query, &filters).await?;
     to_page(&state, id, result)
@@ -388,7 +430,7 @@ pub async fn source_search(
 /// The SDK's filter list as JSON text (passed back unchanged, with the user's state, to `source_search`).
 pub async fn source_filters(state: St<'_>, source_id: String) -> Result<String, AppError> {
     let id = sid(&source_id)?;
-    if id == LOCAL_SOURCE_ID {
+    if id == LOCAL_SOURCE_ID || state.suwayomi.is_source(id) {
         return Ok("[]".into());
     }
     let (ext, idx) = state.source(id)?;
@@ -433,16 +475,23 @@ pub async fn manga_get(state: St<'_>, id: u32) -> Result<MangaDetails, AppError>
             .ok()
             .map(|(e, i)| e.ext.sources[i].info.base_url.clone())
     };
-    let web_url = base.as_ref().map(|b| {
-        if m.url.starts_with("http") {
-            m.url.clone()
-        } else {
-            format!("{}{}", b.trim_end_matches('/'), m.url)
-        }
-    });
+    let web_url = base
+        .as_ref()
+        .map(|b| {
+            if m.url.starts_with("http") {
+                m.url.clone()
+            } else {
+                format!("{}{}", b.trim_end_matches('/'), m.url)
+            }
+        })
+        .or_else(|| suwayomi::web_url(&state, source, &m.url));
+    let source_name = match suwayomi::source_label(&state, source) {
+        Some(label) => label,
+        None => db::source_name(&conn, source)?.unwrap_or_else(|| m.source_id.clone()),
+    };
     Ok(MangaDetails {
         id: m.id,
-        source_name: db::source_name(&conn, source)?.unwrap_or_else(|| m.source_id.clone()),
+        source_name,
         source_id: m.source_id.clone(),
         web_url,
         genres: m
@@ -487,6 +536,36 @@ pub async fn refresh(state: &MangaState, id: u32, details: bool, manual: bool) -
     if source == LOCAL_SOURCE_ID {
         return Ok(state.register_local_title(&m.url)? as u32);
     }
+    let fetch_details = details || !m.initialized;
+    let (details, found) = if state.suwayomi.is_source(source) {
+        suwayomi::manga_update(state, source, &m.url, fetch_details).await?
+    } else {
+        let update = source_update(state, source, &m, fetch_details).await?;
+        (fetch_details.then_some(update.manga), update.chapters)
+    };
+    if let Some(manga) = &details {
+        db::update_details(&state.conn(), id as i64, &network(manga))?;
+    }
+    if found.is_empty() {
+        return Ok(0);
+    }
+    let chapters: Vec<NetworkChapter> = found.iter().map(chapter_net).collect();
+    let row = db::manga(&state.conn(), id as i64)?.expect("manga");
+    let mut conn = state.conn();
+    let before = db::chapter_count(&conn, id as i64)?;
+    let added = db::sync_chapters(&mut conn, &row, &chapters, db::now_ms())?;
+    let changed = added > 0 || db::chapter_count(&conn, id as i64)? != before;
+    reschedule(&conn, id as i64, before > 0 && added > 0, changed, manual, db::now_ms())?;
+    Ok(added as u32)
+}
+
+/// Details (when asked for) and chapters through an installed extension.
+async fn source_update(
+    state: &MangaState,
+    source: i64,
+    m: &db::MangaRow,
+    details: bool,
+) -> Result<yorin_js::models::MangaUpdate, AppError> {
     let (ext, idx) = state.source(source)?;
     let manga = SManga {
         url: m.url.clone(),
@@ -500,24 +579,7 @@ pub async fn refresh(state: &MangaState, id: u32, details: bool, manual: bool) -
         update_strategy: 0,
         initialized: m.initialized,
     };
-    let update = ext
-        .ext
-        .manga_update(idx, &manga, &[], details || !m.initialized, true)
-        .await?;
-    if details || !m.initialized {
-        db::update_details(&state.conn(), id as i64, &network(&update.manga))?;
-    }
-    if update.chapters.is_empty() {
-        return Ok(0);
-    }
-    let chapters: Vec<NetworkChapter> = update.chapters.iter().map(chapter_net).collect();
-    let row = db::manga(&state.conn(), id as i64)?.expect("manga");
-    let mut conn = state.conn();
-    let before = db::chapter_count(&conn, id as i64)?;
-    let added = db::sync_chapters(&mut conn, &row, &chapters, db::now_ms())?;
-    let changed = added > 0 || db::chapter_count(&conn, id as i64)? != before;
-    reschedule(&conn, id as i64, before > 0 && added > 0, changed, manual, db::now_ms())?;
-    Ok(added as u32)
+    Ok(ext.ext.manga_update(idx, &manga, &[], details, true).await?)
 }
 
 /// After a check, when the title is next expected to release (the phone's `SyncChaptersWithSource` →
@@ -812,6 +874,8 @@ pub async fn reader_open(state: St<'_>, manga_id: u32, chapter_id: u32) -> Resul
                 image_url: None,
             })
             .collect()
+    } else if state.suwayomi.is_source(source) {
+        suwayomi::pages(&state, source, &chapter.url).await?
     } else {
         let (ext, idx) = state.source(source)?;
         let sc = SChapter {
@@ -1163,13 +1227,7 @@ pub async fn backup_restore<R: Runtime>(
 #[specta::specta]
 pub async fn backup_export(state: St<'_>, path: String, options: ExportOptions) -> Result<(), AppError> {
     let db = state.db.clone();
-    let names: Vec<(i64, String)> = state
-        .sources
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .map(|(id, (e, i))| (*id, e.ext.sources[*i].info.name.clone()))
-        .collect();
+    let names: Vec<(i64, String)> = state.source_names();
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, AppError> {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());
         let opts = yorin_backup::ExportOptions {

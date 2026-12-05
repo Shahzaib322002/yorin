@@ -170,6 +170,7 @@ final class TVDiscoverModel {
             do {
                 let items = try await hub.catalog(row.addon, row.catalog, extras: row.extraValues)
                 rows[id] = .ready(items)
+                await AnimeDetectStore.shared.detectCards(items)
             } catch {
                 rows[id] = .failed(error.localizedDescription)
             }
@@ -212,6 +213,7 @@ final class TVDiscoverModel {
     /// `2010 · ★ 8.8`.
     static func caption(_ item: StremioMetaPreview) -> String? {
         let parts = [
+            AnimeDetectStore.shared.isAnime(item.id) ? "Anime" : nil,
             item.year.map(String.init) ?? item.releaseInfo,
             item.imdbRating.flatMap { $0 > 0 ? String(format: "★ %.1f", $0) : nil },
         ].compactMap(\.self)
@@ -237,14 +239,32 @@ final class TVDiscoverModel {
         record.backgroundURL = item.background
         record.description = item.description
         record.year = item.year
+        // An anime goes straight into the Anime library: the detection first, at most `AnimeOnAdd.wait`.
+        let title = AnimeDetectStore.title(item)
+        var plan = AnimeOnAdd.Plan.saveAsIs
+        if let title {
+            plan = await AnimeDetectStore.shared.planForAdding(title)
+        }
         do {
-            let saved = try await database.networkToLocalMedia(record)
+            var saved = try await database.networkToLocalMedia(record)
             guard let id = saved.id else { return false }
-            if let imdb = StremioLibrary.imdbID(fromURL: target.url) {
+            let imdb = StremioLibrary.imdbID(fromURL: target.url)
+            if let imdb {
                 try? await database.setExternalIDs(mediaID: id, ["imdb": imdb, "stremio:\(item.type)": item.id])
+            }
+            if case let .saveAsAnime(ids) = plan, saved.kind != .anime {
+                saved = try await StremioAnimeLibrary.markAnime(ids, record: saved, imdbID: imdb, database: database)
             }
             try await database.setMediaFavorite(mediaID: id, true)
             MediaModeStore.shared.libraryChanged()
+            if plan == .saveAndRecheck, let title {
+                Task { @MainActor in
+                    guard let ids = await AnimeDetectStore.shared.detect(title).ids,
+                          let current = try? await database.media(id: id), current.kind != .anime else { return }
+                    _ = try? await StremioAnimeLibrary.markAnime(ids, record: current, imdbID: imdb, database: database)
+                    MediaModeStore.shared.libraryChanged()
+                }
+            }
             return true
         } catch {
             return false

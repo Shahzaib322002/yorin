@@ -103,8 +103,8 @@ struct ModernTVBrowseView: View {
                 searchQuery = query
             }
         case BrowseSection.continueReading:
-            if !model.continueWatching.isEmpty {
-                ModernContinueWatching(items: model.continueWatching, playback: $playback)
+            if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty {
+                ModernContinueWatching(items: ContinueWatchingStore.shared.visible(model.continueWatching), playback: $playback)
             }
         case BrowseSection.pinnedSources:
             if !addons.isEmpty {
@@ -120,6 +120,7 @@ struct ModernTVBrowseView: View {
                 )
             }
         case BrowseSection.allSources:
+            ModernServerGrids()
             if !addons.isEmpty {
                 SourcesGridSection(
                     title: "All add-ons",

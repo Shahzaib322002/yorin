@@ -49,6 +49,9 @@ export interface SourceInfo {
   iconUrl: string | null;
   nsfw: boolean;
   isLocal: boolean;
+  /** A source on a Suwayomi server: the server's id and name (shown as "Suwayomi · <name>"). */
+  serverId?: string | null;
+  serverName?: string | null;
 }
 
 export interface MangaCard {
@@ -129,6 +132,10 @@ export interface LibraryEntry {
   lastUpdate: number;
   /** Empty = the default category. */
   categoryIds: number[];
+  /** The source's genres (trimmed), for smart category rules. */
+  genres: string[];
+  /** Tracker entries: the tracker (`manga_sync.sync_id`) and its own status number. */
+  tracks: { syncId: number; status: number }[];
 }
 
 export interface Category {

@@ -1,29 +1,23 @@
 import MangaData
 import SwiftUI
 
-/// Settings → Library → Smart categories: create, edit, reorder and delete them.
+/// Settings › Library › Categories: the stored categories (add, rename, reorder, delete), smart categories
+/// (switch each on or off, edit, reorder, delete) and whether Default hides behind them.
 struct SmartCategoriesView: View {
+    @Environment(AppModel.self) private var app
     @State private var editing: SmartCategory?
+    @State private var categories: [CategoryRecord] = []
     private var store: SmartCategoryStore {
         .shared
     }
 
     var body: some View {
+        @Bindable var store = store
         List {
+            CategoriesEditor(categories: categories)
             Section {
                 ForEach(store.categories) { category in
-                    Button {
-                        editing = category
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(category.displayName).foregroundStyle(Color.primary)
-                            Text(SmartCategoryLogic.summary(category))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    .accessibilityHint("Edits the smart category")
+                    SmartCategoryRow(category: category) { editing = category }
                 }
                 .onMove { store.move(from: $0, to: $1) }
                 .onDelete { offsets in
@@ -34,28 +28,75 @@ struct SmartCategoriesView: View {
                 Button("New smart category", systemImage: "plus") {
                     editing = SmartCategory(name: "", rules: [])
                 }
+            } header: {
+                Text("Smart categories")
             } footer: {
                 Text("Smart categories fill themselves from rules and show after your categories in the "
                     + "library, marked with \(SmartCategory.marker). Series can't be moved into them by hand.")
             }
             .themedRows()
+            Section {
+                Toggle("Hide Default when smart categories cover it", isOn: $store.hideCoveredDefault)
+            } footer: {
+                Text("Default hides while every series in it also shows in a smart category, and comes back as "
+                    + "soon as one doesn't. Nothing changes category.")
+            }
+            .themedRows()
         }
-        .navigationTitle("Smart categories")
+        .navigationTitle("Categories")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
         .toolbar {
-            if !store.categories.isEmpty {
+            if !categories.isEmpty || !store.categories.isEmpty {
                 EditButton()
             }
         }
         .sheet(item: $editing) { category in
             SmartCategoryEditor(category: category)
         }
+        .task {
+            for await fresh in app.database.observeCategories().replacingErrors() {
+                categories = fresh.filter { $0.id != CategoryRecord.defaultID }
+            }
+        }
     }
 
     static var summary: String {
-        let count = SmartCategoryStore.shared.categories.count
-        return count == 0 ? "None" : "\(count)"
+        let smart = SmartCategoryStore.shared.categories
+        guard !smart.isEmpty else { return "" }
+        let shown = smart.count { !$0.hidden }
+        return shown == 1 ? "1 smart" : "\(shown) smart"
+    }
+}
+
+/// A smart category in the settings list: tap to edit, switch to show or hide it in the library.
+private struct SmartCategoryRow: View {
+    let category: SmartCategory
+    let edit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: edit) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(category.displayName)
+                        .foregroundStyle(category.hidden ? Color.secondary : Color.primary)
+                    Text(SmartCategoryLogic.summary(category))
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            // Plain, so the switch beside it takes its own taps and the text keeps its colours.
+            .buttonStyle(.plain)
+            .accessibilityHint("Edits the smart category")
+            Toggle("Show in library", isOn: Binding(
+                get: { !category.hidden },
+                set: { SmartCategoryStore.shared.setHidden(!$0, id: category.id) }
+            ))
+            .labelsHidden()
+        }
     }
 }
 
@@ -86,6 +127,7 @@ struct SmartCategoryEditor: View {
                         Text("All rules").tag(true)
                         Text("Any rule").tag(false)
                     }
+                    Toggle("Show in library", isOn: Binding(get: { !draft.hidden }, set: { draft.hidden = !$0 }))
                 }
                 .themedRows()
                 rules

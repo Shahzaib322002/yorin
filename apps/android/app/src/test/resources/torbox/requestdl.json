@@ -1,0 +1,6 @@
+{
+  "success": true,
+  "error": null,
+  "detail": "Torrent download requested successfully.",
+  "data": "https://cdn.example.invalid/dl/5550001/1/Harbor.Lights.S01E02.1080p.WEB-DL.mkv?sig=synthetic0000"
+}

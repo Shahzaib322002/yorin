@@ -1,0 +1,23 @@
+{
+  "MediaSources": [
+    {
+      "Protocol": "File",
+      "Id": "aa000000000000000000000000000102",
+      "Type": "Default",
+      "Container": "mkv",
+      "Size": 734003200,
+      "Name": "Harbor Lights S01E02",
+      "RunTimeTicks": 26400000000,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        { "Codec": "h264", "Type": "Video", "Index": 0, "Height": 1080, "Width": 1920, "IsDefault": true },
+        { "Codec": "aac", "Language": "eng", "Type": "Audio", "Index": 1, "IsDefault": true },
+        { "Codec": "ass", "Language": "eng", "Type": "Subtitle", "Index": 2, "IsExternal": true, "IsTextSubtitleStream": true, "Title": "Signs", "DisplayTitle": "Signs - English - ASS - External" },
+        { "Codec": "webvtt", "Language": "ger", "Type": "Subtitle", "Index": 3, "IsExternal": true, "IsTextSubtitleStream": true, "IsDefault": true, "DisplayTitle": "German - WEBVTT - External" }
+      ]
+    }
+  ],
+  "PlaySessionId": "5e55105e55105e55105e55105e551050"
+}

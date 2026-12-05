@@ -56,7 +56,7 @@ struct TVDiscoverView: View {
         case TvDiscoverRows.featured:
             hero
         case TvDiscoverRows.continueWatching:
-            if !model.continueWatching.isEmpty {
+            if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty {
                 continueRow
             }
         case TvDiscoverRows.recommended:
@@ -126,13 +126,13 @@ struct TVDiscoverView: View {
             DiscoverHeader(title: model.title(TvDiscoverRows.continueWatching))
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(model.continueWatching) { item in
+                    ForEach(ContinueWatchingStore.shared.visible(model.continueWatching)) { item in
                         Button {
                             Task {
                                 do {
-                                    playback = try await MediaPlaybackBuilder.resume(
-                                        item, app: app, incognito: preferences.incognitoMode
-                                    )
+                                    try await CardPlay.resume(
+                                        item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                                    ) { playback = $0 }
                                 } catch {
                                     navigate(.mediaDetail(item.target))
                                 }
@@ -141,8 +141,10 @@ struct TVDiscoverView: View {
                             ContinueWatchingCard(item: item)
                         }
                         .buttonStyle(.plain)
+                        .continueWatchingRemovable(item)
                         .contextMenu {
                             Button("Details", systemImage: "info.circle") { navigate(.mediaDetail(item.target)) }
+                            ContinueWatchingRemoveButton(item: item)
                         }
                     }
                 }

@@ -3,6 +3,7 @@ package mihon.feature.media.ui
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import mihon.feature.media.ui.search.SearchScope
 import shiori.domain.media.model.MediaKind
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -65,6 +66,10 @@ class MediaPreferences(
 
     fun libraryTab(mode: MediaMode): Preference<Int> = preferenceStore.getInt("pref_media_library_tab_${mode.name}", 0)
 
+    /** Library › source filter per mode: `all`, `addons` or a server's source id (see `LibraryServers`). */
+    fun librarySource(mode: MediaMode): Preference<String> =
+        preferenceStore.getString("pref_media_library_source_${mode.name}", "all")
+
     /** "sub" or "dub" for a title, from the detail page's toggle. */
     fun preferredCategory(mediaKey: String): Preference<String> =
         preferenceStore.getString("pref_media_category_${mediaKey.hashCode()}", "")
@@ -72,6 +77,24 @@ class MediaPreferences(
     /** "Watching from: Stremio add-ons" on an AniList-backed title: its streams come from the add-ons only. */
     fun addonsOnly(mediaKey: String): Preference<Boolean> =
         preferenceStore.getBoolean("pref_media_addons_only_${mediaKey.hashCode()}", false)
+
+    /** The scope last searched in; Search opened from outside a section (TV Home, Library) starts there. */
+    val searchScope: Preference<SearchScope> = preferenceStore.getEnum("pref_media_search_scope", SearchScope.ALL)
+
+    /** Recent searches of the Search tab, newest first (`SearchHistory`); kept on this device only. */
+    val searchHistory: Preference<String> = preferenceStore.getString("pref_media_search_history", "")
+
+    /** Titles removed from Continue watching (`ContinueWatchingHides`). */
+    val continueHidden: Preference<Set<String>> =
+        preferenceStore.getStringSet("pref_media_continue_hidden", emptySet())
+
+    /** The add-on or server downloads of a title come from (`StreamGroups.provider`); empty asks each time. */
+    fun downloadSource(mediaKey: String): Preference<String> =
+        preferenceStore.getString("pref_media_download_source_${mediaKey.hashCode()}", "")
+
+    /** The add-on, source or server (`StreamGroups.provider`) last picked in Where to watch for a title. */
+    fun playSource(mediaKey: String): Preference<String> =
+        preferenceStore.getString("pref_media_play_source_${mediaKey.hashCode()}", "")
 
     /** The stream label (server) the user last ended up on for a title. */
     fun rememberedLabel(mediaKey: String): Preference<String> =
@@ -106,6 +129,9 @@ class MediaPreferences(
 
     /** Whether the anime season row shows the movies and specials, app-wide. */
     val animeSeasonExtras: Preference<Boolean> = preferenceStore.getBoolean("pref_media_anime_season_extras", false)
+
+    /** Whether a show's seasons are poster cards (true) or plain text tabs, app-wide. */
+    val seasonCards: Preference<Boolean> = preferenceStore.getBoolean("pref_media_season_cards", true)
 }
 
 /** How a media library category orders its titles. */

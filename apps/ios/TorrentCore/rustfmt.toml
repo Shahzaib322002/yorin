@@ -1,0 +1,2 @@
+# Written to 120 columns like the desktop crates; CI runs `cargo fmt --check` with this.
+max_width = 120

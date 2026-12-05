@@ -2,11 +2,12 @@
   import Group from '$lib/ds/components/Group.svelte';
   import Icon from '$lib/ds/components/Icon.svelte';
   import ListRow from '$lib/ds/components/ListRow.svelte';
-  import Segmented from '$lib/ds/components/Segmented.svelte';
   import Toggle from '$lib/ds/components/Toggle.svelte';
   import { LANGUAGES, langName, sameLanguage, systemLanguage } from '$lib/media/languages';
-  import type { PlayerPrefs, PreferredQuality } from '$lib/player/prefs';
+  import type { PlayerPrefs, PlayPress, PreferredQuality } from '$lib/player/prefs';
+  import { langFlag, languagesChosen, wantedLanguages } from '$lib/player/subtitle-langs';
   import { settings } from './settings.svelte';
+  import SubtitleLanguagesSheet from './SubtitleLanguagesSheet.svelte';
 
   /**
    * Settings › Anime, Movies & TV › Audio language: the preferred language, the "also OK" list; Play: the preferred
@@ -20,11 +21,25 @@
   const addable = $derived(
     LANGUAGES.filter((l) => !sameLanguage(l.code, preferred) && !p.alsoOkLanguages.includes(l.code)),
   );
-  const pickOptions = [
-    { value: 'always', label: 'When there’s a choice' },
-    { value: 'first', label: 'First time per title' },
-    { value: 'never', label: 'Never' },
-  ] as { value: PlayerPrefs['pickStream']; label: string }[];
+  // Subtitle languages: empty means the system language + English (shown as such).
+  const subLangs = $derived(wantedLanguages(p.subtitleLanguages, system));
+  const subChosen = $derived(languagesChosen(p.subtitleLanguages));
+  let subOpen = $state(false);
+  const setSubLangs = (list: string[]) => set({ subtitleLanguages: list });
+  // The same three on iOS and Android, in this order.
+  const playPressOptions: { value: PlayPress; label: string; detail: string }[] = [
+    {
+      value: 'continue',
+      label: 'Continue with last source',
+      detail: 'Plays from the source you last watched this title on; asks when there is none',
+    },
+    { value: 'ask', label: 'Always ask', detail: 'Opens Where to watch every time' },
+    {
+      value: 'best',
+      label: 'Play the best stream',
+      detail: 'Starts the best stream from your sources and add-ons',
+    },
+  ];
   const qualityOptions: { value: PreferredQuality; label: string }[] = [
     { value: 'best', label: 'Best available' },
     { value: '2160', label: '2160p (4K)' },
@@ -85,6 +100,31 @@
 </Group>
 
 <Group
+  header="Subtitle languages"
+  footer="The player lists subtitles in these languages: embedded ones, the stream's and online results. “Show all languages” in the panel lists the rest; subtitles without a language stay under Other. Until you choose, only online results are filtered, by your system language and English."
+>
+  <ListRow title="Subtitle languages" icon="language" color="indigo">
+    {#snippet trailing()}
+      <div class="ok">
+        <span class="summary">
+          {subLangs.map((c) => `${langFlag(c)} ${langName(c)}`.trim()).join(', ')}
+          {#if !subChosen}<span class="dim"> · default</span>{/if}
+        </span>
+        <button class="tag" onclick={() => (subOpen = true)}>Edit…</button>
+      </div>
+    {/snippet}
+  </ListRow>
+</Group>
+
+<SubtitleLanguagesSheet
+  bind:open={subOpen}
+  chosen={subLangs}
+  usingDefault={!subChosen}
+  onchange={setSubLangs}
+  onreset={() => setSubLangs([])}
+/>
+
+<Group
   header="Play"
   footer="Play starts at once: the release you watched last (the next episode too), in your language, closest to the preferred quality, with your last subtitle, audio track and subtitle delay for that title. The stream list shows every source's streams (quality, size, languages); Sources opens it any time."
 >
@@ -107,15 +147,21 @@
         onchange={(v) => set({ preferSmaller: v })}
       />{/snippet}
   </ListRow>
-  <ListRow title="Show the stream list on Play" icon="layers" color="purple">
+  <ListRow
+    title="When I press Play"
+    subtitle={playPressOptions.find((o) => o.value === p.playPress)?.detail}
+    icon="layers"
+    color="purple"
+  >
     {#snippet trailing()}
-      <Segmented
-        label="Show the stream list on Play"
-        size="sm"
-        options={pickOptions}
-        value={p.pickStream}
-        onchange={(v) => set({ pickStream: v })}
-      />
+      <select
+        class="sel"
+        aria-label="When I press Play"
+        value={p.playPress}
+        onchange={(e) => set({ playPress: e.currentTarget.value as PlayPress })}
+      >
+        {#each playPressOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+      </select>
     {/snippet}
   </ListRow>
 </Group>
@@ -158,5 +204,14 @@
   }
   .add {
     width: 90px;
+  }
+  .summary {
+    align-self: center;
+    font-size: 13px;
+    color: var(--color-text-2);
+    text-align: right;
+  }
+  .dim {
+    color: var(--color-text-3);
   }
 </style>

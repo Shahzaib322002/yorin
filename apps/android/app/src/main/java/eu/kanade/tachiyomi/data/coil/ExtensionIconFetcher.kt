@@ -14,7 +14,11 @@ import coil3.key.Keyer
 import coil3.request.Options
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.awaitSuccess
 import mihon.feature.jssources.JsExtensionManager
+import mihon.feature.suwayomi.SuwayomiRules
+import mihon.feature.suwayomi.SuwayomiServers
 
 /**
  * The icon of an installed extension, drawn at [density].
@@ -65,8 +69,18 @@ class ExtensionIconFetcher(
         private val context: Context,
         private val extensionManager: Lazy<ExtensionManager>,
         private val jsExtensionManager: Lazy<JsExtensionManager>,
+        private val suwayomiServers: Lazy<SuwayomiServers>,
     ) : Fetcher.Factory<InstalledSourceIcon> {
         override fun create(data: InstalledSourceIcon, options: Options, imageLoader: ImageLoader): Fetcher {
+            // A Suwayomi source's icon comes from the user's server, with its login
+            suwayomiServers.value.source(data.sourceId)?.let { source ->
+                return Fetcher {
+                    val url = SuwayomiRules.absolute(source.baseUrl, source.remote.iconUrl) ?: error("No icon")
+                    val bytes = source.client.newCall(GET(url, source.headers)).awaitSuccess().use { it.body.bytes() }
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Unreadable icon")
+                    ImageFetchResult(image = bitmap.asImage(), isSampled = false, dataSource = DataSource.NETWORK)
+                }
+            }
             // Our JS sources keep the icon the repository published next to their script
             jsExtensionManager.value.iconFile(data.sourceId)?.let { file ->
                 return Fetcher {

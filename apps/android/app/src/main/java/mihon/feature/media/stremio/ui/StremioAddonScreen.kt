@@ -77,6 +77,10 @@ class StremioAddonScreen(private val addonKey: String) : Screen() {
         var reconfiguring by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { manager.start() }
         val addon = addons?.firstOrNull { it.key == addonKey }
+        // A pasted link with a new key replaces this add-on's row (and Remove deletes it): back to the list, where
+        // the add-on shows under its new link, instead of an empty page.
+        val gone = addons != null && addon == null
+        LaunchedEffect(gone) { if (gone) navigator.pop() }
 
         Scaffold(
             topBar = { AppBar(title = addon?.name.orEmpty(), navigateUp = navigator::pop) },
@@ -211,10 +215,7 @@ class StremioAddonScreen(private val addonKey: String) : Screen() {
                     TextButton(
                         onClick = {
                             removing = false
-                            scope.launch {
-                                manager.remove(addon)
-                                navigator.pop()
-                            }
+                            scope.launch { manager.remove(addon) }
                         },
                     ) { Text(stringResource(MR.strings.stremio_remove), color = IosColors.Red) }
                 },

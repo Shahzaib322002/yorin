@@ -469,11 +469,18 @@ async fn run_chapter<R: Runtime>(
         (m, c)
     };
     let source_id: i64 = manga.source_id.parse().unwrap_or(-1);
-    let (ext, idx) = state.source(source_id)?;
-    let info = ext.ext.sources[idx].info.clone();
+    // A Suwayomi server's source, or an installed extension's.
+    let (source_name, source_lang, extension) = match state.suwayomi.lookup(source_id) {
+        Some((_, s)) => (s.name, s.lang, None),
+        None => {
+            let (ext, idx) = state.source(source_id)?;
+            let info = ext.ext.sources[idx].info.clone();
+            (info.name, info.lang, Some((ext, idx)))
+        }
+    };
     let rel = format!(
         "{}/{}/{}.cbz",
-        layout::source_dir(&info.name, &info.lang),
+        layout::source_dir(&source_name, &source_lang),
         layout::title_dir(&manga.title),
         layout::chapter_name(&chapter.name, chapter.scanlator.as_deref(), &chapter.url)
     );
@@ -490,7 +497,10 @@ async fn run_chapter<R: Runtime>(
         chapter_number: chapter.chapter_number,
         scanlator: chapter.scanlator.clone(),
     };
-    let pages = retry(cancel, || async { Ok(ext.ext.page_list(idx, &sc).await?) }).await?;
+    let pages = match &extension {
+        Some((ext, idx)) => retry(cancel, || async { Ok(ext.ext.page_list(*idx, &sc).await?) }).await?,
+        None => retry(cancel, || crate::manga::suwayomi::pages(state, source_id, &chapter.url)).await?,
+    };
     if pages.is_empty() {
         return Err(AppError::Source("The chapter has no pages".into()));
     }
@@ -536,7 +546,7 @@ async fn run_chapter<R: Runtime>(
         translator: chapter.scanlator.clone(),
         genre: manga.genre.clone(),
         status: status_text(manga.status),
-        source: Some(info.name.clone()),
+        source: Some(source_name.clone()),
     };
     let size = tokio::task::spawn_blocking(move || cbz::pack(&staging, &cbz_path, &comic))
         .await
@@ -647,13 +657,21 @@ async fn plan_episode(
     height: Option<i32>,
     save_subtitles: bool,
 ) -> Result<PlanState, AppError> {
-    let candidates = crate::media::commands::download_streams(media, episode_id, height).await?;
+    let (candidates, torrents) = crate::media::commands::download_streams(media, episode_id, height).await?;
     let mut last_error = None;
     for r in candidates {
-        let s = &r.stream;
-        if !(s.url.starts_with("http://") || s.url.starts_with("https://")) {
-            continue;
-        }
+        // A TorBox stream's HTTPS link is fetched now; anything else without a web URL can't be downloaded.
+        let url = match crate::media::commands::download_url(media, episode_id, &r).await {
+            Ok(Some(url)) => url,
+            Ok(None) => continue,
+            Err(e) => {
+                last_error = Some(e.to_string());
+                continue;
+            }
+        };
+        let mut stream = r.stream.clone();
+        stream.url = url;
+        let s = &stream;
         let headers: Vec<(String, String)> = s.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut kind = s.container;
         if kind == yorin_media_core::StreamContainer::Unknown {
@@ -750,10 +768,18 @@ async fn plan_episode(
             }
         }
     }
-    Err(AppError::NotFound(match last_error {
-        Some(e) => format!("No stream that can be downloaded ({e})"),
-        None => "No stream that can be downloaded".into(),
-    }))
+    Err(AppError::NotFound(no_download_reason(last_error, torrents)))
+}
+
+/// Why nothing could be downloaded, in words the episode row and the movie page show.
+fn no_download_reason(last_error: Option<String>, torrents: u32) -> String {
+    match (last_error, torrents) {
+        (Some(e), _) => format!("No stream could be downloaded ({e}). Choose another source."),
+        (None, 0) => "No source has a stream to download. Choose a source or add one in Sources.".into(),
+        (None, n) => format!(
+            "Only torrent streams were found ({n}), and torrents can't be downloaded. Choose a web or TorBox stream."
+        ),
+    }
 }
 
 async fn run_episode<R: Runtime>(
@@ -938,5 +964,17 @@ fn consumed<R: Runtime>(
     if let Some(d) = row.filter(|d| d.state == "done") {
         let _ = dl.delete(d.id);
         let _ = app.emit(EVENT_CHANGED, ());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::no_download_reason;
+
+    #[test]
+    fn no_download_reason_says_why() {
+        assert!(no_download_reason(None, 3).starts_with("Only torrent streams were found (3)"));
+        assert!(no_download_reason(None, 0).starts_with("No source has a stream"));
+        assert!(no_download_reason(Some("HTTP 403".into()), 2).contains("(HTTP 403)"));
     }
 }

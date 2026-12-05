@@ -99,6 +99,34 @@ class OkHttpMediaHttp(private val client: OkHttpClient) : MediaHttp {
             MediaHttpResponse(response.code, response.body.string(), headers)
         }
     }
+
+    override suspend fun postForm(
+        url: String,
+        fields: List<Pair<String, String>>,
+        headers: Map<String, String>,
+    ): MediaHttpResponse = withContext(Dispatchers.IO) {
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .apply { fields.forEach { (name, value) -> addFormDataPart(name, value) } }
+            .build()
+        val request = Request.Builder().url(url).headers(headers.toHeaders()).post(form).build()
+        client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
+    }
+
+    override suspend fun delete(url: String, headers: Map<String, String>): MediaHttpResponse =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(url).headers(headers.toHeaders()).delete().build()
+            client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
+        }
+
+    override suspend fun propfind(url: String, body: String, headers: Map<String, String>): MediaHttpResponse =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(url)
+                .headers(headers.toHeaders())
+                .method("PROPFIND", body.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
+        }
 }
 
 /** Downloads an external subtitle file. Ours, so it carries the stream's headers like the video requests do. */

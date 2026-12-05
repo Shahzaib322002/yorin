@@ -1,0 +1,159 @@
+{
+  "_comment": "What every platform's WebDAV (and SMB) share code must make of the fixtures in this folder (docs/MEDIA_SERVERS.md, Part 2). Synthetic data only: no real host, user or password. A path is the decoded path inside the share, starting with '/', no trailing slash ('/' is the share's root).",
+  "sourceId": [
+    { "kind": "webdav", "url": "https://nas.example.invalid/dav", "user": "sample-user", "key": "webdav/https://nas.example.invalid/dav/sample-user", "value": 6469461517636236088 },
+    { "kind": "smb", "url": "smb://nas.local/media", "user": "sample-user", "key": "smb/smb://nas.local/media/sample-user", "value": 1420792893399769031 }
+  ],
+  "normalizeShareUrl": [
+    { "input": "nas.example.invalid/dav", "output": "https://nas.example.invalid/dav" },
+    { "input": "192.168.1.20:5005/", "output": "http://192.168.1.20:5005" },
+    { "input": "nas.local/webdav/Media/", "output": "http://nas.local/webdav/Media" },
+    { "input": " HTTPS://NAS.Example.invalid/Dav/ ", "output": "https://nas.example.invalid/Dav" },
+    { "input": "davs://nas.example.invalid/dav", "output": "https://nas.example.invalid/dav" },
+    { "input": "webdav://192.168.1.20/share", "output": "http://192.168.1.20/share" },
+    { "input": "dav://nas.example.invalid", "output": "http://nas.example.invalid" },
+    { "input": "https://sample-user:not-a-real-pass@nas.example.invalid/dav", "output": "https://nas.example.invalid/dav" },
+    { "input": "https://nas.example.invalid/remote.php/dav/files/sample-user/?x=1#y", "output": "https://nas.example.invalid/remote.php/dav/files/sample-user" },
+    { "input": "https://nas.example.invalid/My Videos/", "output": "https://nas.example.invalid/My%20Videos" },
+    { "input": "https://nas.example.invalid/My%20Videos", "output": "https://nas.example.invalid/My%20Videos" },
+    { "input": "https://nas.example.invalid/Caf%c3%a9", "output": "https://nas.example.invalid/Caf%C3%A9" },
+    { "input": "ftp://nas.example.invalid", "output": null },
+    { "input": "smb://nas.local/share", "output": null },
+    { "input": "https://", "output": null },
+    { "input": "   ", "output": null }
+  ],
+  "normalizeSmbUrl": [
+    { "input": "nas.local/media", "output": "smb://nas.local/media", "host": "nas.local", "share": "media", "path": "/" },
+    { "input": "\\\\NAS\\Media\\Movies\\", "output": "smb://nas/Media/Movies", "host": "nas", "share": "Media", "path": "/Movies" },
+    { "input": " SMB://NAS.local:445/Media/TV Shows/ ", "output": "smb://nas.local:445/Media/TV Shows", "host": "nas.local:445", "share": "Media", "path": "/TV Shows" },
+    { "input": "smb://sample-user@192.168.1.20/media", "output": "smb://192.168.1.20/media", "host": "192.168.1.20", "share": "media", "path": "/" },
+    { "input": "smb://nas.local", "output": null },
+    { "input": "https://nas.local/media", "output": null },
+    { "input": "  ", "output": null }
+  ],
+  "shareName": [
+    { "url": "https://nas.example.invalid/dav", "name": "nas.example.invalid" },
+    { "url": "http://192.168.1.20:5005", "name": "192.168.1.20" },
+    { "url": "smb://nas.local:445/Media/TV Shows", "name": "nas.local" }
+  ],
+  "basicAuth": [
+    { "user": "sample-user", "password": "not-a-real-pass", "header": "Basic c2FtcGxlLXVzZXI6bm90LWEtcmVhbC1wYXNz" },
+    { "user": "üser", "password": "pässwörd", "header": "Basic w7xzZXI6cMOkc3N3w7ZyZA==" },
+    { "user": "sample-user", "password": "", "header": "Basic c2FtcGxlLXVzZXI6" },
+    { "user": "", "password": "", "header": null }
+  ],
+  "propfind": {
+    "method": "PROPFIND",
+    "headers": { "Depth": "1", "Content-Type": "application/xml; charset=utf-8" },
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"
+  },
+  "fileUrl": [
+    { "base": "https://nas.example.invalid/dav", "path": "/", "folder": true, "url": "https://nas.example.invalid/dav/" },
+    { "base": "https://nas.example.invalid/dav", "path": "/Movies", "folder": true, "url": "https://nas.example.invalid/dav/Movies/" },
+    { "base": "https://nas.example.invalid/dav", "path": "/Movies/Alien (1979)/Alien.mkv", "folder": false, "url": "https://nas.example.invalid/dav/Movies/Alien%20%281979%29/Alien.mkv" },
+    { "base": "https://nas.example.invalid/dav", "path": "/Ünïcode Fïlms/Café + Tom & Jerry's #1 [x]~.mkv", "folder": false, "url": "https://nas.example.invalid/dav/%C3%9Cn%C3%AFcode%20F%C3%AFlms/Caf%C3%A9%20%2B%20Tom%20%26%20Jerry%27s%20%231%20%5Bx%5D~.mkv" },
+    { "base": "http://192.168.1.20:5005", "path": "/a/b", "folder": true, "url": "http://192.168.1.20:5005/a/b/" }
+  ],
+  "listings": [
+    {
+      "file": "propfind_root.xml",
+      "base": "https://nas.example.invalid/dav",
+      "folder": "/",
+      "entries": [
+        { "name": "Movies", "path": "/Movies", "folder": true, "size": null, "subtitles": [] },
+        { "name": "TV Shows", "path": "/TV Shows", "folder": true, "size": null, "subtitles": [] },
+        { "name": "Ünïcode Fïlms", "path": "/Ünïcode Fïlms", "folder": true, "size": null, "subtitles": [] },
+        {
+          "name": "Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.mkv",
+          "path": "/Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.mkv",
+          "folder": false,
+          "size": 8123456789,
+          "subtitles": [
+            { "name": "Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.en.srt", "path": "/Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.en.srt", "lang": "en" },
+            { "name": "Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.srt", "path": "/Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.srt", "lang": null }
+          ]
+        },
+        { "name": "Clip.MP4", "path": "/Clip.MP4", "folder": false, "size": 1048576, "subtitles": [] }
+      ]
+    },
+    {
+      "file": "propfind_nextcloud.xml",
+      "base": "https://nas.example.invalid/remote.php/dav/files/sample-user",
+      "folder": "/Movies",
+      "entries": [
+        { "name": "alpha", "path": "/Movies/alpha", "folder": true, "size": null, "subtitles": [] },
+        { "name": "Extras", "path": "/Movies/Extras", "folder": true, "size": null, "subtitles": [] },
+        { "name": "Café Scène.webm", "path": "/Movies/Café Scène.webm", "folder": false, "size": 120000000, "subtitles": [] },
+        { "name": "episode 1.mkv", "path": "/Movies/episode 1.mkv", "folder": false, "size": 690000000, "subtitles": [] },
+        {
+          "name": "Episode 2.mkv",
+          "path": "/Movies/Episode 2.mkv",
+          "folder": false,
+          "size": 700000000,
+          "subtitles": [
+            { "name": "Episode 2.en.vtt", "path": "/Movies/Episode 2.en.vtt", "lang": "en" },
+            { "name": "Episode 2.pt-BR.forced.ass", "path": "/Movies/Episode 2.pt-BR.forced.ass", "lang": "pt-BR" }
+          ]
+        },
+        { "name": "Episode 10.mkv", "path": "/Movies/Episode 10.mkv", "folder": false, "size": 734003200, "subtitles": [] },
+        { "name": "The Matrix (1999) [1080p].mp4", "path": "/Movies/The Matrix (1999) [1080p].mp4", "folder": false, "size": 2147483648, "subtitles": [] },
+        { "name": "Tom + Jerry & Friends.avi", "path": "/Movies/Tom + Jerry & Friends.avi", "folder": false, "size": 350000000, "subtitles": [] }
+      ]
+    },
+    {
+      "file": "propfind_default_ns.xml",
+      "base": "https://nas.example.invalid/dav",
+      "folder": "/Shows/Some Show",
+      "entries": [
+        { "name": "Season 1", "path": "/Shows/Some Show/Season 1", "folder": true, "size": null, "subtitles": [] },
+        { "name": "2001.A.Space.Odyssey.1968.2160p.ts", "path": "/Shows/Some Show/2001.A.Space.Odyssey.1968.2160p.ts", "folder": false, "size": null, "subtitles": [] },
+        { "name": "[SubGroup] Some Anime - 05 [1080p].m4v", "path": "/Shows/Some Show/[SubGroup] Some Anime - 05 [1080p].m4v", "folder": false, "size": 300000000, "subtitles": [] },
+        {
+          "name": "Home Movie.MOV",
+          "path": "/Shows/Some Show/Home Movie.MOV",
+          "folder": false,
+          "size": 90000000,
+          "subtitles": [{ "name": "Home Movie.ssa", "path": "/Shows/Some Show/Home Movie.ssa", "lang": null }]
+        },
+        { "name": "Mr. Robot s2e3.webm", "path": "/Shows/Some Show/Mr. Robot s2e3.webm", "folder": false, "size": null, "subtitles": [] },
+        { "name": "Some_Show_S01E02_The_Pilot_720p.mkv", "path": "/Shows/Some Show/Some_Show_S01E02_The_Pilot_720p.mkv", "folder": false, "size": 524288000, "subtitles": [] }
+      ]
+    }
+  ],
+  "search": [
+    { "file": "propfind_nextcloud.xml", "query": "EPISODE", "names": ["episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"] },
+    { "file": "propfind_nextcloud.xml", "query": "scène", "names": ["Café Scène.webm"] },
+    { "file": "propfind_nextcloud.xml", "query": "alpha", "names": ["alpha"] },
+    { "file": "propfind_nextcloud.xml", "query": "nothing here", "names": [] },
+    { "file": "propfind_root.xml", "query": "  ", "names": ["Movies", "TV Shows", "Ünïcode Fïlms", "Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.mkv", "Clip.MP4"] }
+  ],
+  "titles": [
+    { "name": "Alien.1979.Directors.Cut.1080p.BluRay.x264-GROUP.mkv", "title": "Alien (1979)" },
+    { "name": "Clip.MP4", "title": "Clip" },
+    { "name": "The Matrix (1999) [1080p].mp4", "title": "The Matrix (1999)" },
+    { "name": "Tom + Jerry & Friends.avi", "title": "Tom + Jerry & Friends" },
+    { "name": "Café Scène.webm", "title": "Café Scène" },
+    { "name": "episode 1.mkv", "title": "episode 1" },
+    { "name": "Some_Show_S01E02_The_Pilot_720p.mkv", "title": "Some Show S01E02" },
+    { "name": "Mr. Robot s2e3.webm", "title": "Mr Robot S02E03" },
+    { "name": "2001.A.Space.Odyssey.1968.2160p.ts", "title": "2001 A Space Odyssey (1968)" },
+    { "name": "[SubGroup] Some Anime - 05 [1080p].m4v", "title": "Some Anime - 05" },
+    { "name": "Home Movie.MOV", "title": "Home Movie" },
+    { "name": "1080p.mkv", "title": "1080p" },
+    { "name": "S01E01.mkv", "title": "S01E01" },
+    { "name": "Movie.Name.2020.HEVC.x265-GRP.mkv", "title": "Movie Name (2020)" },
+    { "name": "Show.Name.720p.WEB-DL.mkv", "title": "Show Name" },
+    { "name": "[Only Brackets].mkv", "title": "[Only Brackets]" }
+  ],
+  "stream": {
+    "file": "propfind_nextcloud.xml",
+    "base": "https://nas.example.invalid/remote.php/dav/files/sample-user",
+    "folder": "/Movies",
+    "name": "Episode 2.mkv",
+    "url": "https://nas.example.invalid/remote.php/dav/files/sample-user/Movies/Episode%202.mkv",
+    "subtitles": [
+      { "url": "https://nas.example.invalid/remote.php/dav/files/sample-user/Movies/Episode%202.en.vtt", "format": "vtt", "lang": "en" },
+      { "url": "https://nas.example.invalid/remote.php/dav/files/sample-user/Movies/Episode%202.pt-BR.forced.ass", "format": "ass", "lang": "pt-BR" }
+    ]
+  }
+}

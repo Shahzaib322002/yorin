@@ -1,0 +1,24 @@
+[
+  {
+    "name": "ExampleProvider",
+    "internalName": "ExampleProvider",
+    "url": "https://cs.example.test/cloudstream/ExampleProvider.cs3",
+    "version": 4,
+    "apiVersion": 1,
+    "status": 1,
+    "authors": ["Yorin"],
+    "description": "Synthetic",
+    "tvTypes": ["Movie", "TvSeries"],
+    "language": "en",
+    "fileSize": 1024
+  },
+  {
+    "name": "OtherProvider",
+    "internalName": "OtherProvider",
+    "url": "https://cs.example.test/cloudstream/OtherProvider.cs3",
+    "version": 1,
+    "apiVersion": 1,
+    "status": 1,
+    "tvTypes": ["Anime"]
+  }
+]

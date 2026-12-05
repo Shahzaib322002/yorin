@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import MediaCore
 
 /// A tracker entry with how well it matches a library series.
 struct ScoredMedia: Hashable, Codable, Identifiable {
@@ -33,7 +34,12 @@ struct LibraryMatch: Hashable, Codable {
         var seen: Set<Int64> = []
         let scored = media.enumerated().compactMap { index, item -> (Int, ScoredMedia)? in
             guard seen.insert(item.id).inserted else { return nil }
-            let score = TitleSimilarity.score(title: title, alternatives: alternatives, media: item)
+            let score = TitleSimilarity.score(
+                title: title,
+                alternatives: alternatives,
+                remoteTitle: item.title,
+                remoteAlternatives: item.altTitles
+            )
             return (index, ScoredMedia(media: item, score: score))
         }
         let ranked = scored.sorted { left, right in

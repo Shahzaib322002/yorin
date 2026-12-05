@@ -42,6 +42,8 @@ const entry = (id: number, over: Partial<LibraryEntry> = {}): LibraryEntry => ({
   dateAdded: 0,
   lastUpdate: 0,
   categoryIds: [],
+  genres: [],
+  tracks: [],
   ...over,
 });
 

@@ -1,4 +1,5 @@
 import MangaData
+import MediaCore
 import SwiftUI
 
 /// A 16:9 still or backdrop, with a soft gradient placeholder (tinted by the title) when there is none.
@@ -145,6 +146,8 @@ struct MediaPosterCell: View {
     var inLibrary = false
     /// The tracker status dot, when it's drawn.
     var trackBadge: MediaTrackBadge?
+    /// The kind of server a library title comes from (a small corner badge); nil for sources and add-ons.
+    var serverBadge: LibraryServerKind?
     /// While the library is selecting: whether this poster is picked.
     var selected: Bool?
 
@@ -160,6 +163,13 @@ struct MediaPosterCell: View {
                 .overlay(alignment: .topTrailing) {
                     if let trackBadge, trackBadge.isShown {
                         MediaTrackBadgeView(badge: trackBadge).padding(6)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let serverBadge {
+                        LibraryServerBadge(kind: serverBadge)
+                            .padding(.trailing, 6)
+                            .padding(.bottom, progress > 0 ? 14 : 6)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -204,6 +214,7 @@ struct MediaPosterCell: View {
             newEpisodes > 0 ? "\(newEpisodes) new episode\(newEpisodes == 1 ? "" : "s")" : nil,
             progress > 0 ? "\(Int((progress * 100).rounded())) percent watched" : nil,
             inLibrary ? "In library" : nil,
+            serverBadge.map { "From \($0.name)" },
             subtitle,
             selected == true ? "Selected" : nil,
         ])

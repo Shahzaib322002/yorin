@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "error": null,
+  "detail": "Found Cached Torrent. Using Cached Torrent.",
+  "data": {
+    "hash": "0123456789abcdef0123456789abcdef01234567",
+    "torrent_id": 5550003,
+    "auth_id": "synthetic-auth-0000"
+  }
+}

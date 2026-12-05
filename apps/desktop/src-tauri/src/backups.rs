@@ -46,13 +46,7 @@ pub async fn back_up_now<R: Runtime>(app: &AppHandle<R>) -> Result<String, AppEr
     let state = app.state::<Arc<MangaState>>().inner().clone();
     let dir = folder(app, &prefs)?;
     std::fs::create_dir_all(&dir)?;
-    let names: Vec<(i64, String)> = state
-        .sources
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .map(|(id, (e, i))| (*id, e.ext.sources[*i].info.name.clone()))
-        .collect();
+    let names: Vec<(i64, String)> = state.source_names();
     let db = state.db.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, AppError> {
         let conn = db.lock().unwrap_or_else(|e| e.into_inner());

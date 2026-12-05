@@ -40,7 +40,7 @@
       color var(--dur-fast),
       transform var(--dur-fast) var(--ease-out);
   }
-  button.chip:hover {
+  button.chip:hover:not(.selected) {
     background: var(--color-fill-2);
   }
   button.chip:active {

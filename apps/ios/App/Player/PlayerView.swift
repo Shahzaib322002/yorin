@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaCore
 import SwiftUI
 
 /// The player: a portrait watch page (16:9 video on top, title and episodes below) that becomes full screen video
@@ -29,7 +30,12 @@ struct PlayerView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let landscape = geometry.size.width > geometry.size.height
+            // Full screen: a landscape window, or one that couldn't turn filled with the video.
+            let landscape = PlayerFullScreenPolicy.isFullScreen(
+                width: geometry.size.width,
+                height: geometry.size.height,
+                forced: model.fillsWindow
+            )
             let sidebar = landscape && sizeClass == .regular && geometry.size.width >= 900
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -62,6 +68,15 @@ struct PlayerView: View {
                     .presentationBackground(.ultraThinMaterial)
                     .environment(\.colorScheme, .dark)
             }
+            .sheet(item: Binding(get: { model.torrentConsent }, set: { _ in })) { _ in
+                TorrentExplanationSheet {
+                    model.answerTorrentConsent(true)
+                } cancel: {
+                    model.answerTorrentConsent(false)
+                }
+                .presentationDetents([.medium, .large])
+                .interactiveDismissDisabled()
+            }
         }
         .background { PlayerKeyboardShortcuts(model: model, volume: keyVolume) }
         .background { VolumeHost(volume: keyVolume).frame(width: 1, height: 1).opacity(0.01) }
@@ -73,21 +88,33 @@ struct PlayerView: View {
         .onChange(of: model.episode.id) { system?.updateNowPlaying() }
         .onChange(of: model.settings.autoPiP) { _, auto in pip.setAutomatic(auto) }
         .onChange(of: scenePhase) { _, phase in scenePhaseChanged(phase) }
+        .onChange(of: model.closeRequested) { _, requested in
+            if requested { close() }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide in
+            // The window turned after all: real landscape takes over from filling a portrait window.
+            if wide {
+                model.fillsWindow = false
+            }
+        }
         .accessibilityIdentifier("player")
     }
 
     private func video(landscape: Bool, regular: Bool) -> some View {
         ZStack {
             Color.black
+            // Pinch zoom scales the SwiftUI view, so the UIKit views keep an identity transform and follow every
+            // size change (rotation, full screen) with their frames.
             PlayerVideoSurface(
                 player: detachedForBackground ? nil : model.engine.player,
                 fit: model.fit,
-                zoom: model.zoom,
                 pip: pip
             )
+            .scaleEffect(model.zoom)
             .clipped()
             if model.engineKind == .mpv, let view = model.engine.videoView {
-                EngineVideoSurface(view: view, fit: model.fit, zoom: model.zoom) { model.engine.setVideoFit($0) }
+                EngineVideoSurface(view: view, fit: model.fit) { model.engine.setVideoFit($0) }
+                    .scaleEffect(model.zoom)
                     .clipped()
             }
             SubtitleOverlay(model: model, landscape: landscape)
@@ -146,6 +173,17 @@ struct PlayerView: View {
                 if let sheet = PlayerDebugLauncher.requestedSheet {
                     try? await Task.sleep(for: .seconds(1))
                     model.open(sheet)
+                }
+                // `-uitest-player-fullscreen <seconds>`: the full screen button's action after a delay, for
+                // before/after screenshots.
+                if let delay = PlayerDebugLauncher.fullScreenDelay {
+                    try? await Task.sleep(for: .seconds(delay))
+                    PlayerOrientation.enterFullScreen(model)
+                    if let exit = PlayerDebugLauncher.exitFullScreenDelay {
+                        try? await Task.sleep(for: .seconds(exit))
+                        PlayerOrientation.exitFullScreen(model)
+                        model.showControls()
+                    }
                 }
             #endif
         }

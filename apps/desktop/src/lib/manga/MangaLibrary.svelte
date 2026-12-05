@@ -36,6 +36,7 @@
     sortEntries,
     visibleCategories,
   } from './library';
+  import { defaultCovered, smartTabs } from './smart';
   import {
     backupUi,
     library,
@@ -43,12 +44,30 @@
     mangaHref,
     readerHref,
     setLibraryPrefs,
+    smartContext,
     updateJob,
   } from './stores.svelte';
 
-  /** The manga library: category tabs, filters/sort/display, FTS search and multi-select. */
+  /**
+   * The manga library: category tabs (your categories, then smart categories marked ✨), filters/sort/display, FTS
+   * search and multi-select.
+   */
   const prefs = $derived(libraryPrefs());
-  const tabs = $derived(visibleCategories(library.categories, library.entries));
+  const filtered = $derived(filterEntries(library.entries, prefs.filters));
+  const ctx = $derived(smartContext());
+  // Smart tabs hold the filtered titles; their counts, like the stored tabs', are of the whole library.
+  const smart = $derived(smartTabs(filtered, prefs.smartCategories, ctx));
+  const smartCounts = $derived(
+    new Map(smartTabs(library.entries, prefs.smartCategories, ctx).map((t) => [t.id, t.entries.length])),
+  );
+  // Settings › Library › Categories: Default hides while the smart categories show every title in it.
+  const hideDefault = $derived(
+    defaultCovered(prefs.hideCoveredDefault, filtered, prefs.smartCategories, ctx),
+  );
+  const tabs = $derived([
+    ...visibleCategories(library.categories, library.entries).filter((c) => !(hideDefault && c.id === 0)),
+    ...smart.map((t) => ({ id: t.id, name: t.name, sort: 10000, flags: 0 })),
+  ]);
   const fromUrl = page.url.searchParams.get('category');
   let category = $state<number>(
     fromUrl !== null && fromUrl !== '' ? Number(fromUrl) : libraryPrefs().category,
@@ -60,6 +79,7 @@
       category = Number(urlCategory);
     }
   });
+  const smartTab = $derived(smart.find((t) => t.id === category));
   let query = $state('');
   let searchIds = $state<number[] | null>(null);
   let searchEl = $state<HTMLInputElement>();
@@ -110,7 +130,7 @@
       );
     }
     return sortEntries(
-      filterEntries(inCategory(library.entries, category), prefs.filters),
+      smartTab ? smartTab.entries : filterEntries(inCategory(library.entries, category), prefs.filters),
       prefs.sort,
       prefs.ascending,
       (e) => libraryTitle(e.title, 'manga'),
@@ -124,6 +144,9 @@
     return Object.entries(m).sort((a, b) => a[1].localeCompare(b[1]));
   });
   const currentName = $derived(tabs.find((t) => t.id === category)?.name ?? 'this category');
+  // A smart category isn't a category the core knows: its tab updates the library.
+  const updateCategory = $derived(searching || smartTab ? null : category);
+  const updateName = $derived(searching || smartTab ? 'library' : currentName);
 
   function subtitle(e: LibraryEntry): string {
     switch (prefs.sort) {
@@ -292,19 +315,19 @@
     />
     <IconButton
       icon="refresh"
-      label={updateJob.running ? 'Updating…' : `Update ${currentName}`}
+      label={updateJob.running ? 'Updating…' : `Update ${updateName}`}
       shortcut="Mod+R"
       class={updateJob.running ? 'spinning' : ''}
-      onclick={() => void updateJob.start(searching ? null : category)}
+      onclick={() => void updateJob.start(updateCategory)}
       oncontextmenu={(e: MouseEvent) => {
         e.preventDefault();
         menuState.show(
           [
             {
-              label: `Update ${searching ? 'library' : currentName}`,
+              label: `Update ${updateName}`,
               icon: 'refresh',
               disabled: updateJob.running,
-              run: () => void updateJob.start(searching ? null : category),
+              run: () => void updateJob.start(updateCategory),
             },
             {
               label: 'Update everything',
@@ -329,7 +352,7 @@
         tabs={tabs.map((c) => ({
           value: String(c.id),
           label: c.name,
-          count: inCategory(library.entries, c.id).length,
+          count: c.id < 0 ? (smartCounts.get(c.id) ?? 0) : inCategory(library.entries, c.id).length,
         }))}
       />
       <IconButton icon="pencil" label="Edit categories" size="sm" onclick={() => (categoriesOpen = true)} />
@@ -360,6 +383,9 @@
     >
       {#snippet actions()}
         <Button variant="primary" icon="puzzle" onclick={() => goto('/sources')}>Browse sources</Button>
+        <Button variant="secondary" icon="search" onclick={() => goto('/search?scope=manga')}>
+          Search manga
+        </Button>
         <Button variant="secondary" icon="upload" onclick={() => backupUi.openRestore()}>
           Restore a backup
         </Button>
@@ -377,7 +403,9 @@
         ? 'Library search looks at titles, authors, artists, genres and descriptions.'
         : filtersOn
           ? 'Loosen a filter to see more.'
-          : 'Move titles here with right-click › Set categories, or select a few and use Move.'}
+          : smartTab
+            ? 'Smart categories fill themselves from their rules. Edit them in Settings › Library › Categories.'
+            : 'Move titles here with right-click › Set categories, or select a few and use Move.'}
     >
       {#snippet actions()}
         {#if filtersOn}

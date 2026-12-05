@@ -10,16 +10,6 @@ import tachiyomi.core.common.preference.PreferenceStore
 @SingleIn(AppScope::class)
 class StremioPreferences(private val preferenceStore: PreferenceStore) {
 
-    /** "Use for anime" (Anime › Sources › Add-ons), per manifest id; unset until the user changes it. */
-    fun animeSwitch(manifestId: String): Preference<Boolean> =
-        preferenceStore.getBoolean(AnimeStremio.prefKey(manifestId), false)
-
-    /** Whether the add-on is asked for anime episodes: the user's switch, else on for add-ons that take Kitsu ids. */
-    fun usesForAnime(manifest: StremioManifest): Boolean {
-        val switch = animeSwitch(manifest.id)
-        return AnimeStremio.useForAnime(manifest, if (switch.isSet()) switch.get() else null)
-    }
-
     /** Whether Cinemeta and OpenSubtitles were seeded; a user who removes them doesn't get them back. */
     val seeded: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("stremio_seeded"), false)
 

@@ -1,0 +1,9 @@
+{
+  "streams": [
+    {
+      "file": "https://cdn.sky.example.test/s1/s2e1/index.m3u8",
+      "label": "Server A",
+      "quality": "1080p"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import logcat.LogPriority
+import mihon.feature.suwayomi.SuwayomiServers
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.model.Pin
 import tachiyomi.domain.source.model.Source
@@ -39,6 +40,7 @@ class SourcesViewModel(
     private val getEnabledSources: GetEnabledSources,
     private val toggleSource: ToggleSource,
     private val toggleSourcePin: ToggleSourcePin,
+    private val suwayomiServers: SuwayomiServers,
 ) : ViewModel() {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
@@ -51,7 +53,7 @@ class SourcesViewModel(
             logcat(LogPriority.ERROR, it)
             _events.send(Event.FailedFetchingSources)
         }
-        .map(::toSourceUiModels)
+        .map { sources -> toSourceUiModels(sources) { suwayomiServers.source(it)?.serverName } }
 
     val state: StateFlow<State> = combine(
         enabledSources,
@@ -61,37 +63,6 @@ class SourcesViewModel(
     }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), State())
-
-    private fun toSourceUiModels(sources: List<Source>): List<SourceUiModel> {
-        val map = TreeMap<String, MutableList<Source>> { d1, d2 ->
-            // Sources without a lang defined will be placed at the end
-            when {
-                d1 == LAST_USED_KEY && d2 != LAST_USED_KEY -> -1
-                d2 == LAST_USED_KEY && d1 != LAST_USED_KEY -> 1
-                d1 == PINNED_KEY && d2 != PINNED_KEY -> -1
-                d2 == PINNED_KEY && d1 != PINNED_KEY -> 1
-                d1 == "" && d2 != "" -> 1
-                d2 == "" && d1 != "" -> -1
-                else -> d1.compareTo(d2)
-            }
-        }
-        val byLang = sources.groupByTo(map) {
-            when {
-                it.isUsedLast -> LAST_USED_KEY
-                Pin.Actual in it.pin -> PINNED_KEY
-                else -> it.lang
-            }
-        }
-
-        return byLang.flatMap {
-            listOf(
-                SourceUiModel.Header(it.key),
-                *it.value.map { source ->
-                    SourceUiModel.Item(source)
-                }.toTypedArray(),
-            )
-        }
-    }
 
     fun toggleSource(source: Source) {
         toggleSource.await(source)
@@ -127,5 +98,37 @@ class SourcesViewModel(
     companion object {
         const val PINNED_KEY = "pinned"
         const val LAST_USED_KEY = "last_used"
+
+        /**
+         * Last used, pinned, then each Suwayomi server's sources under the server's name ([serverName] of a source
+         * id, null for any other source), then the other sources by language, those without one last.
+         */
+        fun toSourceUiModels(sources: List<Source>, serverName: (Long) -> String?): List<SourceUiModel> {
+            fun rank(key: String) = when {
+                key == LAST_USED_KEY -> 0
+                key == PINNED_KEY -> 1
+                key.startsWith(SERVER_PREFIX) -> 2
+                key == "" -> 4
+                else -> 3
+            }
+            val map = TreeMap<String, MutableList<Source>>(compareBy<String>(::rank).thenBy { it })
+            val byKey = sources.groupByTo(map) { source ->
+                when {
+                    source.isUsedLast -> LAST_USED_KEY
+                    Pin.Actual in source.pin -> PINNED_KEY
+                    else -> serverName(source.id)?.let { SERVER_PREFIX + it } ?: source.lang
+                }
+            }
+            return byKey.flatMap { (key, list) ->
+                val header = if (key.startsWith(SERVER_PREFIX)) {
+                    SourceUiModel.Header(language = key, server = key.removePrefix(SERVER_PREFIX))
+                } else {
+                    SourceUiModel.Header(key)
+                }
+                listOf(header) + list.map { SourceUiModel.Item(it) }
+            }
+        }
+
+        private const val SERVER_PREFIX = "suwayomi:"
     }
 }

@@ -1,0 +1,10 @@
+{
+  "packageName": "test.yorin.sky.torrent",
+  "name": "Sky Torrent",
+  "version": 1,
+  "baseUrl": "https://torrent.sky.example.test",
+  "description": "Magnet links",
+  "authors": ["Yorin"],
+  "languages": ["en"],
+  "categories": ["Movie"]
+}

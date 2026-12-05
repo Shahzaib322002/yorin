@@ -200,6 +200,31 @@ mod tests {
     const MOVIE_MS: f64 = 2.0 * 3600.0 * 1000.0;
     const T: f64 = DEFAULT_WATCHED_THRESHOLD;
 
+    /// Up next across seasons, with the key `media_play` builds (`max(season, 0) × 10 000 + number`): a Lost-like
+    /// show (S1 24 episodes, S2 3, specials) never jumps from S1·E1 to S2·E1, and never offers a special after a
+    /// regular episode.
+    #[test]
+    fn next_episode_stays_in_the_season() {
+        let mut list = Vec::new();
+        for (season, count) in [(2.0, 3), (0.0, 2), (1.0, 24)] {
+            for n in 1..=count {
+                list.push(EpisodeCandidate {
+                    id: format!("S{season}E{n}"),
+                    number: f64::max(season, 0.0) * 10_000.0 + n as f64,
+                    playable: true,
+                    filler: false,
+                });
+            }
+        }
+        let next = |id: &str| next_episode(id, &list, false).map(|e| e.id.clone());
+        assert_eq!(next("S1E1").as_deref(), Some("S1E2"));
+        assert_eq!(next("S2E1").as_deref(), Some("S2E2"));
+        assert_eq!(next("S1E24").as_deref(), Some("S2E1"));
+        assert_eq!(next("S2E3"), None);
+        assert_eq!(next("S0E1").as_deref(), Some("S0E2"));
+        assert_eq!(next("S0E2").as_deref(), Some("S1E1"));
+    }
+
     /// The desktop bug: five minutes into a movie, the close write claimed the end (the player extrapolated its
     /// position from a stale tick and clamped it to the runtime) and the store marked the movie watched.
     #[test]

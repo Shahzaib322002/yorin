@@ -182,7 +182,7 @@ final class GlobalSearchModel {
         languages: Set<String>,
         onlyPinned: Bool
     ) -> [SourceItem] {
-        let visible = sources.filter { !hidden.contains(String($0.id)) && languages.contains($0.lang) }
+        let visible = sources.filter { !hidden.contains(String($0.id)) && $0.isVisible(languages: languages) }
         let candidates = onlyPinned ? visible.filter { pinned.contains(String($0.id)) } : visible
         return candidates.sorted { lhs, rhs in
             let lhsPinned = pinned.contains(String(lhs.id))

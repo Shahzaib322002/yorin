@@ -48,7 +48,9 @@ extension MediaDetailModel {
 
     /// The page's identity: anime films (AniList format MOVIE, at most one episode) get the movie layout.
     var showKind: ShowKind {
-        ShowKind(kind: mediaKind, aniListFormat: anilist?.format, episodeCount: episodes.count)
+        // A Stremio movie stored as anime is an anime film.
+        let format = anilist?.format ?? (isStremio && target.url.hasPrefix("movie/") ? "MOVIE" : nil)
+        return ShowKind(kind: mediaKind, aniListFormat: format, episodeCount: episodes.count)
     }
 
     /// The source's year, AniList's, then Cinemeta's / TMDB's.
@@ -262,7 +264,8 @@ extension MediaDetailModel {
         infoLoading = true
         defer { infoLoading = false }
         let ids = await (try? app.database.externalIDs(mediaID: media?.id ?? 0)) ?? [:]
-        if isAnime {
+        // A Stremio title stored as anime keeps Cinemeta's info: its episodes are Cinemeta's seasons.
+        if isAnime, !isStremio {
             let trusted = detail?.anilistId.map(Int64.init) ?? seasonAniListID
                 ?? ids[MediaExternalProvider.anilist].flatMap(Int64.init)
             anilistLinked = trusted != nil

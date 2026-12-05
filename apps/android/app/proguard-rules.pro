@@ -103,3 +103,17 @@
     public <init>();
     public void destroy();
 }
+
+# JNI: the Rust library (torrent-core) looks these up by name
+-keep class mihon.feature.media.torrent.TorrentNative {
+    native <methods>;
+}
+
+# smbj (SMB shared folders): its event bus (mbassador) finds handlers by annotation; Kerberos and javax.el are unused
+-keep class com.hierynomus.** { *; }
+-keepclassmembers class * {
+    @net.engio.mbassy.listener.Handler *;
+}
+-dontwarn javax.el.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.slf4j.impl.**

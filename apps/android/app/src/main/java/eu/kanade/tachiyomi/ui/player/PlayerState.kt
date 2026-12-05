@@ -6,6 +6,7 @@ import mihon.feature.media.core.PlayButtonLogic
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubtitleRef
+import mihon.feature.media.torrent.TorrentStatus
 import mihon.feature.titles.TitleKind
 
 /** Same names as the iOS `PlayerPhase`. */
@@ -37,10 +38,23 @@ data class QualityOption(val height: Int?, val label: String, val bitrate: Int =
 @Immutable
 data class AudioOption(val id: String, val label: String, val language: String?)
 
-enum class SubtitleOrigin { SOURCE, EMBEDDED, OPENSUBTITLES }
+/** Where a subtitle track came from; the panel groups tracks by it. */
+enum class SubtitleOrigin {
+    SOURCE,
+    EMBEDDED,
+    OPENSUBTITLES,
+    SUBTITLECAT,
+
+    /** A file the viewer loaded; kept for the episode while the player is open. */
+    CUSTOM,
+    ;
+
+    val online: Boolean get() = this == OPENSUBTITLES || this == SUBTITLECAT
+}
 
 /**
- * A subtitle track: a file from the source or OpenSubtitles, or a track inside the stream ([embeddedId]). Index -1 in
+ * A subtitle track: a file from the source, an online provider or the viewer, or a track inside the stream
+ * ([embeddedId]). Index -1 in
  * [PlayerState.selectedSubtitle] means off.
  */
 @Immutable
@@ -53,6 +67,16 @@ data class SubtitleOption(
 
 /** OpenSubtitles for this episode: only offered when the title has an IMDb id. */
 enum class OpenSubtitlesStatus { UNAVAILABLE, IDLE, LOADING, LOADED, EMPTY }
+
+/** SubtitleCat for this episode: its releases once searched, and the release whose languages are being fetched. */
+@Immutable
+data class SubtitleCatState(
+    val status: OpenSubtitlesStatus = OpenSubtitlesStatus.IDLE,
+    val releases: List<mihon.feature.media.core.SubtitleCat.Release> = emptyList(),
+    val opening: String? = null,
+    /** Release URLs whose languages are in the list. */
+    val opened: Set<String> = emptySet(),
+)
 
 /** Two-tap sync: [step] 1 or 2, and the line the user should tap on when they hear it. */
 @Immutable
@@ -73,6 +97,12 @@ data class UpNext(
 sealed interface PlayerToast {
     data class TryingNext(val label: String) : PlayerToast
 
+    /** "No peers yet · retrying…": the same torrent starts again from scratch. */
+    data object P2PRetrying : PlayerToast
+
+    /** "Trying the next Seeder stream…". */
+    data class P2PNext(val provider: String) : PlayerToast
+
     /** "Skipped intro · Undo" when [segment] is set (auto-skip). */
     data class Skipped(val type: mihon.feature.media.core.SkipType, val segment: SkipSegment? = null) : PlayerToast
 
@@ -84,6 +114,9 @@ sealed interface PlayerToast {
 
     /** "Source A doesn't have this title. Still watching from Source B." */
     data class SourceNotFound(val tried: String, val current: String) : PlayerToast
+
+    /** "Source A: choose its entry on the title page" (no automatic AniList match). */
+    data class SourceNeedsChoice(val tried: String) : PlayerToast
 
     /** "Dub not available for this episode, playing Sub". */
     data class KindFallback(val wanted: StreamKind, val playing: StreamKind) : PlayerToast
@@ -105,6 +138,8 @@ data class PlayerState(
     val single: Boolean = false,
     /** Backdrop, else poster: the fallback still and the watch page's ambient colour. */
     val artworkUrl: String? = null,
+    /** The title's logo, for the loading screen. */
+    val logoUrl: String? = null,
     val description: String? = null,
     val episode: PlayerEpisode? = null,
     val episodes: List<PlayerEpisode> = emptyList(),
@@ -113,7 +148,13 @@ data class PlayerState(
     val playRequested: Boolean = true,
 
     val streams: List<MediaStream> = emptyList(),
+    /** Providers still being asked for this episode ("Still searching: A, B"), while [streams] already play. */
+    val searching: List<String> = emptyList(),
     val activeStream: MediaStream? = null,
+    /** The P2P chip, while [activeStream] is a torrent. */
+    val torrent: TorrentStatus? = null,
+    /** A listed torrent waiting for the one-time explanation before it starts. */
+    val torrentConsent: MediaStream? = null,
     val triedStreams: Set<String> = emptySet(),
     val kind: StreamKind? = null,
     val availableKinds: List<StreamKind> = emptyList(),
@@ -134,6 +175,16 @@ data class PlayerState(
     val subtitleLoading: Boolean = false,
     val subtitleSync: SubtitleSyncStep? = null,
     val openSubtitles: OpenSubtitlesStatus = OpenSubtitlesStatus.UNAVAILABLE,
+    val subtitleCat: SubtitleCatState = SubtitleCatState(),
+    /** Online results in every language, not only the preferred ones. */
+    val allSubtitleLanguages: Boolean = false,
+    /** Online tracks the language filter hides. */
+    val hiddenOnlineSubtitles: Int = 0,
+    /**
+     * The chosen "Subtitle languages" the panel lists embedded and stream tracks in (docs/subtitle-languages.md);
+     * empty until the user chose them, when every track is listed.
+     */
+    val subtitleLanguages: List<String> = emptyList(),
 
     val skipSegments: List<SkipSegment> = emptyList(),
     val skipPill: SkipSegment? = null,

@@ -105,10 +105,9 @@ export interface StremioAddon {
   position: number;
   /** It answers with torrent streams (seen in its answers, or its manifest says so). */
   returnsTorrents: boolean;
-  /** How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (docs/stremio-anime.md). */
+  /** How it takes anime ids: `kitsu`, `imdb` (IMDb only) or `none` (docs/stremio-anime.md). Every add-on that
+   * takes them is asked for anime episodes. */
   anime: 'kitsu' | 'imdb' | 'none';
-  /** Asked for anime episodes: the user's "Use for anime" switch, else on for `kitsu`. */
-  useForAnime: boolean;
 }
 
 /** What the add sheet previews before installing. */
@@ -124,6 +123,53 @@ export interface StremioPreview {
   configurationRequired: boolean;
   /** An add-on with the same manifest id is installed: the button reads "Update add-on". */
   replaces: string | null;
+}
+
+// ── Plugins (Nuvio-format repositories, docs/NUVIO_PLUGINS.md) ─────────────────────────────────
+
+export interface PluginProvider {
+  repoUrl: string;
+  id: string;
+  name: string;
+  description: string | null;
+  version: string | null;
+  /** `movie`, `tv`. */
+  types: string[];
+  languages: string[];
+  logo: string | null;
+  /** The user's switch (always off when `offByRepository` or `unsupported`). */
+  enabled: boolean;
+  /** The repository turned it off: it can't be turned on. */
+  offByRepository: boolean;
+  /** The repository says it doesn't work on desktop. */
+  unsupported: boolean;
+  /** Its script is downloaded. */
+  ready: boolean;
+  /** Why its script could not be downloaded. */
+  error: string | null;
+  /** It has settings Yorin can't show yet. */
+  hasSettings: boolean;
+}
+
+export interface PluginRepo {
+  /** The manifest URL (a SkyStream repository's repo.json or plugin list). */
+  url: string;
+  host: string;
+  /** `nuvio`, or `skystream` (docs/CLOUDSTREAM_SKYSTREAM.md). */
+  format: string;
+  name: string;
+  version: string | null;
+  description: string | null;
+  author: string | null;
+  providers: PluginProvider[];
+  updatedAt: number;
+}
+
+export interface PluginRepoPreview extends Omit<PluginRepo, 'updatedAt'> {
+  /** Already added: adding updates it. */
+  added: boolean;
+  /** A bundle of repositories (`format` is `bundle`): the repository links it adds. Empty for one repository. */
+  bundle: string[];
 }
 
 // ── Library ───────────────────────────────────────────────────────────────────────────────────
@@ -156,6 +202,8 @@ export interface MediaLibraryEntry {
   thumbnailUrl: string | null;
   year: number | null;
   sourceName: string;
+  /** The source's id as text: a server's or shared folder's `sourceId` for their titles. */
+  sourceId: string;
   categoryIds: number[];
   totalEpisodes: number;
   seenEpisodes: number;
@@ -171,6 +219,14 @@ export interface CastMember {
   name: string;
   role: string | null;
   photoUrl: string | null;
+}
+
+/** A season's own name and poster (TMDB, TVmaze), for the season cards. `number` 0 is Specials. */
+export interface SeasonArt {
+  number: number;
+  /** Null when it is only the generic "Season 2". */
+  name: string | null;
+  posterUrl: string | null;
 }
 
 export interface MediaDetails {
@@ -210,6 +266,13 @@ export interface MediaDetails {
   /** Has a dub track somewhere (shows the Sub/Dub segment). */
   hasDub: boolean;
   initialized: boolean;
+  /** The title's logo (Cinemeta / TMDB), shown instead of the text title once it loads. */
+  logoUrl: string | null;
+  directors: string[];
+  writers: string[];
+  seasons: SeasonArt[];
+  /** Fetched before cast photos, logos and season art were stored: the page fetches it again once. */
+  metaStale: boolean;
 }
 
 export interface Episode {
@@ -250,6 +313,39 @@ export interface WatchChoice {
   name: string;
 }
 
+/** A release on SubtitleCat (subtitlecat.com): one search result, with the languages it has as files. */
+export interface SubtitleCatRelease {
+  url: string;
+  title: string;
+  /** The language it was translated from ("English"). */
+  original: string | null;
+  size: string | null;
+  downloads: number | null;
+  languages: number | null;
+}
+
+export interface SubtitleCatFile {
+  lang: string;
+  name: string;
+  url: string;
+}
+
+/** "Download from…": the source a title downloads from (picked once, then later episodes use it). */
+export interface DownloadSource {
+  providerId: string;
+  providerName: string;
+  quality: string | null;
+}
+
+/** A Stremio title checked for anime (`docs/stremio-anime-detect.md`). */
+export interface AnimeCheck {
+  anime: boolean;
+  /** Stored as anime just now (it wasn't in the library). */
+  moved: boolean;
+  /** In the library as a TV show or movie: offer "Move to Anime". */
+  offerMove: boolean;
+}
+
 export interface WatchChoices {
   /** `null`: an AniList title listing every source and add-on ("All sources"). */
   current: string | null;
@@ -272,6 +368,8 @@ export interface StreamProvider {
   remembered: boolean;
   /** Every stream of this provider is a torrent (listed after the others). */
   p2p: boolean;
+  /** It didn't answer in time (`error` is "Timed out"): the list offers Retry. */
+  timedOut: boolean;
 }
 
 export interface StreamOption {
@@ -342,6 +440,25 @@ export interface StreamList {
   hiddenTorrents: number;
   /** Trailers and external links: open outside the app. */
   links: { label: string; url: string }[];
+  /** An AniList title: each anime source's match (`docs/anime-match.md`); empty otherwise. */
+  matches: SourceMatch[];
+  /** Providers asked that haven't answered yet ("Still searching: …"). */
+  pending: { id: string; name: string }[];
+  /** Every provider has answered or timed out. */
+  complete: boolean;
+  /** The provider this title last played from (any episode), listed or not ("Continue with last source"). */
+  rememberedProvider: string | null;
+}
+
+/** "Matched: <title> · <source>" with its note, or "Couldn't find it on <source>" (`title` null). */
+export interface SourceMatch {
+  providerId: string;
+  sourceName: string;
+  title: string | null;
+  /** "Verified by MAL id", "92% title match", "Your choice", or the AniList fallback label. */
+  note: string;
+  /** AniList couldn't identify the title: the match (if any) came from the source's own search. */
+  fallback: boolean;
 }
 
 export interface SkipSegment {

@@ -69,13 +69,14 @@ Zangetsu was a behaviour reference only. Sizes are dp on Android and pt on iOS.
 | `subtitles[]` | Added to the stream's tracks. |
 | `ytId` | A link "Trailer · <add-on> · opens YouTube" (`https://www.youtube.com/watch?v=<id>`). |
 | `externalUrl` | A link "<add-on> · opens outside the app". |
-| `infoHash`, `magnet:` | Never resolved; counted. The picker says "3 torrent streams hidden". |
+| `infoHash`, `magnet:` | Counted, and kept with `fileIdx` and `sources` for opt-in torrent streaming (README, "Torrent streaming"). Off or without the VPN it needs, the picker says "3 torrent streams hidden". |
 
 - **Play** asks every enabled stream add-on that answers, merges in add-on order (duplicates by URL dropped), and
   starts on the remembered add-on for the title, else the usual ranking (quality preference, HLS before MP4).
 - **Source picker** (long-press Play): step 1 = add-ons (row subtitle: their qualities), step 2 = streams best
   quality first (title = quality, subtitle = the add-on's own line: release name · size, then container). Under the
-  add-ons: "Trailers and links", then the quiet hidden-torrents line. An add-on with one stream plays on tap.
+  add-ons: "Torrents (P2P)" when torrent streaming may run, "Trailers and links", then the quiet hidden-torrents
+  line. An add-on with one stream plays on tap.
 - **Subtitles** in the player (the existing OpenSubtitles button and auto-fetch): every subtitle add-on that
   answers `subtitles/<movie|series>/<imdb>[:S:E]`, in parallel, merged and numbered per language ("English 2").
   OpenSubtitles v3 says nothing about format; the parser sniffs content, so SRT works.
@@ -151,5 +152,6 @@ Cast and Details tabs from the meta.
 
 Debug builds answer `https://fixture.yorin.invalid/manifest.json` in-process: an add-on "Test Streams" that serves
 streams for any `tt` id: Mux's public HLS test stream (1080p, binge group), Blender's Tears of Steel and Sintel MP4s
-(one with `proxyHeaders` and file hints), a YouTube trailer, an external link and two fake torrents (hidden). It
+(one with `proxyHeaders` and file hints), a YouTube trailer, an external link and two torrents, Sintel and a dead one
+(listed only with torrent streaming on). It
 exists only to try the stream picker; release builds don't have it.

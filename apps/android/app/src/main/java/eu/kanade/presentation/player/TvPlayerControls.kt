@@ -168,6 +168,7 @@ fun TvPlayerControls(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            state.torrent?.let { TorrentChip(it, fontSize = 14.sp) }
             TvSeekBar(
                 position = position,
                 onSeekTo = onSeekTo,

@@ -9,6 +9,7 @@ import {
 import { isTauri } from '$lib/platform';
 import { ui } from '$lib/stores/ui.svelte';
 import { acceptsProgress, activeTransfers, transferProgress } from './status';
+import { SpeedMeter } from './view';
 
 export type { CorePrefs, DownloadItem, DownloadStatus, SyncStatus };
 
@@ -62,12 +63,14 @@ const previewPrefs: CorePrefs = {
   backups: { intervalHours: 12, keep: 2, folder: null, lastBackup: 0, lastError: null },
   tray: true,
   torrent: {
-    enabled: false,
+    enabled: true,
     acknowledged: false,
-    requireVpn: true,
+    requireVpn: false,
     uploadKbps: 0,
     cacheGb: 2,
     keepUntilQuit: false,
+    defaultOnApplied: true,
+    vpnDefaultOffApplied: true,
   },
   account: { enabled: false },
   libraryUpdate: {
@@ -95,6 +98,9 @@ class DownloadsStore {
   version = $state(0);
   /** `chapter:<id>` / `episode:<id>` → item, for the row buttons. */
   byTarget = $derived(new Map(this.items.map((d) => [`${d.kind}:${d.targetId}`, d])));
+  /** Bytes per second of each transfer, measured from the progress events (the queue shows speed and time left). */
+  speeds = $state<Record<number, number>>({});
+  #meter = new SpeedMeter();
   #started = false;
 
   get active() {
@@ -132,6 +138,8 @@ class DownloadsStore {
       it.progress = e.payload.progress;
       it.bytes = e.payload.bytes;
       it.totalBytes = e.payload.totalBytes;
+      const speed = this.#meter.sample(it.id, e.payload.bytes, Date.now());
+      if (speed !== undefined) this.speeds[it.id] = speed;
     });
   }
 
@@ -181,14 +189,15 @@ class DownloadsStore {
     return this.byTarget.get(`${kind}:${targetId}`);
   }
 
-  async enqueue(kind: 'chapter' | 'episode', ids: number[]) {
+  /** Queues these; more than one says so in a toast unless `quiet` (the caller has its own). */
+  async enqueue(kind: 'chapter' | 'episode', ids: number[], quiet = false) {
     if (!isTauri) {
       ui.toast({ title: 'Downloads need the desktop app' });
       return 0;
     }
     try {
       const n = await commands.downloadsEnqueue(kind, ids);
-      if (n > 1) ui.toast({ title: `${n} downloads queued` });
+      if (n > 1 && !quiet) ui.toast({ title: `${n} downloads queued` });
       return n;
     } catch (e) {
       ui.toast({ title: "Couldn't queue the download", detail: String(e), tone: 'danger' });
@@ -252,6 +261,18 @@ async function run(f: () => Promise<unknown>) {
 }
 
 export const downloads = new DownloadsStore();
+
+// The browser preview has no queue: `window.__yorinDownloads.items = [...]` fakes states for screenshots, and
+// `window.__yorinDownloads.demo()` fills a sample queue (every type and state, with speeds).
+if (import.meta.env.DEV && !isTauri && typeof window !== 'undefined') {
+  const hook = downloads as DownloadsStore & { demo?: () => void };
+  hook.demo = () =>
+    void import('./demo').then((m) => {
+      downloads.items = m.demoItems();
+      downloads.speeds = m.demoSpeeds();
+    });
+  (window as unknown as { __yorinDownloads: DownloadsStore }).__yorinDownloads = hook;
+}
 
 /** "1.4 GB", "820 MB", "12 KB". */
 export function formatBytes(bytes: number | null | undefined): string {

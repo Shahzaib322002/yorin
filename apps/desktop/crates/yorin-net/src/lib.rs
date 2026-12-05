@@ -16,6 +16,7 @@ pub mod fetch;
 pub mod guard;
 pub mod proxy;
 pub mod ratelimit;
+pub mod user;
 
 use std::{
     collections::HashMap,

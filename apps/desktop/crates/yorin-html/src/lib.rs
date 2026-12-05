@@ -298,6 +298,18 @@ impl Document {
             .to_string()
     }
 
+    /// Every attribute of the element, in source order (names lower-case); empty for other nodes.
+    pub fn attributes(&self, node: NodeId) -> Vec<(String, String)> {
+        match self.nodes.get(node as usize).map(|n| &n.kind) {
+            Some(Kind::Element(element)) => element
+                .attrs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            _ => vec![],
+        }
+    }
+
     /// Whether the attribute exists (`abs:x`: exists and resolves to a URL).
     pub fn has_attr(&self, node: NodeId, name: &str) -> bool {
         self.valid(node) && self.has_attr_inner(node, &name.trim().to_lowercase())

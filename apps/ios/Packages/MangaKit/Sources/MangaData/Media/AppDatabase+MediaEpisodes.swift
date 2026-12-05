@@ -119,6 +119,20 @@ public extension AppDatabase {
         }
     }
 
+    /// Sets an episode's watch state as a media server reports it (no history row: nothing was played here). A seen
+    /// episode keeps no position.
+    func setWatchState(episodeID: Int64, seen: Bool, positionMs: Int64, durationMs: Int64?) async throws {
+        try await writer.write { db in
+            guard var episode = try MediaEpisodeRecord.fetchOne(db, key: episodeID) else { return }
+            episode.seen = seen
+            episode.positionMs = seen ? 0 : max(0, positionMs)
+            if let durationMs, durationMs > 0 {
+                episode.durationMs = durationMs
+            }
+            try episode.update(db)
+        }
+    }
+
     func setEpisodeBookmark(episodeIDs: [Int64], _ bookmark: Bool) async throws {
         guard !episodeIDs.isEmpty else { return }
         try await writer.write { db in

@@ -38,8 +38,15 @@ export type Settings = {
   reader: ReaderPrefs;
   /** Manga library display, sort and filters (`$lib/manga/library.ts`), sanitised field by field. */
   library: LibraryPrefs;
+  /**
+   * The Anime and Movies & TV libraries' source filter (`$lib/media/library-sources.ts`): `all`, `addons`, or a
+   * server's or shared folder's source id. Shown only while servers exist; a removed server reads as `all`.
+   */
+  librarySource: { anime: string; movies: string };
   /** Player: autoplay, auto-skip, incognito (`$lib/player/prefs.ts`). */
   player: PlayerPrefs;
+  /** A series' seasons as poster cards (Nuvio) or plain text tabs; the toggle beside them remembers it. */
+  seasonStyle: 'cards' | 'tabs';
 };
 
 export const defaults: Settings = {
@@ -63,7 +70,9 @@ export const defaults: Settings = {
   seenRelease: '',
   reader: readerDefaults,
   library: libraryDefaults,
+  librarySource: { anime: 'all', movies: 'all' },
   player: playerDefaults,
+  seasonStyle: 'cards',
 };
 
 const oneOf =
@@ -101,7 +110,13 @@ const validators: { [K in keyof Settings]: (v: unknown) => boolean } = {
   seenRelease: (v) => typeof v === 'string',
   reader: (v) => typeof v === 'object' && v !== null,
   library: (v) => typeof v === 'object' && v !== null,
+  librarySource: (v) =>
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as Record<string, unknown>).anime === 'string' &&
+    typeof (v as Record<string, unknown>).movies === 'string',
   player: (v) => typeof v === 'object' && v !== null,
+  seasonStyle: oneOf('cards', 'tabs'),
 };
 
 /** Keeps each stored value that validates and falls back to the default for the rest. */

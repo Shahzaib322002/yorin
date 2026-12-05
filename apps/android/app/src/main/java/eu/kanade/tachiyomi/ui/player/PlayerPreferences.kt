@@ -32,6 +32,18 @@ enum class SubtitleOutline { NONE, SOFT, OUTLINE, SHADOW }
 
 enum class CellularStreaming { ASK, ALWAYS, NEVER }
 
+/** What Play on a title page or a Continue watching card does (`PlayPress.decide`). */
+enum class PlayButton {
+    /** Plays from the source the title was last watched on; asks like [ASK] while it has none. */
+    LAST_SOURCE,
+
+    /** Opens Where to watch, with Play best match and Continue with the title's source on top. */
+    ASK,
+
+    /** Plays the best stream right away. */
+    BEST,
+}
+
 /** How subtitles are drawn, the same values as the iOS style sheet. */
 @Immutable
 data class SubtitleStyle(
@@ -87,6 +99,14 @@ class PlayerPreferences(
     val resumeBehaviour: Preference<ResumeBehaviour> =
         preferenceStore.getEnum("pref_player_resume", ResumeBehaviour.RESUME_WITH_PILL)
 
+    /**
+     * "When I press Play". The default moved from Ask to Continue with last source under the same key: the key is
+     * stored only once someone picks a value (backups and Transfer copy stored keys only, nothing writes the
+     * default), so untouched installs get the new default while an explicit Always ask or Play the best stream stays.
+     */
+    val playButton: Preference<PlayButton> =
+        preferenceStore.getEnum("pref_player_play_button", PlayButton.LAST_SOURCE)
+
     /** Preferred height in pixels on Wi-Fi (and other unmetered networks), 0 for Auto. */
     val defaultQuality: Preference<Int> = preferenceStore.getInt("pref_player_default_quality", 0)
 
@@ -120,9 +140,12 @@ class PlayerPreferences(
 
     val subtitleVerticalPercent: Preference<Int> = preferenceStore.getInt("pref_player_subtitle_vertical", 0)
 
-    /** Language codes, tried in [SUBTITLE_LANGUAGES] order. Empty means no preference. */
+    /**
+     * "Subtitle languages": codes tried in [SUBTITLE_LANGUAGES] order, and the languages online results are shown
+     * in. Empty means no preference. Starts as the device's language and English.
+     */
     val preferredSubtitleLanguages: Preference<Set<String>> =
-        preferenceStore.getStringSet("pref_player_subtitle_languages", setOf("en"))
+        preferenceStore.getStringSet("pref_player_subtitle_languages", defaultSubtitleLanguages())
 
     /** A language code, or empty for the stream's default audio. */
     val preferredAudio: Preference<String> = preferenceStore.getString("pref_player_audio_language", "")
@@ -165,6 +188,7 @@ class PlayerPreferences(
         watchedThreshold = watchedPercent.get() / 100.0,
         defaultFit = defaultFit.get(),
         preferredSubtitleLanguages = orderedLanguages(preferredSubtitleLanguages.get()),
+        subtitleLanguagesChosen = preferredSubtitleLanguages.isSet(),
         preferredAudio = preferredAudio.get().ifBlank { null },
     )
 
@@ -174,6 +198,10 @@ class PlayerPreferences(
             "en", "es", "pt", "fr", "de", "it", "ar", "ru", "pl", "tr", "id", "vi", "th", "ja", "ko", "zh", "nl", "sv",
             "et", "fi", "uk", "cs", "hu", "ro", "el", "he", "hi",
         )
+
+        /** The device's language (when the settings offer it) and English. */
+        fun defaultSubtitleLanguages(device: String = java.util.Locale.getDefault().language): Set<String> =
+            setOfNotNull(device.takeIf { it in SUBTITLE_LANGUAGES }, "en")
 
         fun orderedLanguages(selected: Set<String>): List<String> =
             SUBTITLE_LANGUAGES.filter { it in selected } + selected.filter { it !in SUBTITLE_LANGUAGES }.sorted()
@@ -193,7 +221,14 @@ data class PlayerSettings(
     val watchedThreshold: Double = WatchProgressPolicy.DEFAULT_WATCHED_THRESHOLD,
     val defaultFit: PlayerFit = PlayerFit.FIT,
     val preferredSubtitleLanguages: List<String> = listOf("en"),
+    /** The user saved "Subtitle languages": they then filter embedded and stream tracks too. */
+    val subtitleLanguagesChosen: Boolean = false,
     val preferredAudio: String? = null,
 ) {
+    /** The languages the subtitle panel lists every section in; empty = all (docs/subtitle-languages.md). */
+    val subtitleLanguagesShown: List<String> get() = preferredSubtitleLanguages.takeIf {
+        subtitleLanguagesChosen
+    }.orEmpty()
+
     val skipToggles: SkipToggles get() = skipModes.toggles
 }

@@ -45,7 +45,9 @@ enum PlaybackEngineRouter {
         case .mpv: return .mpv
         case .automatic: break
         }
-        if item.container == .mkv || needsMPV(url: item.originalURL ?? item.url) || item.styledSubtitles {
+        // mpv waits for a torrent's first bytes (its network timeout follows `waitsForPeers`).
+        if item.container == .mkv || needsMPV(url: item.originalURL ?? item.url) || item.styledSubtitles
+            || item.waitsForPeers {
             return .mpv
         }
         return .avPlayer

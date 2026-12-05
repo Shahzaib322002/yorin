@@ -11,7 +11,10 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use yorin_media_core::titles::{match_score, CandidateTitle, CatalogTitle, MATCH_ACCEPT};
+use yorin_media_core::{
+    anime_match::{self, AnimeCandidate, AnimeIdentity},
+    titles::{match_score, CandidateTitle, CatalogTitle, MATCH_ACCEPT},
+};
 use yorin_media_src::CallOptions;
 
 use super::MediaState;
@@ -170,13 +173,47 @@ pub fn source_episode(list: &[Value], number: i64) -> Option<Value> {
         .flatten()
 }
 
-/// One installed anime source that has the title.
+/// One installed anime source's entry for the title (`docs/anime-match.md`).
 #[derive(Debug, Clone)]
 pub struct Match {
     pub source_id: i64,
     pub name: String,
     pub url: String,
+    /// The source's title for it (AniList's for a manual pick, whose search result isn't kept).
     pub title: String,
+    pub score: i32,
+    /// The source's MAL id agreed with AniList's.
+    pub verified: bool,
+    /// The user chose it ("Not right? Choose another").
+    pub manual: bool,
+}
+
+/// What AniList said about the title (`docs/anime-match.md` section 1).
+#[derive(Debug, Clone)]
+pub enum Identity {
+    Known(Box<AnimeIdentity>),
+    /// The request failed or timed out.
+    Unavailable,
+    /// No AniList id and no confident search result, or the id is gone.
+    Unknown,
+}
+
+/// How AniList answered, for the labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityState {
+    Known,
+    Unavailable,
+    Unknown,
+}
+
+impl Identity {
+    pub fn state(&self) -> IdentityState {
+        match self {
+            Identity::Known(_) => IdentityState::Known,
+            Identity::Unavailable => IdentityState::Unavailable,
+            Identity::Unknown => IdentityState::Unknown,
+        }
+    }
 }
 
 async fn post(state: &MediaState, query: &str, variables: Value) -> Result<Value, String> {
@@ -199,6 +236,11 @@ async fn post(state: &MediaState, query: &str, variables: Value) -> Result<Value
     }
     let body: Value = serde_json::from_slice(&response.body).map_err(|e| e.to_string())?;
     Ok(body["data"].clone())
+}
+
+/// Any AniList query (the title page's characters and staff).
+pub async fn query(state: &MediaState, query: &str, variables: Value) -> Result<Value, String> {
+    post(state, query, variables).await
 }
 
 /// AniList's anime for a search, best match first.
@@ -224,50 +266,156 @@ pub async fn anizip(state: &MediaState, id: i64) -> Option<Vec<u8>> {
     (r.status == 200).then(|| r.body.to_vec())
 }
 
-/// The strict match on one source: AniList's titles searched (stopping at the first strong hit), the best result
-/// scoring at least [`MATCH_ACCEPT`].
-pub async fn match_on(state: &MediaState, entry: &Value, source_id: i64) -> Option<Match> {
-    let installed = state.sources.get(source_id)?;
-    let catalog = CatalogTitle {
-        titles: titles(entry),
-        start_year: year(entry),
+/// The matcher's view of an AniList entry.
+pub fn identity_of(entry: &Value) -> AnimeIdentity {
+    let t = &entry["title"];
+    AnimeIdentity {
+        anilist_id: entry["id"].as_i64().unwrap_or(0),
+        mal_id: entry["idMal"].as_i64(),
+        romaji: s(t, "romaji").map(str::to_string),
+        english: s(t, "english").map(str::to_string),
+        native: s(t, "native").map(str::to_string),
+        synonyms: entry["synonyms"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        year: year(entry),
         format: s(entry, "format").map(str::to_string),
+        episodes: entry["episodes"].as_i64(),
+    }
+}
+
+/// The identity from an AniList `Media(id)` answer.
+pub fn identity_from_entry(answer: Result<Option<Value>, String>) -> Identity {
+    match answer {
+        Ok(Some(entry)) => Identity::Known(Box::new(identity_of(&entry))),
+        Ok(None) => Identity::Unknown,
+        Err(_) => Identity::Unavailable,
+    }
+}
+
+/// The identity from an AniList search for `title`: its best result when that scores [`MATCH_ACCEPT`].
+pub fn identity_from_search(answer: Result<Vec<Value>, String>, title: &str, year: Option<i64>) -> Identity {
+    let Ok(found) = answer else {
+        return Identity::Unavailable;
     };
-    let mut best: Option<(i32, Match)> = None;
-    for query in catalog.titles.iter().take(3) {
-        let Ok(results) = installed.source.search(query, 1, &CallOptions::default()).await else {
+    let wanted = CandidateTitle {
+        title: title.to_string(),
+        year: year.map(|y| y.to_string()),
+        ..Default::default()
+    };
+    let mut best: Option<(i32, &Value)> = None;
+    for e in &found {
+        let catalog = CatalogTitle {
+            titles: identity_of(e).titles(),
+            start_year: self::year(e),
+            format: None,
+        };
+        let score = match_score(&catalog, &wanted);
+        if best.is_none_or(|(b, _)| score > b) {
+            best = Some((score, e));
+        }
+    }
+    match best {
+        Some((score, e)) if score >= MATCH_ACCEPT => Identity::Known(Box::new(identity_of(e))),
+        _ => Identity::Unknown,
+    }
+}
+
+/// Identifies the title by AniList: its id when the entry has one, else a search for its title.
+pub async fn identify(state: &MediaState, id: Option<i64>, title: &str, year: Option<i64>) -> Identity {
+    match id {
+        Some(id) => identity_from_entry(entry(state, id).await),
+        None => identity_from_search(search(state, title).await, title, year),
+    }
+}
+
+/// A source search result as the matcher sees it.
+pub fn candidate(item: &Value) -> Option<AnimeCandidate> {
+    let (title, url) = (s(item, "title")?, s(item, "url")?);
+    Some(AnimeCandidate {
+        url: url.to_string(),
+        title: title.to_string(),
+        english_title: s(item, "englishTitle").map(str::to_string),
+        year: item
+            .get("year")
+            .filter(|y| !y.is_null())
+            .map(|y| y.to_string().trim_matches('"').to_string()),
+        kind: s(item, "type").map(str::to_string),
+        episodes: item["episodes"].as_i64(),
+    })
+}
+
+/// The match on one source (`docs/anime-match.md` section 3): AniList's queries in order (stopping at the first
+/// strong hit), the ranked results, then the MAL ids of the best two.
+pub async fn match_on(state: &MediaState, identity: &AnimeIdentity, source_id: i64) -> Option<Match> {
+    let installed = state.sources.get(source_id)?;
+    let options = CallOptions::default();
+    let mut candidates: Vec<AnimeCandidate> = vec![];
+    for query in identity.queries(3) {
+        let Ok(results) = installed.source.search(&query, 1, &options).await else {
             continue;
         };
-        for item in results.as_array().into_iter().flatten().take(8) {
-            let (Some(title), Some(url)) = (s(item, "title"), s(item, "url")) else {
-                continue;
-            };
-            let score = match_score(
-                &catalog,
-                &CandidateTitle {
-                    title: title.to_string(),
-                    english_title: s(item, "englishTitle").map(str::to_string),
-                    year: item.get("year").map(|y| y.to_string().trim_matches('"').to_string()),
-                    kind: None,
-                },
-            );
-            if score >= MATCH_ACCEPT && best.as_ref().is_none_or(|(b, _)| score > *b) {
-                best = Some((
-                    score,
-                    Match {
-                        source_id,
-                        name: installed.entry.name.clone(),
-                        url: url.to_string(),
-                        title: title.to_string(),
-                    },
-                ));
-            }
-        }
-        if best.is_some() {
+        candidates.extend(results.as_array().into_iter().flatten().take(8).filter_map(candidate));
+        if anime_match::rank(identity, &candidates)
+            .first()
+            .is_some_and(|(_, score)| *score >= MATCH_ACCEPT)
+        {
             break;
         }
     }
-    best.map(|(_, m)| m)
+    let ranked = anime_match::rank(identity, &candidates);
+    for (c, score) in anime_match::to_verify(&ranked) {
+        let theirs = if identity.mal_id.is_some() {
+            installed
+                .source
+                .get_detail(&c.url, &options)
+                .await
+                .ok()
+                .and_then(|d| d["malId"].as_i64().or_else(|| s(&d, "malId")?.parse().ok()))
+        } else {
+            None
+        };
+        if anime_match::accepts(identity, score, theirs) {
+            return Some(Match {
+                source_id,
+                name: installed.entry.name.clone(),
+                url: c.url.clone(),
+                title: c.title.clone(),
+                score,
+                verified: theirs.is_some() && theirs == identity.mal_id,
+                manual: false,
+            });
+        }
+    }
+    None
+}
+
+/// Without AniList, today's source search: the source searched for `title`, its best result scoring
+/// [`MATCH_ACCEPT`] on the title alone.
+pub async fn search_match_on(state: &MediaState, title: &str, year: Option<i64>, source_id: i64) -> Option<Match> {
+    let identity = AnimeIdentity {
+        romaji: Some(title.to_string()),
+        year,
+        ..Default::default()
+    };
+    let installed = state.sources.get(source_id)?;
+    let query = yorin_media_core::titles::searchable_main_title(title);
+    let results = installed.source.search(&query, 1, &CallOptions::default()).await.ok()?;
+    let candidates: Vec<AnimeCandidate> = results.as_array().into_iter().flatten().filter_map(candidate).collect();
+    let (c, score) = anime_match::rank(&identity, &candidates).into_iter().next()?;
+    (score >= MATCH_ACCEPT).then(|| Match {
+        source_id,
+        name: installed.entry.name.clone(),
+        url: c.url.clone(),
+        title: c.title.clone(),
+        score,
+        verified: false,
+        manual: false,
+    })
 }
 
 fn cache() -> &'static Mutex<HashMap<i64, Vec<Match>>> {
@@ -275,31 +423,113 @@ fn cache() -> &'static Mutex<HashMap<i64, Vec<Match>>> {
     CACHE.get_or_init(Default::default)
 }
 
-/// Every installed anime source's strict match for the AniList title (searched once per launch).
-pub async fn matches(state: &MediaState, id: i64) -> Vec<Match> {
-    if let Some(found) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
-        return found.clone();
-    }
-    let Ok(Some(entry)) = self::entry(state, id).await else {
-        return vec![];
-    };
-    let sources: Vec<i64> = state
+/// Forgets the automatic matches of an AniList title (after the user chose one).
+pub fn forget_matches(id: i64) {
+    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+}
+
+/// Where each installed anime source has the AniList title, and how AniList answered.
+#[derive(Debug, Clone)]
+pub struct Matches {
+    pub identity: IdentityState,
+    pub found: Vec<Match>,
+    /// Anime sources without a match: (id, name).
+    pub missing: Vec<(i64, String)>,
+}
+
+/// The catalog provider the user's own picks are kept under (`media_mapping`, catalog id = the AniList id).
+pub const MAPPING_PROVIDER: &str = "anilist";
+
+/// Every installed anime source's match for the AniList title `id` (automatic ones searched once per launch); the
+/// user's picks win. Without AniList, each source is searched for `title` (`docs/anime-match.md` section 4).
+pub async fn matches(state: &MediaState, id: i64, title: &str, year: Option<i64>) -> Matches {
+    let sources: Vec<(i64, String)> = state
         .sources
         .installed()
         .into_iter()
         .filter(|i| i.entry.types.iter().any(|t| t == "anime"))
-        .map(|i| i.id())
+        .map(|i| (i.id(), i.entry.name.clone()))
         .collect();
-    let found: Vec<Match> = futures_util::future::join_all(sources.into_iter().map(|sid| match_on(state, &entry, sid)))
-        .await
-        .into_iter()
-        .flatten()
-        .collect();
-    cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, found.clone());
-    found
+    let manual: HashMap<i64, String> = {
+        let conn = state.conn();
+        sources
+            .iter()
+            .filter_map(|(sid, _)| {
+                let (url, manual) = yorin_db::media::mapping(&conn, MAPPING_PROVIDER, &id.to_string(), *sid)
+                    .ok()
+                    .flatten()?;
+                manual.then_some((*sid, url))
+            })
+            .collect()
+    };
+    let cached = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+    let (identity, auto) = match cached {
+        Some(found) => (IdentityState::Known, found),
+        None => {
+            let identity = identity_from_entry(entry(state, id).await);
+            let pending = sources.iter().filter(|(sid, _)| !manual.contains_key(sid));
+            let found: Vec<Match> = match &identity {
+                Identity::Known(known) => {
+                    futures_util::future::join_all(pending.map(|(sid, _)| match_on(state, known, *sid))).await
+                }
+                _ => {
+                    futures_util::future::join_all(pending.map(|(sid, _)| search_match_on(state, title, year, *sid)))
+                        .await
+                }
+            }
+            .into_iter()
+            .flatten()
+            .collect();
+            // Only AniList's answers are kept: a fallback is asked again next time.
+            if matches!(identity, Identity::Known(_)) && manual.is_empty() {
+                cache()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id, found.clone());
+            }
+            (identity.state(), found)
+        }
+    };
+    let mut found: Vec<Match> = vec![];
+    let mut missing = vec![];
+    for (sid, name) in sources {
+        if let Some(url) = manual.get(&sid) {
+            found.push(Match {
+                source_id: sid,
+                name,
+                url: url.clone(),
+                title: title.to_string(),
+                score: 100,
+                verified: false,
+                manual: true,
+            });
+        } else if let Some(m) = auto.iter().find(|m| m.source_id == sid) {
+            found.push(m.clone());
+        } else {
+            missing.push((sid, name));
+        }
+    }
+    Matches {
+        identity,
+        found,
+        missing,
+    }
+}
+
+/// The line under a source's match (`docs/anime-match.md` section 4).
+pub fn match_note(identity: IdentityState, source: &str, found: Option<&Match>) -> String {
+    let fallback = match identity {
+        IdentityState::Known => None,
+        IdentityState::Unavailable => Some(format!("AniList unavailable — showing {source} search")),
+        IdentityState::Unknown => Some(format!("AniList doesn't know this title — showing {source} search")),
+    };
+    match found {
+        Some(m) if m.manual => "Your choice".to_string(),
+        _ if fallback.is_some() => fallback.unwrap_or_default(),
+        Some(m) if m.verified => "Verified by MAL id".to_string(),
+        Some(m) => format!("{}% title match", m.score),
+        None => format!("Couldn't find it on {source}"),
+    }
 }
 
 /// The flag for "Watching from: Stremio add-ons" on an AniList title (its streams from the add-ons only).
@@ -374,5 +604,113 @@ mod tests {
             ["Sousou no Frieren", "Frieren: Beyond Journey's End", "Frieren"]
         );
         assert_eq!(caption(&frieren()), "TV · 2023 · 28 eps");
+    }
+
+    #[test]
+    fn identity_carries_every_title_and_fact() {
+        let mut e = frieren();
+        e["title"]["native"] = json!("葬送のフリーレン");
+        let id = identity_of(&e);
+        assert_eq!(id.anilist_id, 154587);
+        assert_eq!(id.mal_id, Some(52991));
+        assert_eq!(
+            id.titles(),
+            [
+                "Sousou no Frieren",
+                "Frieren: Beyond Journey's End",
+                "葬送のフリーレン",
+                "Frieren"
+            ]
+        );
+        assert_eq!(
+            (id.year, id.format.as_deref(), id.episodes),
+            (Some(2023), Some("TV"), Some(28))
+        );
+    }
+
+    /// AniList answers → auto match; a failed request → the labelled source search; no entry → "doesn't know".
+    #[test]
+    fn fallback_decision() {
+        assert!(matches!(
+            identity_from_entry(Ok(Some(frieren()))),
+            Identity::Known(i) if i.anilist_id == 154587
+        ));
+        assert_eq!(
+            identity_from_entry(Err("AniList HTTP 500".into())).state(),
+            IdentityState::Unavailable
+        );
+        assert_eq!(identity_from_entry(Ok(None)).state(), IdentityState::Unknown);
+        // Without an id: AniList's search, its confident result only.
+        let found = identity_from_search(Ok(vec![frieren()]), "Frieren: Beyond Journey's End", Some(2023));
+        assert!(matches!(found, Identity::Known(i) if i.anilist_id == 154587));
+        assert_eq!(
+            identity_from_search(Ok(vec![frieren()]), "Monster", None).state(),
+            IdentityState::Unknown
+        );
+        assert_eq!(
+            identity_from_search(Ok(vec![]), "Monster", None).state(),
+            IdentityState::Unknown
+        );
+        assert_eq!(
+            identity_from_search(Err("timeout".into()), "Monster", None).state(),
+            IdentityState::Unavailable
+        );
+    }
+
+    #[test]
+    fn match_notes() {
+        let m = |score, verified, manual| Match {
+            source_id: 1,
+            name: "TestMedia".into(),
+            url: "/a".into(),
+            title: "Sousou no Frieren".into(),
+            score,
+            verified,
+            manual,
+        };
+        let known = IdentityState::Known;
+        assert_eq!(
+            match_note(known, "TestMedia", Some(&m(100, true, false))),
+            "Verified by MAL id"
+        );
+        assert_eq!(
+            match_note(known, "TestMedia", Some(&m(92, false, false))),
+            "92% title match"
+        );
+        assert_eq!(
+            match_note(known, "TestMedia", Some(&m(100, false, true))),
+            "Your choice"
+        );
+        assert_eq!(match_note(known, "TestMedia", None), "Couldn't find it on TestMedia");
+        assert_eq!(
+            match_note(IdentityState::Unavailable, "TestMedia", Some(&m(95, false, false))),
+            "AniList unavailable — showing TestMedia search"
+        );
+        assert_eq!(
+            match_note(IdentityState::Unknown, "TestMedia", None),
+            "AniList doesn't know this title — showing TestMedia search"
+        );
+        assert_eq!(
+            match_note(IdentityState::Unavailable, "TestMedia", Some(&m(100, false, true))),
+            "Your choice"
+        );
+    }
+
+    #[test]
+    fn source_results_become_candidates() {
+        let c =
+            candidate(&json!({ "url": "/a", "title": "Frieren", "year": 2023, "type": "TV", "episodes": 28 })).unwrap();
+        assert_eq!(
+            (c.year.as_deref(), c.kind.as_deref(), c.episodes),
+            (Some("2023"), Some("TV"), Some(28))
+        );
+        assert_eq!(
+            candidate(&json!({ "url": "/a", "title": "Frieren", "year": "2023-10-01" }))
+                .unwrap()
+                .year
+                .as_deref(),
+            Some("2023-10-01")
+        );
+        assert!(candidate(&json!({ "title": "No url" })).is_none());
     }
 }

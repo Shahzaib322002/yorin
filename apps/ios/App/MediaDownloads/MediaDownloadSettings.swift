@@ -1,4 +1,5 @@
 import Foundation
+import MediaCore
 import Observation
 
 /// Settings → Watching → Downloads and storage: how episodes download and how big the media caches may grow. The
@@ -122,5 +123,24 @@ final class StreamMemory {
         guard let mediaID, let label, !label.isEmpty, labels[String(mediaID)] != label else { return }
         labels[String(mediaID)] = label
         defaults?.set(labels, forKey: Self.key)
+    }
+
+    // MARK: What the stream was (P2P or not, quality, size)
+
+    private lazy var traits: [String: StreamTrait] = (defaults?.data(forKey: Self.traitKey))
+        .flatMap { try? JSONDecoder().decode([String: StreamTrait].self, from: $0) } ?? [:]
+    private static let traitKey = "media_stream_trait_memory"
+
+    /// The kind and quality of the stream the title last played on (Continue with last source prefers the same).
+    func trait(mediaID: Int64?) -> StreamTrait? {
+        mediaID.flatMap { traits[String($0)] }
+    }
+
+    func remember(_ trait: StreamTrait, mediaID: Int64?) {
+        guard let mediaID, traits[String(mediaID)] != trait else { return }
+        traits[String(mediaID)] = trait
+        if let data = try? JSONEncoder().encode(traits) {
+            defaults?.set(data, forKey: Self.traitKey)
+        }
     }
 }

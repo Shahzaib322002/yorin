@@ -1,4 +1,5 @@
 import AVKit
+import MediaCore
 import SwiftUI
 
 /// The player's chrome: one soft scrim top and bottom; a back button, two-line title and round icon buttons on
@@ -26,25 +27,47 @@ struct PlayerControls: View {
         }
     }
 
+    /// One full-frame gradient: dark at the top and bottom, the light dim in between, with no seams (separate top and
+    /// bottom gradients that faded to clear around a dimmed middle showed a dark strip across the video).
     private var scrim: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: landscape ? 150 : 70)
-            Color.black.opacity(0.18)
-            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-                .frame(height: landscape ? 190 : 80)
+        GeometryReader { proxy in
+            LinearGradient(
+                stops: PlayerScrim.stops(height: proxy.size.height, landscape: landscape).map {
+                    Gradient.Stop(color: .black.opacity($0.opacity), location: $0.location)
+                },
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
     }
 
     // MARK: Top
 
+    /// In full screen the chevron goes back to the portrait watch page; there (and on an iPad in landscape) it closes.
+    private var backExitsFullScreen: Bool {
+        PlayerFullScreenPolicy.backExitsFullScreen(
+            fullScreen: landscape,
+            phone: UIDevice.current.userInterfaceIdiom == .phone,
+            fillsWindow: model.fillsWindow
+        )
+    }
+
+    private func back() {
+        if backExitsFullScreen {
+            PlayerOrientation.exitFullScreen(model)
+        } else {
+            close()
+        }
+    }
+
     private var topBar: some View {
         HStack(spacing: 10) {
             PlayerIconButton(
                 systemImage: landscape ? "chevron.backward" : "chevron.down",
-                label: "Close",
-                action: close
+                label: backExitsFullScreen ? "Exit full screen" : "Close",
+                action: back
             )
+            .accessibilityIdentifier("player.back")
             VStack(alignment: .leading, spacing: 1) {
                 MarqueeText(text: TitleAliases.shared.display(model.session.title, kind: TitleAliases.kind(model.session.kind)), font: .subheadline.weight(.semibold))
                 if model.session.showsEpisodes {
@@ -56,6 +79,9 @@ struct PlayerControls: View {
             }
             .foregroundStyle(.white)
             Spacer(minLength: 4)
+            if model.isTorrentActive, let url = model.activeStream?.url {
+                TorrentPlayerChip(url: url, compact: !landscape)
+            }
             if let timer = model.sleepTimer {
                 PlayerSleepBadge(timer: timer) { model.open(.sleepTimer) }
             }
@@ -104,7 +130,7 @@ struct PlayerControls: View {
                         systemImage: "arrow.up.left.and.arrow.down.right",
                         label: "Full screen",
                         plain: true
-                    ) { PlayerOrientation.enterFullScreen() }
+                    ) { PlayerOrientation.enterFullScreen(model) }
                         .accessibilityIdentifier("player.fullscreen")
                 }
             }
@@ -150,12 +176,12 @@ struct PlayerControls: View {
                     systemImage: "arrow.down.right.and.arrow.up.left",
                     label: "Exit full screen",
                     plain: true
-                ) { PlayerOrientation.exitFullScreen() }
+                ) { PlayerOrientation.exitFullScreen(model) }
                     .accessibilityIdentifier("player.exitFullscreen")
                 Menu {
                     Button("Sleep timer", systemImage: "moon.zzz") { model.open(.sleepTimer) }
                     Button("Subtitle style", systemImage: "textformat") { model.open(.subtitleStyle) }
-                    Button("OpenSubtitles", systemImage: "magnifyingglass") { model.open(.onlineSubtitles) }
+                    Button("Online subtitles", systemImage: "magnifyingglass") { model.open(.onlineSubtitles) }
                     Button("Player settings", systemImage: "gearshape") { model.open(.settings) }
                 } label: {
                     PlayerIconFace(systemImage: "ellipsis", plain: true)
@@ -371,36 +397,75 @@ enum PlayerFormat {
     }
 }
 
-/// Full screen on a phone: landscape through the orientation lock (`requestGeometryUpdate`, so it works with the
-/// rotation lock on). The lock lets go once the device is physically turned the same way, so rotating by hand
-/// keeps working afterwards.
+/// The controls' scrim as gradient stops: 0.7 black at the top fading to a light 0.18 dim over 70 points (150 in
+/// landscape), the dim through the middle, then down to 0.8 black over the bottom 80 (190). Each band meets the next
+/// at the same opacity, so no strip shows.
+enum PlayerScrim {
+    static let middle = 0.18
+
+    static func stops(height: CGFloat, landscape: Bool) -> [(opacity: Double, location: CGFloat)] {
+        guard height > 0 else { return [(middle, 0), (middle, 1)] }
+        let top = min((landscape ? 150 : 70) / height, 0.45)
+        let bottom = max(1 - (landscape ? 190 : 80) / height, top)
+        return [(0.7, 0), (middle, top), (middle, bottom), (0.8, 1)]
+    }
+}
+
+/// Full screen: landscape through the orientation lock (`requestGeometryUpdate`, which iOS honours with the rotation
+/// lock on), portrait again on the way out. The lock lets go once the device is physically turned the same way, so
+/// rotating by hand keeps working afterwards. An iPad window that can't turn (Split View, Stage Manager) fills itself
+/// with the video instead (`PlayerModel.fillsWindow`).
 @MainActor
 enum PlayerOrientation {
     private static var release: Task<Void, Never>?
 
-    static func enterFullScreen() {
-        OrientationLock.apply(.landscape)
-        releaseWhen { $0.isLandscape }
+    static func enterFullScreen(_ model: PlayerModel) {
+        turn(to: PlayerFullScreenPolicy.target(enteringFullScreen: true), model: model)
     }
 
-    static func exitFullScreen() {
-        OrientationLock.apply(.portrait)
-        releaseWhen { $0 == .portrait }
+    static func exitFullScreen(_ model: PlayerModel) {
+        if model.fillsWindow {
+            Motion.animate(.snappy) { model.fillsWindow = false }
+            return
+        }
+        turn(to: PlayerFullScreenPolicy.target(enteringFullScreen: false), model: model)
     }
 
-    private static func releaseWhen(_ matches: @escaping @MainActor (UIDeviceOrientation) -> Bool) {
+    private static func turn(to target: PlayerFullScreenPolicy.Orientation, model: PlayerModel) {
+        OrientationLock.force(target == .landscape ? .landscape : .portrait) { refused in
+            guard target == .landscape, PlayerFullScreenPolicy.fillsWindow(
+                rotationRefused: refused,
+                windowIsLandscape: OrientationLock.windowIsLandscape
+            ) else { return }
+            OrientationLock.restore()
+            Motion.animate(.snappy) { model.fillsWindow = true }
+        }
+        releaseWhen(target)
+    }
+
+    private static func releaseWhen(_ target: PlayerFullScreenPolicy.Orientation) {
         release?.cancel()
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         release = Task {
-            // Up to a minute: the lock stays if the phone is never turned (rotation lock on).
+            // Up to a minute: the lock stays if the phone is never turned (with the rotation lock on the device keeps
+            // reporting portrait, so full screen stays).
             for _ in 0 ..< 120 {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
-                if matches(UIDevice.current.orientation) {
+                if PlayerFullScreenPolicy.releases(target: target, device: device) {
                     OrientationLock.restore()
                     return
                 }
             }
+        }
+    }
+
+    private static var device: PlayerFullScreenPolicy.Device {
+        switch UIDevice.current.orientation {
+        case .portrait: .portrait
+        case .portraitUpsideDown: .portraitUpsideDown
+        case .landscapeLeft, .landscapeRight: .landscape
+        default: .flat
         }
     }
 

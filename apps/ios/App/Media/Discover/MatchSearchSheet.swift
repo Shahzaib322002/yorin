@@ -35,7 +35,7 @@ struct MatchSearchSheet: View {
                         app.media.sources(for: .anime).isEmpty ? "No anime sources yet" : "No results",
                         systemImage: "magnifyingglass",
                         description: Text(app.media.sources(for: .anime).isEmpty
-                            ? "Install a source from Browse → Extensions & Add-ons."
+                            ? "Install a source from Browse → Sources."
                             : "Try another title.")
                     )
                     .listRowBackground(Color.clear)
@@ -46,7 +46,7 @@ struct MatchSearchSheet: View {
                             Button {
                                 choose(item, source: group.source)
                             } label: {
-                                row(item)
+                                AnimeEntryRow(item: item)
                             }
                             .buttonStyle(.plain)
                         }
@@ -69,21 +69,6 @@ struct MatchSearchSheet: View {
         }
         .formSheetSizing()
         .accessibilityIdentifier("catalog.matchSheet")
-    }
-
-    private func row(_ item: MediaItem) -> some View {
-        HStack(spacing: 12) {
-            MediaPoster(title: item.title, coverURL: item.cover, cornerRadius: 6)
-                .frame(width: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).lineLimit(2)
-                if let caption = MediaItemCaption.text(item) {
-                    Text(caption).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
     }
 
     private func search() async {

@@ -9,7 +9,7 @@
 //! - [`streams`]: what streams become (playable, trailers, external links, torrents), merging, subtitles.
 //! - [`library`]: library mapping (source id, `type/id` urls, episodes, external ids, web links).
 //! - [`bridge`]: anime → Stremio ids (`kitsu:`, `mal:`, `tt…:S:E`) for an entry episode.
-//! - [`anime`]: AniList/MAL → Kitsu (Kitsu mappings) and IMDb (ani.zip), anime-capable add-ons, "Use for anime".
+//! - [`anime`]: AniList/MAL → Kitsu (Kitsu mappings) and IMDb (ani.zip), anime-capable add-ons (all of them are asked).
 //! - [`defaults`]: the bundled Cinemeta and OpenSubtitles v3 manifests.
 //! - [`client`]: the async client over an abstract [`client::Fetch`], with the disk cache and timeouts.
 //! - [`fixture`]: the debug-only "Test Streams" add-on.

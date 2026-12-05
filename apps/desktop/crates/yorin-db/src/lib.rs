@@ -15,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension};
 pub mod downloads;
 pub mod manga;
 pub mod media;
+pub mod nuvio;
 pub mod titles;
 pub mod track;
 
@@ -64,6 +65,7 @@ pub const MIGRATIONS: &[Migration] = &[
         "v907-desktop-library-update",
         "desktop/907_v907-desktop-library-update.sql"
     ),
+    migration!("v908-desktop-nuvio", "desktop/908_v908-desktop-nuvio.sql"),
 ];
 
 /// Desktop-only migrations live in the `v900+` namespace so iOS migrations never collide.

@@ -37,6 +37,7 @@ composeMaterialMotion = "2.0.1"
 composeRichEditor = "1.2.1"
 composeWebview = "0.33.6"
 conscrypt = "2.9.0"
+smbj = "0.15.0"
 directionalViewPager = "1.0.0"
 image-decoder = "18"
 injekt = "1.16.1"
@@ -136,6 +137,7 @@ composeMaterialMotion = { module = "io.github.fornewid:material-motion-compose-c
 composeRichEditor = { module = "com.mohamedrejeb.richeditor:richeditor-compose", version.ref = "composeRichEditor" }
 composeWebview = { module = "io.github.kevinnzou:compose-webview", version.ref = "composeWebview" }
 conscrypt = { module = "org.conscrypt:conscrypt-android", version.ref = "conscrypt" }
+smbj = { module = "com.hierynomus:smbj", version.ref = "smbj" }
 directionalViewPager = { module = "com.github.tachiyomiorg:DirectionalViewPager", version.ref = "directionalViewPager" }
 image-decoder = { module = "ca.mpreg:imagedecoder", version.ref = "image-decoder" }
 injekt = { module = "uy.kohesive.injekt:injekt-core", version.ref = "injekt" }

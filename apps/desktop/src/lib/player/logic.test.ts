@@ -7,6 +7,7 @@ import {
   isEnding,
   isWatched,
   nextEpisode,
+  nextInShow,
   pillSegment,
   ProgressThrottle,
   resumePosition,
@@ -96,5 +97,44 @@ describe('extras', () => {
     expect(t.due(10_000)).toBe(true);
     expect(t.due(15_000)).toBe(false);
     expect(t.due(20_000)).toBe(true);
+  });
+});
+
+describe('up next across seasons', () => {
+  // A Lost-like show, listed out of order like a provider might: S1 has 24 episodes, S2 has 3, S3 has 2, specials.
+  const ep = (season: number, number: number) => ({ id: `S${season}E${number}`, season, number });
+  const show = [
+    ...[1, 2, 3].map((n) => ep(2, n)),
+    ...[1, 2].map((n) => ep(0, n)),
+    ...Array.from({ length: 24 }, (_, i) => ep(1, i + 1)),
+    ...[1, 2].map((n) => ep(3, n)),
+  ];
+  const next = (id: string) => nextInShow(id, show);
+
+  it('plays the next episode of the same season, not E1 of the next season', () => {
+    expect(next('S1E1')).toBe('S1E2');
+    expect(next('S1E23')).toBe('S1E24');
+    expect(next('S2E1')).toBe('S2E2');
+    expect(next('S3E1')).toBe('S3E2');
+  });
+
+  it('moves to the first episode of the next season after the last one', () => {
+    expect(next('S1E24')).toBe('S2E1');
+    expect(next('S2E3')).toBe('S3E1');
+  });
+
+  it('has nothing after the last episode of the last season', () => {
+    expect(next('S3E2')).toBeNull();
+  });
+
+  it('never offers a special after a regular episode; specials follow each other, then S1·E1', () => {
+    for (const e of show.filter((x) => x.season > 0)) expect(next(e.id) ?? '').not.toMatch(/^S0/);
+    expect(next('S0E1')).toBe('S0E2');
+    expect(next('S0E2')).toBe('S1E1');
+  });
+
+  it('skips episodes that cannot play', () => {
+    const list = show.map((e) => ({ ...e, playable: e.id !== 'S1E2' }));
+    expect(nextInShow('S1E1', list)).toBe('S1E3');
   });
 });

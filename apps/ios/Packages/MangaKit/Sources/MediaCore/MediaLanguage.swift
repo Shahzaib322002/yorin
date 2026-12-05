@@ -24,6 +24,27 @@ public enum MediaLanguage {
         return displayName(lhs).lowercased() == displayName(rhs).lowercased()
     }
 
+    /// Whether `code` names a language this table knows (a code or an English name); `und`, empty and unknown
+    /// codes are not.
+    public static func isKnown(_ code: String?) -> Bool {
+        let normalized = (code ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        guard !normalized.isEmpty else { return false }
+        if names[normalized] != nil {
+            return true
+        }
+        if let primary = normalized.split(separator: "-").first, names[String(primary)] != nil {
+            return true
+        }
+        return table.contains { $0.1.lowercased() == normalized }
+    }
+
+    /// One code per language in the table (the two-letter one, `es-419` and `pt-br` for the regional ones), for
+    /// language pickers.
+    public static let pickerCodes: [String] = table.compactMap { codes, _ in
+        codes.split(separator: " ").map(String.init).first { $0.count == 2 || $0.contains("-") }
+    }
+
     private static let names: [String: String] = {
         var map: [String: String] = [:]
         for (codes, name) in table {

@@ -71,7 +71,7 @@ import tachiyomi.presentation.core.theme.groupedRow
  * handle), each with its switch; a tap opens its details.
  */
 @Composable
-fun StremioAddonsContent() {
+fun StremioAddonsContent(startAdding: Boolean = false) {
     val navigator = LocalNavigator.currentOrThrow
     val graph = LocalContext.current.appGraph
     val manager = graph.stremioAddonManager
@@ -79,7 +79,7 @@ fun StremioAddonsContent() {
     val haptic = LocalHapticFeedback.current
     val addons by manager.addons.collectAsState()
     val records by graph.sourceHealthMonitor.records.collectAsState()
-    var adding by rememberSaveable { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(startAdding) }
     LaunchedEffect(Unit) { manager.start() }
 
     val loaded = addons ?: run {

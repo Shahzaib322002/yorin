@@ -1,4 +1,5 @@
 import type { Category, LibraryEntry } from '$lib/api/types';
+import { decodeSmartCategories, type SmartCategory } from './smart';
 
 /** Library display, sort and filter choices (persisted in the `library` settings group). */
 export type LibrarySort = 'title' | 'lastRead' | 'lastUpdated' | 'unread' | 'total' | 'dateAdded';
@@ -24,8 +25,15 @@ export type LibraryPrefs = {
   sort: LibrarySort;
   ascending: boolean;
   filters: LibraryFilters;
-  /** The last category tab (0 = Default). */
+  /** The last category tab (0 = Default, negative = a smart category). */
   category: number;
+  /** Smart categories in the user's order (`./smart.ts`; the phones' `library_smart_categories`). */
+  smartCategories: SmartCategory[];
+  /**
+   * "Hide Default when smart categories cover it" (the phones' `library_hide_covered_default`). A local display
+   * preference: never synced, and no title's categories change.
+   */
+  hideCoveredDefault: boolean;
 };
 
 export const COVER_MIN = 104;
@@ -40,6 +48,8 @@ export const libraryDefaults: LibraryPrefs = {
   ascending: false,
   filters: { unread: 0, started: 0, completed: 0, bookmarked: 0, hiddenSources: [] },
   category: -1,
+  smartCategories: [],
+  hideCoveredDefault: false,
 };
 
 export const sortOptions: { value: LibrarySort; label: string }[] = [
@@ -73,6 +83,8 @@ export function sanitizeLibraryPrefs(raw: unknown): LibraryPrefs {
   if (isSort(v.sort)) out.sort = v.sort;
   if (typeof v.ascending === 'boolean') out.ascending = v.ascending;
   if (typeof v.category === 'number' && Number.isInteger(v.category)) out.category = v.category;
+  out.smartCategories = decodeSmartCategories(v.smartCategories);
+  if (typeof v.hideCoveredDefault === 'boolean') out.hideCoveredDefault = v.hideCoveredDefault;
   const f = v.filters;
   if (typeof f === 'object' && f !== null) {
     const fv = f as Record<string, unknown>;

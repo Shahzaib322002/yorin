@@ -1,0 +1,31 @@
+{
+  "streams": [
+    {
+      "file": "https://cdn.sky.example.test/m1/1080.m3u8",
+      "label": "Server A",
+      "quality": 1080,
+      "referer": "https://player.sky.example.test/",
+      "subs": [
+        {
+          "file": "https://subs.sky.example.test/m1.en.vtt",
+          "lang": "en",
+          "label": "English"
+        }
+      ]
+    },
+    {
+      "proxied": "https://cdn.sky.example.test/m1/720.mp4",
+      "label": "Server B",
+      "quality": "720p"
+    },
+    {
+      "file": "https://cdn.sky.example.test/m1/drm.mpd",
+      "label": "DRM",
+      "drm": "https://license.sky.example.test/"
+    },
+    {
+      "playlist": "#EXTM3U\n#EXT-X-ENDLIST\n",
+      "label": "Generated"
+    }
+  ]
+}

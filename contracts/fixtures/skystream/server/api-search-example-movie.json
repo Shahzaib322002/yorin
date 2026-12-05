@@ -1,0 +1,24 @@
+{
+  "results": [
+    {
+      "id": "m9",
+      "title": "Example Movie",
+      "year": 1987,
+      "kind": "movie"
+    },
+    {
+      "id": "m1",
+      "title": "Example Movie",
+      "year": 2020,
+      "kind": "movie",
+      "tmdb": "1001",
+      "imdb": "tt0001001"
+    },
+    {
+      "id": "s1",
+      "title": "Example Movie",
+      "year": 2020,
+      "kind": "series"
+    }
+  ]
+}

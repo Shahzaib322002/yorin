@@ -33,6 +33,7 @@ export const tauriTrackingApi: TrackingApi = {
   discoverRows: (mode) => cast(commands.discoverRows(mode)),
   schedule: (from, days) => cast(commands.discoverSchedule(from, days)),
   because: (mode) => cast(commands.discoverBecause(mode)),
+  trending: (mode, page) => cast(commands.discoverTrending(mode, page)),
   tmdbKeySet: () => cast(commands.discoverTmdbKeySet()),
   setTmdbKey: (key) => done(commands.discoverSetTmdbKey(key)),
 

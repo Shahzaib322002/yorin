@@ -34,7 +34,10 @@ mod tests {
         assert_eq!(Project::from_build(Some("https://x.supabase.co"), Some(" ")), None);
         assert_eq!(
             Project::from_build(Some("https://x.supabase.co"), Some("k")),
-            Some(Project { url: "https://x.supabase.co", key: "k" })
+            Some(Project {
+                url: "https://x.supabase.co",
+                key: "k"
+            })
         );
     }
 }

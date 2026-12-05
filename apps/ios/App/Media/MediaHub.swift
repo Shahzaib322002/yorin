@@ -52,6 +52,12 @@ final class MediaHub {
     @ObservationIgnored let database: AppDatabase
     /// Stremio add-ons (Movies & TV), created on first use.
     @ObservationIgnored private(set) lazy var stremio = StremioHub(database: database)
+    /// Personal media servers (Jellyfin, Emby). Cheap to create: it only reads the server list.
+    @ObservationIgnored let jellyfin = JellyfinHub()
+    /// Shared folders (WebDAV, SMB). Cheap to create: it only reads the share list.
+    @ObservationIgnored let shares = ShareHub()
+    /// Nuvio-format plugins (Extensions & Add-ons › Plugins), created on first use.
+    @ObservationIgnored private(set) lazy var plugins = NuvioPlugins()
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private var managerStorage: MediaSourceManager?
     @ObservationIgnored private var startTask: Task<Void, Never>?
@@ -106,6 +112,12 @@ final class MediaHub {
     func sourceName(id: Int64) -> String {
         if id == MediaRecord.anilistSourceID {
             return AniListTitle.name
+        }
+        if let server = jellyfin.server(id) {
+            return server.name
+        }
+        if let share = shares.share(id) {
+            return share.name
         }
         return source(id: id)?.name ?? "Source not installed"
     }

@@ -239,7 +239,10 @@ private fun search(index: List<SettingsData>, searchKey: String, isLtr: Boolean)
                 if (this is Preference.PreferenceItem.InfoPreference) return false
                 val inTitle = title.contains(searchKey, true)
                 val inSummary = subtitle?.contains(searchKey, true) ?: false
-                return inTitle || inSummary
+                // A list's choices find it too ("last source" finds When I press Play).
+                val inChoices = (this as? Preference.PreferenceItem.ListPreference<*>)
+                    ?.entries?.values?.any { it.contains(searchKey, true) } ?: false
+                return inTitle || inSummary || inChoices
             }
 
             settingsData.contents.asSequence()
@@ -300,6 +303,8 @@ private val settingScreens = listOf(
     SettingsReaderScreen,
     SettingsDownloadScreen,
     SettingsTrackingScreen,
+    SettingsTorrentScreen,
+    SettingsTorBoxScreen,
     SettingsBrowseScreen,
     SettingsDataScreen,
     SettingsSecurityScreen,

@@ -1,20 +1,33 @@
 import { goto } from '$app/navigation';
 import { untrack } from 'svelte';
-import { errorText } from '$lib/api';
+import { api, errorText } from '$lib/api';
 import { commands, type TorrentStatus } from '$lib/ipc/bindings';
 import { mediaApi } from '$lib/media';
 import { formatSpeed, mediaHref } from '$lib/media/format';
 import { audioPreference } from '$lib/media/languages';
+import {
+  decidePlayPress,
+  failedNote,
+  rememberedIn,
+  resolveRemembered,
+  type RememberedSource,
+} from '$lib/media/picker';
 import { streamMemory } from '$lib/media/stream-memory.svelte';
-import { byRank, streamBadge } from '$lib/media/streams';
+import { byRank, formatSize, streamBadge } from '$lib/media/streams';
 import type {
   Episode,
   PlaybackSession,
   PlayIntro,
   ProgressReport,
   StreamOption,
+  StreamProvider,
+  SubtitleCatFile,
+  SubtitleCatRelease,
   SubtitleOption,
 } from '$lib/media/types';
+import { downloads } from '$lib/downloads/store.svelte';
+import { ui } from '$lib/stores/ui.svelte';
+import { SUBTITLE_FILE_EXTS } from './subtitle-langs';
 import { isTauri } from '$lib/platform';
 import { settings } from '$lib/settings/settings.svelte';
 import { libraryTitle } from '$lib/tracking/titles';
@@ -33,6 +46,23 @@ import {
 } from './logic';
 import { knownDuration, PlayerModel, type Engine } from './model.svelte';
 import { audioChoice, pickRememberedAudio, pickSubtitle, playMemory, subtitleChoice } from './play-memory';
+import {
+  classifyFailure,
+  didStart,
+  newAttempts,
+  p2pLoadingLine,
+  p2pRetryStep,
+  p2pStartCheck,
+  P2P_STALL_MS,
+  retryNotice,
+  sameSourceOrder,
+  sameSourcePick,
+  startDeadlineMs,
+  traitOf,
+  type P2PAttempts,
+  type P2PFailure,
+  type StreamTrait,
+} from './p2p-continuity';
 import type { PlayRequest } from './types';
 
 /** This webview is the always-on-top pop-out window (`/watch?…&popout=1`, plan §1.5). */
@@ -40,8 +70,11 @@ export const isPopout = typeof window !== 'undefined' && /[?&]popout(=|&|$)/.tes
 
 export type PlaybackMode = 'off' | 'full' | 'mini';
 
-/** Torrent streams: this long without playing (or stalled) with no new data moves on to the next stream. */
-const P2P_PATIENCE_MS = 20_000;
+/**
+ * Torrent streams: stalled this long with no new data moves on. A start gets the torrent deadline instead
+ * (`startDeadlineMs`: 100 s for torrent info and peers), whatever started it.
+ */
+const P2P_PATIENCE_MS = P2P_STALL_MS;
 
 /** The P2P chip: "P2P · 12 peers · 2.4 MB/s · 37%", or the phase while there is nothing to count. */
 export function p2pLine(t: TorrentStatus | null): string {
@@ -112,7 +145,19 @@ export type StartOptions = {
   at?: number | null;
   /** `hls.js` forces the webview engine (`?engine=hls.js`). */
   engine?: string | null;
+  /**
+   * Play was pressed somewhere (a Continue watching card, Recents, the tray) rather than a stream picked:
+   * `play` follows Settings › When I press Play, `ask` opens Where to watch (the secondary action).
+   */
+  press?: 'play' | 'ask' | null;
+  /** The title (Where to watch remembers the pick for it). */
+  mediaId?: number | null;
 };
+
+/** Where to watch over the player: what it is for, the note on top, and whether a lone stream just plays. */
+export type AskSheet = { mediaId: number; note: string | null; autoplay: boolean };
+
+type PressOutcome = { kind: 'play'; stream: StreamOption } | { kind: 'ask'; note?: string };
 
 /**
  * The one playback of this window, outside any page (plan §3.3): the media flow that used to live in `/watch`
@@ -120,20 +165,41 @@ export type StartOptions = {
  * media keys) plus where it shows. `full` is the `/watch` route; `mini` is the corner player over the rest of the
  * app (`MiniPlayer`), so playback survives navigation. The `<video>` for hls.js and the native mpv surface are owned
  * by `PlaybackHost` in the root layout and never move in the DOM (a removed video element stops). Torrent (P2P)
- * streams add a status poll (the chip: peers, speed, downloaded) and the batch 5 rule: 20 s without playing or while
- * stalled, with no new data, moves on to the next stream; streams that can't start ("Needs a VPN") are skipped.
+ * streams add a status poll (the chip: peers, speed, downloaded) and `p2p-continuity.ts`: a start gets 100 s for
+ * torrent info and peers, then the same torrent once more from scratch, then the add-on's next torrents (3 at most),
+ * then other sources; 20 s stalled mid-way with no new data moves on; the next episode keeps the add-on and kind.
  */
 class Playback {
   mode = $state<PlaybackMode>('off');
   episodeId = $state(0);
   category = $state<'sub' | 'dub' | null>(null);
   session = $state<PlaybackSession | null>(null);
+  /** Providers the Sources panel is still waiting for (Play starts with the best stream so far). */
+  sourcesPending = $state<{ id: string; name: string }[]>([]);
+  /** Providers that answered, for the Sources panel's errors and Retry. */
+  sourceProviders = $state<StreamProvider[]>([]);
+  #sourcesFor = 0;
   fatal = $state<string | null>(null);
+  /**
+   * Where to watch over the player (`/watch` shows the sheet): Play pressed with "Always ask", a card's "Where to
+   * watch…", or "Continue with last source" when the title has none, it has no stream for the episode or it
+   * couldn't play (the note says which).
+   */
+  ask = $state<AskSheet | null>(null);
+  /** Started on the title's last source by "Continue with last source": failing to start asks, never moves on. */
+  #lastSource: (RememberedSource & { mediaId: number }) | null = null;
   engineKind = $state<'mpv' | 'hls.js'>('hls.js');
   episodes = $state<Episode[]>([]);
   extraSubs = $state<SubtitleOption[]>([]);
   moreSubs = $state<SubtitleOption[] | null>(null);
   moreLoading = $state(false);
+  /** SubtitleCat: the releases found for this episode, and each opened release's languages (or its error). */
+  catReleases = $state<SubtitleCatRelease[] | null>(null);
+  catLoading = $state(false);
+  catError = $state<string | null>(null);
+  catFiles = $state<Record<string, SubtitleCatFile[] | 'loading' | { error: string }>>({});
+  /** A subtitle being loaded ("Custom · Sintel.en"), for the panel's spinner. */
+  subBusy = $state<string | null>(null);
   notice = $state<string | null>(null);
   segments = $state<Segment[]>([]);
   resumePending = $state(false);
@@ -202,6 +268,16 @@ class Playback {
   #p2pHave = -1;
   #p2pProgressAt = 0;
   #p2pWaitingSince: number | null = null;
+  /** When the playing torrent started (its deadline counts from here). */
+  #p2pStartedAt = 0;
+  /** The session the torrent clock above belongs to. */
+  #p2pFor: string | null = null;
+  /** The player gave up on a torrent that was still starting: opened again once data arrives. */
+  p2pHolding = $state(false);
+  /** A P2P retry or switch is under way (the poll must not start another). */
+  #p2pBusy = false;
+  /** This episode's torrents per add-on and whether its one retry was used. */
+  #attempts: P2PAttempts = newAttempts();
 
   get active() {
     return this.mode !== 'off';
@@ -210,6 +286,10 @@ class Playback {
     return settings.value.player;
   }
   isMovie = $derived(this.session?.kind === 'movie');
+  /** The loading screen's line while a torrent starts: "Getting torrent info…" → "Finding peers (3)…" → "Buffering…". */
+  p2pLoading = $derived(
+    this.session?.stream.p2p && this.model.phase !== 'ready' ? p2pLoadingLine(this.p2p, formatSize) : null,
+  );
   #durMs = $derived(this.model.duration * 1000);
   #endMs = $derived(endingStart(this.segments));
   marks = $derived(
@@ -248,7 +328,6 @@ class Playback {
     !!this.session &&
       [this.session.stream, ...this.session.alternatives].some((s) => s.kind === 'dub' || s.kind === 'sub'),
   );
-  ordered = $derived([...this.episodes].sort((a, b) => a.season - b.season || a.number - b.number));
   /** The series title as shown (English for anime when "English titles" is on). */
   titleOf = (s: PlaybackSession) => libraryTitle(s.title, s.kind);
   seriesTitle = $derived(this.session ? this.titleOf(this.session) : '');
@@ -310,9 +389,15 @@ class Playback {
         untrack(() => (this.p2p = null));
         if (!s?.stream.p2p || !isTauri) return;
         const id = s.sessionId;
-        this.#p2pHave = -1;
-        this.#p2pProgressAt = Date.now();
-        this.#p2pWaitingSince = null;
+        // A new torrent starts its clock; the same session with new alternatives (late live results) keeps it.
+        if (this.#p2pFor !== id) {
+          this.#p2pFor = id;
+          this.#p2pHave = -1;
+          this.#p2pProgressAt = Date.now();
+          this.#p2pWaitingSince = null;
+          this.#p2pStartedAt = Date.now();
+          untrack(() => (this.p2pHolding = false));
+        }
         let gone = false;
         const poll = async () => {
           const st = await commands.mediaTorrentStatus(id).catch(() => null);
@@ -368,11 +453,102 @@ class Playback {
     this.category = o.category ?? null;
     this.episodes = [];
     this.mode = 'full';
+    this.ask = null;
+    this.#lastSource = null;
     if (!o.episodeId) {
       this.fatal = 'No episode to play';
       return;
     }
-    await this.#load(o.episodeId, o.streamId ?? null, o.at ?? null);
+    if (o.press && !o.streamId && o.mediaId) {
+      await this.#press(o.episodeId, o.mediaId, o.press, o.at ?? null, token);
+      return;
+    }
+    await this.#load(o.episodeId, o.streamId ?? null, o.at ?? null, token);
+  }
+
+  /**
+   * Play pressed (Settings › When I press Play): the best stream, Where to watch, or the title's last source's best
+   * stream for the episode (`decidePlayPress`). A downloaded episode always plays its copy.
+   */
+  async #press(id: number, mediaId: number, press: 'play' | 'ask', at: number | null, token: number) {
+    const behavior = press === 'ask' ? 'ask' : this.prefs.playPress;
+    const offline = downloads.of('episode', id)?.state === 'done';
+    if (behavior === 'best' || (press === 'play' && offline)) return this.#load(id, null, at, token);
+    this.episodeId = id;
+    this.#fetchIntro(id);
+    if (behavior === 'ask') {
+      this.ask = { mediaId, note: null, autoplay: press === 'play' };
+      return;
+    }
+    const free = await this.#freeSpace();
+    if (token !== this.#token) return;
+    const outcome = await this.#lastSourceStream(id, streamMemory.lastTrait(mediaId), free);
+    if (token !== this.#token) return;
+    if (outcome.kind === 'ask') {
+      this.ask = { mediaId, note: outcome.note ?? null, autoplay: !outcome.note };
+      return;
+    }
+    this.#lastSource = { id: outcome.stream.providerId, name: outcome.stream.providerName, mediaId };
+    await this.#load(id, outcome.stream.id, at, token);
+  }
+
+  /**
+   * The title's last source's best stream for the episode, decided as soon as that source has answered: the one
+   * closest to the stream that played last (same kind, resolution, group, size; P2P included), else its best.
+   */
+  #lastSourceStream(id: number, last: StreamTrait | null, free: number | null): Promise<PressOutcome> {
+    return new Promise((resolve) => {
+      let done = false;
+      const settle = (o: PressOutcome) => {
+        if (done) return;
+        done = true;
+        resolve(o);
+      };
+      void mediaApi
+        .streamsLive(id, this.category, this.audioPref, (list) => {
+          if (done) return;
+          const remembered = rememberedIn(list);
+          if (remembered === 'waiting') return;
+          const d = decidePlayPress('continue', remembered);
+          if (d.kind !== 'source') return settle({ kind: 'ask' });
+          const near =
+            last && last.providerId === d.source.id ? sameSourcePick(list.streams, last, free) : null;
+          settle(near ? { kind: 'play', stream: near } : resolveRemembered(list.streams, d.source));
+        })
+        .then(
+          () => settle({ kind: 'ask' }),
+          () => settle({ kind: 'ask' }),
+        );
+    });
+  }
+
+  /** Where to watch answered: plays the pick (`null`: Play's own pick, nothing to choose between). */
+  chooseFromSheet(stream: StreamOption | null) {
+    this.ask = null;
+    this.#lastSource = null;
+    void this.#load(this.episodeId, stream?.id ?? null, null, this.#token);
+  }
+
+  /** The title's last source couldn't start: Where to watch with the note, never another source in its place. */
+  #askInstead() {
+    const last = this.#lastSource;
+    if (!last) return;
+    this.#lastSource = null;
+    const s = this.session;
+    if (s) void mediaApi.endSession(s.sessionId);
+    this.session = null;
+    void this.model.close();
+    this.ask = { mediaId: last.mediaId, note: failedNote(last.name), autoplay: false };
+  }
+
+  /**
+   * A stream answered after a newer start or a stop took over (the user left while it loaded, or a slow close
+   * finished late): it must not come back to life with nothing on screen. Ends that session; true = drop it.
+   */
+  #stale(token: number, s: PlaybackSession): boolean {
+    if (token === this.#token) return false;
+    void mediaApi.endSession(s.sessionId);
+    return true;
   }
 
   #request(s: PlaybackSession, start: number | null): PlayRequest {
@@ -402,8 +578,12 @@ class Playback {
       this.#fired = new Set();
       this.#everPlayed = false;
       this.#tried = new Set([s.stream.id]);
+      this.#attempts = newAttempts();
       this.extraSubs = [];
       this.moreSubs = null;
+      this.catReleases = null;
+      this.catError = null;
+      this.catFiles = {};
       this.cancelCountdown();
     }
     this.segments = sanitize(
@@ -440,8 +620,10 @@ class Playback {
       this.#delayFor = s.mediaId;
       this.model.subDelay = playMemory.get(s.mediaId)?.subDelay ?? 0;
     }
+    if (s.stream.p2p) this.#attempts = didStart(this.#attempts, s.stream.id, traitOf(s.stream).provider);
+    if (!s.offline) streamMemory.rememberTrait(s.mediaId, traitOf(s.stream));
     streamMemory.record(s.mediaId, s.episodeId, [s.stream, ...s.alternatives]);
-    // Played once: the next Play of this title starts at once ("Show the stream list: first time per title").
+    // Played once: the title's stream memory knows it.
     streamMemory.markPicked(s.mediaId);
     clearTimeout(this.#langNoticeTimer);
     this.langNotice = s.languageNotice ?? null;
@@ -461,10 +643,11 @@ class Playback {
     );
   }
 
-  async #load(id: number, streamId: string | null, start: number | null = null) {
+  async #load(id: number, streamId: string | null, start: number | null = null, token = this.#token) {
     this.#fetchIntro(id);
     try {
       const s = await mediaApi.play(id, streamId, this.category, undefined, this.audioPref);
+      if (this.#stale(token, s)) return;
       if (this.session && this.session.sessionId !== s.sessionId)
         void mediaApi.endSession(this.session.sessionId);
       this.episodeId = id;
@@ -473,14 +656,45 @@ class Playback {
         url.searchParams.set('episode', String(id));
         url.searchParams.delete('stream');
         url.searchParams.delete('t');
+        url.searchParams.delete('press');
+        url.searchParams.delete('media');
         history.replaceState(history.state, '', url);
       }
       await this.#begin(s, start, true);
+      this.refreshSources();
       if (!this.episodes.length || this.episodes[0]?.mediaId !== s.mediaId)
         void mediaApi.episodes(s.mediaId).then((e) => (this.episodes = e));
     } catch (e) {
-      this.fatal = errorText(e);
+      if (this.#lastSource && token === this.#token) this.#askInstead();
+      else this.fatal = errorText(e);
     }
+  }
+
+  /**
+   * Fills the Sources panel as providers answer: Play started with the best stream it had, so the others arrive
+   * here (the core remembers answers for a few minutes, so those already in come back at once). Also Retry.
+   */
+  refreshSources() {
+    const s = this.session;
+    if (!s) return;
+    const run = ++this.#sourcesFor;
+    const same = (a: StreamOption, b: StreamOption) =>
+      a.id === b.id ||
+      (a.providerId === b.providerId && a.raw === b.raw && a.quality === b.quality && a.label === b.label);
+    void mediaApi
+      .streamsLive(s.episodeId, this.category, this.audioPref, (list) => {
+        const now = this.session;
+        if (run !== this.#sourcesFor || !now || now.episodeId !== s.episodeId) return;
+        this.sourcesPending = list.complete ? [] : list.pending;
+        this.sourceProviders = list.providers;
+        const others = list.streams.filter((x) => !same(x, now.stream));
+        // Never fewer than Play already knew (a retry starts empty).
+        if (others.length >= now.alternatives.length || list.complete)
+          this.session = { ...now, alternatives: others };
+      })
+      .catch(() => {
+        if (run === this.#sourcesFor) this.sourcesPending = [];
+      });
   }
 
   /**
@@ -564,12 +778,30 @@ class Playback {
   #failover() {
     const s = this.session;
     if (!s || this.#everPlayed) return;
+    // A torrent: the player may give up while the torrent still starts. It keeps its deadline (opened again once
+    // data arrives); past it, or when the engine failed, the retry rule decides.
+    if (s.stream.p2p && !s.offline) {
+      const starting = Date.now() - this.#p2pStartedAt < startDeadlineMs(true, P2P_PATIENCE_MS);
+      if (this.p2p?.phase !== 'failed' && starting) {
+        this.p2pHolding = true;
+        return;
+      }
+      void this.#p2pFail(this.#p2pFailure());
+      return;
+    }
+    // "Continue with last source" never moves to another source: Where to watch says it couldn't play.
+    if (this.#lastSource) {
+      this.#askInstead();
+      return;
+    }
     // The downloaded copy didn't play: ask the source once (iOS batch 5), then the usual failover.
     if (s.offline) {
       this.flash("The download didn't play. Trying online…");
+      const token = this.#token;
       void (async () => {
         try {
           const next = await mediaApi.play(this.episodeId, null, this.category, true, this.audioPref);
+          if (this.#stale(token, next)) return;
           void mediaApi.endSession(s.sessionId);
           await this.#begin(next, null, false);
         } catch (e) {
@@ -588,15 +820,123 @@ class Playback {
     void this.switchStream(next, false);
   }
 
-  /** The best stream not tried yet that can start now (a torrent without the VPN it needs can't). */
-  #nextStream(s: PlaybackSession): StreamOption | undefined {
-    return [...s.alternatives].sort(byRank).find((a) => !this.#tried.has(a.id) && !a.blocked);
+  /**
+   * The best stream not tried yet that can start now (a torrent without the VPN it needs can't). After a torrent
+   * failed, no other torrent starts on its own (`noP2P`).
+   */
+  #nextStream(s: PlaybackSession, noP2P = false): StreamOption | undefined {
+    return [...s.alternatives]
+      .sort(byRank)
+      .find((a) => !this.#tried.has(a.id) && !a.blocked && !(noP2P && a.p2p));
   }
 
-  /** The 20 s rule for torrents: never started, or stalled with no new data → the next stream. */
+  async #freeSpace(): Promise<number | null> {
+    if (!isTauri) return null;
+    return commands.torrentFreeSpace().catch(() => null);
+  }
+
+  /** Why the playing torrent failed, from the engine's status. */
+  #p2pFailure(): P2PFailure {
+    const st = this.p2p;
+    if (st?.phase === 'failed') return classifyFailure(st.error);
+    return !st?.len || !st.peers ? 'no-peers' : 'other';
+  }
+
+  /**
+   * A torrent failed (rule 3): the same one again from scratch (no peers, once per episode), the add-on's next
+   * torrent that fits, then other sources (`#p2pFallBack`).
+   */
+  async #p2pFail(failure: P2PFailure) {
+    const id = this.session?.sessionId;
+    if (!id || this.#p2pBusy) return;
+    this.#p2pBusy = true;
+    try {
+      const free = await this.#freeSpace();
+      // The same session (late live results may have replaced its alternatives meanwhile).
+      const s = this.session;
+      if (!s || s.sessionId !== id) return;
+      const candidates = sameSourceOrder([...s.alternatives].sort(byRank), traitOf(s.stream), free);
+      const step = p2pRetryStep({ failed: s.stream, failure, attempts: this.#attempts, candidates, free });
+      const notice = retryNotice(step, s.stream.providerName);
+      if (step.kind === 'retry') {
+        this.#attempts = { ...this.#attempts, retried: true };
+        if (notice) this.flash(notice, 8000);
+        await this.#restartTorrent(s);
+      } else if (step.kind === 'next') {
+        this.#tried.add(step.stream.id);
+        if (notice) this.flash(notice, 8000);
+        await this.switchStream(step.stream, true, true);
+      } else this.#p2pFallBack(s, failure);
+    } finally {
+      this.#p2pBusy = false;
+    }
+  }
+
+  /** The add-on is done: other sources as before (never another torrent on its own); the source lock asks. */
+  #p2pFallBack(s: PlaybackSession, failure: P2PFailure) {
+    if (this.#lastSource && !this.#everPlayed) {
+      this.#askInstead();
+      return;
+    }
+    const why =
+      failure === 'no-peers'
+        ? 'no peers'
+        : failure === 'no-space'
+          ? 'not enough free space'
+          : failure === 'blocked'
+            ? (this.p2p?.error ?? s.stream.blocked ?? "torrents can't start")
+            : this.#everPlayed
+              ? 'it stalled'
+              : (this.p2p?.error ?? "it didn't start");
+    const next = this.#nextStream(s, true);
+    if (!next) {
+      if (!this.#everPlayed)
+        this.fatal =
+          failure === 'no-peers'
+            ? 'This torrent isn’t getting any data (no peers). Try another stream.'
+            : `P2P failed: ${why}. Try another stream.`;
+      else this.flash(`P2P failed: ${why}. Try another stream.`, 8000);
+      return;
+    }
+    this.#tried.add(next.id);
+    this.flash(`P2P failed: ${why} · trying ${next.providerName} ${next.quality}…`);
+    void this.switchStream(next, true);
+  }
+
+  /** "No peers yet · retrying…": the torrent closes (its data goes), then the same stream opens again. */
+  async #restartTorrent(s: PlaybackSession) {
+    const token = this.#token;
+    const pos = this.#everPlayed ? this.model.livePosition() : null;
+    try {
+      this.session = null;
+      await this.model.close();
+      await mediaApi.endSession(s.sessionId);
+      if (token !== this.#token) return;
+      const again = await mediaApi.play(
+        this.episodeId,
+        s.stream.id,
+        this.category,
+        undefined,
+        this.audioPref,
+      );
+      if (this.#stale(token, again)) return;
+      await this.#begin(again, pos, false);
+      this.refreshSources();
+    } catch (e) {
+      if (token === this.#token) {
+        if (this.#lastSource) this.#askInstead();
+        else this.fatal = errorText(e);
+      }
+    }
+  }
+
+  /**
+   * The torrent watch, every poll: a start gets the torrent deadline (100 s) while data may still come; the engine
+   * failing or the deadline passing goes to the retry rule. Once it played, 20 s stalled with no new data moves on.
+   */
   #p2pWatch(st: TorrentStatus | null) {
     const s = this.session;
-    if (!st || !s || this.fatal) return;
+    if (!st || !s || this.fatal || this.#p2pBusy) return;
     const now = Date.now();
     const have = st.have ?? 0;
     if (have > this.#p2pHave) {
@@ -606,6 +946,25 @@ class Playback {
     // Paused on purpose (the VPN dropped) or all here: nothing to fail over from.
     if (st.phase === 'vpn-lost' || st.phase === 'complete' || st.phase === 'paused') {
       this.#p2pWaitingSince = null;
+      return;
+    }
+    if (!this.#everPlayed) {
+      // The player gave up while the torrent was starting: now that data comes, open it again.
+      if (this.p2pHolding && this.model.phase === 'error' && st.phase === 'streaming' && have > 0) {
+        this.p2pHolding = false;
+        void this.model.open(this.#engine(), this.#request(s, null));
+        return;
+      }
+      const failure = p2pStartCheck({
+        startedAt: this.#p2pStartedAt,
+        now,
+        progressAt: this.#p2pProgressAt,
+        engineError: st.phase === 'failed' ? (st.error ?? null) : undefined,
+        playerError: this.model.phase === 'error',
+        peers: st.peers,
+        len: st.len,
+      });
+      if (failure) void this.#p2pFail(failure);
       return;
     }
     const waiting = this.model.phase === 'loading' || this.model.buffering;
@@ -618,31 +977,28 @@ class Playback {
       now - this.#p2pWaitingSince >= P2P_PATIENCE_MS && now - this.#p2pProgressAt >= P2P_PATIENCE_MS;
     if (st.phase !== 'failed' && !stuck) return;
     this.#p2pWaitingSince = null;
-    if (!this.#everPlayed) {
-      this.#failover();
-      return;
-    }
-    // Stalled mid-way: the next stream at the same position.
-    const next = this.#nextStream(s);
-    if (!next) return;
-    this.#tried.add(next.id);
-    this.flash(`The torrent stalled. Trying ${next.providerName} ${next.quality}…`);
-    void this.switchStream(next, true);
+    // Stalled mid-way: the add-on's next torrent (or another source) at the same position.
+    void this.#p2pFail(st.phase === 'failed' ? classifyFailure(st.error) : 'other');
   }
 
-  async switchStream(stream: StreamOption, keepPosition = true) {
+  /** Plays another stream of this episode; `keepLock`: the add-on's next torrent keeps "Continue with" locked. */
+  async switchStream(stream: StreamOption, keepPosition = true, keepLock = false) {
     const s = this.session;
     if (!s) return;
     const pos = keepPosition && this.#everPlayed ? this.model.livePosition() : null;
+    const token = this.#token;
     try {
+      if (!keepLock) this.#lastSource = null;
       const next = await mediaApi.play(this.episodeId, stream.id, this.category, undefined, this.audioPref);
+      if (this.#stale(token, next)) return;
       void mediaApi.endSession(s.sessionId);
       void mediaApi.rememberStream(next.mediaId, stream.providerId, stream.quality);
       const keep = this.#tried;
       await this.#begin(next, pos ?? (this.#everPlayed ? 0 : null), false);
       this.#tried = new Set([...keep, stream.id]);
     } catch (e) {
-      this.fatal = errorText(e);
+      if (keepLock && this.#lastSource) this.#askInstead();
+      else this.fatal = errorText(e);
     }
   }
 
@@ -657,9 +1013,11 @@ class Playback {
       this.flash(errorText(e));
       return;
     }
+    const token = this.#token;
     try {
       // The episode rows survive the move, so the same episode id plays on the new source.
       const next = await mediaApi.play(this.episodeId, null, this.category, undefined, this.audioPref);
+      if (this.#stale(token, next)) return;
       void mediaApi.endSession(s.sessionId);
       await this.#begin(next, pos, false);
     } catch (e) {
@@ -672,8 +1030,10 @@ class Playback {
     this.category = c;
     const pos = this.model.livePosition();
     const s = this.session;
+    const token = this.#token;
     try {
       const next = await mediaApi.play(this.episodeId, null, c, undefined, this.audioPref);
+      if (this.#stale(token, next)) return;
       void mediaApi.endSession(s.sessionId);
       await this.#begin(next, pos, false);
     } catch (e) {
@@ -681,10 +1041,43 @@ class Playback {
     }
   }
 
+  /**
+   * The next episode (Up next, autoplay, Next, the episode list): the add-on and kind that played go first, closest
+   * to the last stream (`sameSourcePick`, rule 1); Play's own order when that add-on has nothing for it.
+   */
   async playEpisode(id: number) {
     this.cancelCountdown();
+    this.#lastSource = null;
+    const token = this.#token;
+    const s = this.session;
+    const prev = s && !s.offline ? traitOf(s.stream) : null;
     await this.report('episode');
-    await this.#load(id, null);
+    const pick = prev ? await this.#sameSourceStream(id, prev) : null;
+    if (token !== this.#token) return;
+    await this.#load(id, pick?.id ?? null, null, token);
+  }
+
+  /** The episode's stream nearest `prev` from the same add-on, as soon as that add-on has answered. */
+  async #sameSourceStream(id: number, prev: StreamTrait): Promise<StreamOption | null> {
+    const free = prev.p2p ? await this.#freeSpace() : null;
+    return new Promise((resolve) => {
+      let done = false;
+      const settle = (x: StreamOption | null) => {
+        if (done) return;
+        done = true;
+        resolve(x);
+      };
+      void mediaApi
+        .streamsLive(id, this.category, this.audioPref, (list) => {
+          if (done) return;
+          const answered = list.complete || list.providers.some((p) => p.id === prev.providerId);
+          if (answered) settle(sameSourcePick(list.streams, prev, free));
+        })
+        .then(
+          () => settle(null),
+          () => settle(null),
+        );
+    });
   }
 
   goNext = () => {
@@ -725,6 +1118,70 @@ class Playback {
     }
   }
 
+  /** Every subtitle the session added (the stream's own, online, loaded files), for the panel's sections. */
+  get addedSubs(): SubtitleOption[] {
+    return [...(this.session?.subtitles ?? []), ...this.extraSubs];
+  }
+
+  /** "Load subtitle file…": the file dialog, or a path dropped on the player. Selected at once. */
+  async loadSubtitleFile(path?: string) {
+    if (!this.session) return;
+    const file = path ?? (await api.pickFile('Load subtitle file', SUBTITLE_FILE_EXTS));
+    if (!file || !this.session) return;
+    const name = file.split(/[\\/]/).pop() ?? file;
+    this.subBusy = name;
+    try {
+      const sub = await mediaApi.loadSubtitleFile(this.session.sessionId, file);
+      await this.addSubtitle(sub);
+    } catch (e) {
+      ui.toast({ title: `Couldn't load ${name}`, detail: errorText(e), tone: 'danger' });
+    } finally {
+      this.subBusy = null;
+    }
+  }
+
+  async searchSubtitleCat(query: string | null = null) {
+    if (!this.session || this.catLoading) return;
+    this.catLoading = true;
+    this.catError = null;
+    try {
+      this.catReleases = await mediaApi.subtitleCatSearch(this.session.sessionId, query);
+      // The best match opens at once, so its languages show without another click.
+      const first = this.catReleases[0];
+      if (first) void this.openCatRelease(first.url);
+    } catch (e) {
+      this.catError = errorText(e);
+      this.catReleases = [];
+    } finally {
+      this.catLoading = false;
+    }
+  }
+
+  async openCatRelease(url: string) {
+    const have = this.catFiles[url];
+    if (have && (have === 'loading' || Array.isArray(have))) return;
+    this.catFiles = { ...this.catFiles, [url]: 'loading' };
+    try {
+      const files = await mediaApi.subtitleCatFiles(url);
+      this.catFiles = { ...this.catFiles, [url]: files };
+    } catch (e) {
+      this.catFiles = { ...this.catFiles, [url]: { error: errorText(e) } };
+    }
+  }
+
+  async loadSubtitleCat(f: SubtitleCatFile) {
+    if (!this.session) return;
+    this.subBusy = `SubtitleCat · ${f.name}`;
+    try {
+      const sub = await mediaApi.subtitleCatLoad(this.session.sessionId, f);
+      await this.addSubtitle(sub);
+    } catch (e) {
+      ui.toast({ title: "Couldn't load the subtitle", detail: errorText(e), tone: 'danger' });
+    } finally {
+      this.subBusy = null;
+    }
+  }
+
   async findMoreSubtitles() {
     if (!this.session || this.moreLoading) return;
     this.moreLoading = true;
@@ -744,16 +1201,24 @@ class Playback {
     void this.model.seek(this.pill.endMs / 1000);
   };
 
-  /** Stops playback here: writes the position, ends the session, closes the engine. */
+  /**
+   * Stops playback here: writes the position, ends the session, closes the engine. The close write is awaited, and a
+   * `start` may begin meanwhile (leaving `/watch` without its close button, then Resume at once; Jellyfin's write
+   * reads the keychain and is slow): that start owns the playback then and stops this session itself, so this one
+   * lets go instead of switching the new playback "off" (its audio would play with the page opaque over the video).
+   */
   async stop(o: { quiet?: boolean } = {}) {
-    if (!o.quiet) this.#token++;
+    const token = o.quiet ? this.#token : ++this.#token;
     this.cancelCountdown();
     await this.report('close');
+    if (token !== this.#token) return;
     const s = this.session;
     if (s) void mediaApi.endSession(s.sessionId);
     this.mode = 'off';
     this.session = null;
     this.fatal = null;
+    this.ask = null;
+    this.#lastSource = null;
     this.pill = null;
     this.notice = null;
     this.langNotice = null;
@@ -878,3 +1343,6 @@ class Playback {
 }
 
 export const playback = new Playback();
+
+/** A separate playback, for tests. */
+export const createPlayback = () => new Playback();

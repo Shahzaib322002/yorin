@@ -7958,7 +7958,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-account"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -7975,7 +7975,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-backup"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "flate2",
  "serde",
@@ -7987,7 +7987,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -7997,7 +7997,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-db"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "rusqlite",
  "serde",
@@ -8008,7 +8008,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-desktop"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "bytes",
  "chrono",
@@ -8042,13 +8042,19 @@ dependencies = [
  "yorin-core",
  "yorin-db",
  "yorin-downloads",
+ "yorin-html",
+ "yorin-jellyfin",
  "yorin-js",
  "yorin-media-core",
  "yorin-media-src",
  "yorin-net",
+ "yorin-nuvio",
  "yorin-player",
+ "yorin-shares",
  "yorin-stremio",
+ "yorin-suwayomi",
  "yorin-sync",
+ "yorin-torbox",
  "yorin-torrent",
  "yorin-track",
  "zip",
@@ -8056,7 +8062,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-downloads"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "bytes",
  "futures-util",
@@ -8073,7 +8079,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-html"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "fancy-regex",
  "html5ever",
@@ -8083,8 +8089,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "yorin-jellyfin"
+version = "0.1.11"
+dependencies = [
+ "md-5",
+ "serde",
+ "serde_json",
+ "tokio",
+ "yorin-media-core",
+]
+
+[[package]]
 name = "yorin-js"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -8102,7 +8119,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-media-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -8112,7 +8129,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-media-src"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -8133,7 +8150,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-net"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -8150,8 +8167,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "yorin-nuvio"
+version = "0.1.11"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "getrandom 0.3.4",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "yorin-html",
+ "yorin-net",
+ "zip",
+]
+
+[[package]]
 name = "yorin-player"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "libloading 0.9.1",
  "objc2",
@@ -8170,8 +8206,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "yorin-shares"
+version = "0.1.11"
+dependencies = [
+ "base64 0.22.1",
+ "md-5",
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "yorin-stremio"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "futures-util",
  "md-5",
@@ -8184,8 +8232,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "yorin-suwayomi"
+version = "0.1.11"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "tokio",
+ "yorin-shares",
+]
+
+[[package]]
 name = "yorin-sync"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "flate2",
  "serde",
@@ -8195,10 +8254,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "yorin-torbox"
+version = "0.1.11"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "yorin-torrent",
+]
+
+[[package]]
 name = "yorin-torrent"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
+ "libc",
  "librqbit",
  "librqbit-core",
  "librqbit-sha1-wrapper",
@@ -8208,7 +8278,7 @@ dependencies = [
 
 [[package]]
 name = "yorin-track"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",

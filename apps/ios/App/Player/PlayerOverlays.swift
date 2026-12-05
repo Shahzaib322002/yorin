@@ -39,6 +39,20 @@ struct PlayerOverlays: View {
                 .padding(.horizontal, landscape ? 28 : 12)
                 .padding(.bottom, bottomInset)
             }
+            if let line = model.torrentLoadingLine {
+                // Under the spinner while a torrent opens, with the controls shown or not.
+                Text(line)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .offset(y: landscape ? 64 : 72)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("player.torrentLoading")
+                    .allowsHitTesting(false)
+            }
             if let prompt = model.cellularPrompt {
                 PlayerCellularCard(model: model, prompt: prompt)
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
@@ -185,9 +199,13 @@ struct PlayerDeadEndCard: View {
                     .tint(.white)
                     .foregroundStyle(.black)
                 if model.streams.count > 1 {
-                    Button("Sources") { model.open(.sources) }
+                    Button("Choose another source") { model.open(.sources) }
                         .buttonStyle(.bordered)
+                        .accessibilityIdentifier("player.deadend.sources")
                 }
+            }
+            .tint(.white)
+            HStack(spacing: 10) {
                 if let stream = model.externalStreams.first {
                     PlayerExternalMenu(model: model, stream: stream) {
                         Label("Open in…", systemImage: "arrow.up.forward.app")

@@ -203,11 +203,14 @@ public struct StremioSubtitle: Sendable, Hashable, Codable {
     public var id: String?
     public var url: String
     public var lang: String?
+    /// A name to show for it ("English", "English (forced)"), when the stream gave one (plugins do).
+    public var label: String?
 
-    public init(id: String? = nil, url: String, lang: String? = nil) {
+    public init(id: String? = nil, url: String, lang: String? = nil, label: String? = nil) {
         self.id = id
         self.url = url
         self.lang = lang
+        self.label = label
     }
 }
 
@@ -217,6 +220,10 @@ public struct StremioStream: Sendable, Hashable, Codable {
     public var ytId: String?
     public var externalUrl: String?
     public var infoHash: String?
+    /// The file to play in a torrent (`infoHash` streams).
+    public var fileIdx: Int?
+    /// Torrent peer sources: `tracker:<url>`, `dht:<hash>` or bare tracker URLs.
+    public var sources: [String]
     public var name: String?
     public var title: String?
     public var description: String?
@@ -234,6 +241,8 @@ public struct StremioStream: Sendable, Hashable, Codable {
         ytId: String? = nil,
         externalUrl: String? = nil,
         infoHash: String? = nil,
+        fileIdx: Int? = nil,
+        sources: [String] = [],
         name: String? = nil,
         title: String? = nil,
         description: String? = nil,
@@ -249,6 +258,8 @@ public struct StremioStream: Sendable, Hashable, Codable {
         self.ytId = ytId
         self.externalUrl = externalUrl
         self.infoHash = infoHash
+        self.fileIdx = fileIdx
+        self.sources = sources
         self.name = name
         self.title = title
         self.description = description
@@ -407,6 +418,8 @@ public enum StremioParser {
             ytId: StremioJSON.text(obj, "ytId"),
             externalUrl: StremioJSON.text(obj, "externalUrl"),
             infoHash: StremioJSON.text(obj, "infoHash"),
+            fileIdx: StremioJSON.int(obj, "fileIdx"),
+            sources: StremioJSON.strings(obj, "sources") ?? [],
             name: StremioJSON.text(obj, "name"),
             title: StremioJSON.text(obj, "title"),
             description: StremioJSON.text(obj, "description"),

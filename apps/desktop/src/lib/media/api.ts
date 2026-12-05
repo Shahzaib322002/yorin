@@ -12,6 +12,8 @@ import type {
   MediaSourceSettings,
   PlaybackSession,
   PlayIntro,
+  PluginRepo,
+  PluginRepoPreview,
   ProgressReport,
   StreamList,
   StremioAddon,
@@ -19,6 +21,10 @@ import type {
   SubtitleOption,
   AudioPreference,
   AniListCandidate,
+  AnimeCheck,
+  DownloadSource,
+  SubtitleCatFile,
+  SubtitleCatRelease,
   WatchChoices,
 } from './types';
 
@@ -43,6 +49,8 @@ export interface MediaApi {
 
   // Browsing a media source or the Stremio catalogs
   sourceHome(provider: string): Promise<MediaHomeRow[]>;
+  /** More of a Stremio catalog row (`catalog:…` id from `sourceHome`) from `skip`; empty at the end. */
+  catalogPage(rowId: string, skip: number): Promise<MediaCard[]>;
   search(provider: string, query: string, page: number): Promise<MediaCard[]>;
   /** Every enabled provider for the mode, one row per provider (Search screen). */
   searchAll(mode: MediaMode, query: string): Promise<MediaHomeRow[]>;
@@ -53,9 +61,17 @@ export interface MediaApi {
   installAddon(link: string): Promise<StremioAddon>;
   removeAddon(key: string): Promise<void>;
   setAddonEnabled(key: string, enabled: boolean): Promise<void>;
-  /** "Use for anime" (Anime › Sources › Add-ons). */
-  setAddonAnime(key: string, on: boolean): Promise<void>;
   reorderAddons(keys: string[]): Promise<void>;
+
+  // Plugin repositories (Nuvio format)
+  pluginRepos(): Promise<PluginRepo[]>;
+  /** The repository behind a link (a manifest.json or its folder), before adding it. */
+  previewPluginRepo(link: string): Promise<PluginRepoPreview>;
+  /** Adds (or updates) the repository and downloads its providers; a bundle adds every repository it lists. */
+  addPluginRepo(link: string): Promise<PluginRepo[]>;
+  updatePluginRepo(url: string): Promise<PluginRepo>;
+  removePluginRepo(url: string): Promise<void>;
+  setPluginEnabled(repoUrl: string, id: string, enabled: boolean): Promise<void>;
 
   // Opening a title: stores the row (not in the library) and returns its id.
   open(card: Pick<MediaCard, 'provider' | 'url' | 'title' | 'kind' | 'thumbnailUrl'>): Promise<number>;
@@ -72,6 +88,10 @@ export interface MediaApi {
   // Library
   library(mode: MediaMode): Promise<MediaLibraryEntry[]>;
   continueWatching(mode: MediaMode, limit: number): Promise<ContinueItem[]>;
+  /** The × on a Continue watching card: hidden there (history, progress and library stay) until watched again. */
+  hideContinue(mediaId: number): Promise<void>;
+  /** Undo for `hideContinue`. */
+  unhideContinue(mediaId: number): Promise<void>;
   categories(): Promise<MediaCategory[]>;
   createCategory(name: string): Promise<MediaCategory>;
   renameCategory(id: number, name: string): Promise<void>;
@@ -90,6 +110,17 @@ export interface MediaApi {
     category: 'sub' | 'dub' | null,
     audio?: AudioPreference | null,
   ): Promise<StreamList>;
+  /**
+   * The same list as providers answer: `onList` gets it at once (asked providers pending), after each answer, and
+   * last with `complete`. Each provider has 10 s; one that times out can be retried by asking again (the others'
+   * answers are remembered for a few minutes). Resolves when the lookup ends.
+   */
+  streamsLive(
+    episodeId: number,
+    category: 'sub' | 'dub' | null,
+    audio: AudioPreference | null,
+    onList: (list: StreamList) => void,
+  ): Promise<void>;
   /** Starts a session on a chosen stream (or the remembered/best one when `streamId` is null). */
   /** `online` skips the downloaded copy (after it failed to play). */
   play(
@@ -105,20 +136,47 @@ export interface MediaApi {
   reportProgress(report: ProgressReport): Promise<void>;
   /** OpenSubtitles (and other subtitle add-ons) for the session's title/episode. */
   moreSubtitles(sessionId: string): Promise<SubtitleOption[]>;
+  /** "Load subtitle file…": a .srt/.vtt/.ass/.ssa/.sub (or zipped .srt) for the session, `Custom · <name>`. */
+  loadSubtitleFile(sessionId: string, path: string): Promise<SubtitleOption>;
+  /** SubtitleCat releases for what the session plays (or for `query`). */
+  subtitleCatSearch(sessionId: string, query: string | null): Promise<SubtitleCatRelease[]>;
+  /** The languages a SubtitleCat release has as files. */
+  subtitleCatFiles(url: string): Promise<SubtitleCatFile[]>;
+  /** Downloads a SubtitleCat file into the session (`SubtitleCat · <language>`). */
+  subtitleCatLoad(sessionId: string, file: SubtitleCatFile): Promise<SubtitleOption>;
   /** Ends the session: the proxy tokens expire. */
   endSession(sessionId: string): Promise<void>;
   /** Remembers the chosen provider/quality for the title ("remembered per title"). */
   rememberStream(mediaId: number, providerId: string, quality: string | null): Promise<void>;
 
+  // Downloads ("Download from…")
+  /** The stream picked (from the last `streams` list) for an episode's download; `remember` makes its source the
+   *  title's download source. Queue the download after it. */
+  pickDownloadStream(episodeId: number, streamId: string, remember: boolean): Promise<void>;
+  downloadSource(mediaId: number): Promise<DownloadSource | null>;
+  /** "Change source": the next download asks again. */
+  forgetDownloadSource(mediaId: number): Promise<void>;
+
   // Matching (anime sources ↔ catalog entries)
-  /** Candidates for a title on a provider (search by title, ranked by TitleMatcher). */
-  matchCandidates(mediaId: number, providerId: string): Promise<MediaCard[]>;
+  /**
+   * "Not right? Choose another": the provider's search results for the title (or `query`), the best match first
+   * (an AniList title is scored against AniList's identity, `docs/anime-match.md`).
+   */
+  matchCandidates(mediaId: number, providerId: string, query: string | null): Promise<MediaCard[]>;
+  /** The user's pick; an AniList title keeps it per source, over the automatic match. */
   setMatch(mediaId: number, providerId: string, url: string): Promise<void>;
 
   // AniList-backed titles (`docs/anilist-search.md`)
   /** "Match with AniList": AniList's results for the title (or `query`), the confident match first. */
   anilistCandidates(mediaId: number, query: string | null): Promise<AniListCandidate[]>;
   linkAniList(mediaId: number, anilistId: number, malId: number | null): Promise<void>;
+  /**
+   * Is this Stremio title anime (`docs/stremio-anime-detect.md`)? Not in the library, it becomes an anime title at
+   * once; in the library as TV or movie, the answer offers "Move to Anime".
+   */
+  detectAnime(mediaId: number): Promise<AnimeCheck>;
+  /** "Move to Anime": the title becomes an anime title (progress, history and categories stay). */
+  moveToAnime(mediaId: number): Promise<void>;
   /** "Watching from": the choices and the current one (anime only). */
   watchChoices(mediaId: number): Promise<WatchChoices>;
   /** Moves the title to the choice's source, keeping progress per episode number; rejects when it isn't there. */

@@ -1,0 +1,18 @@
+[package]
+name = "yorin-shares"
+description = "Yorin's shared folders (WebDAV): share URLs, Basic auth, PROPFIND listings, the folder rules every platform shares (video files, subtitles next to them, natural sort) and titles from file names."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+base64 = "0.22"
+md-5 = "0.10"
+quick-xml = "0.42"
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

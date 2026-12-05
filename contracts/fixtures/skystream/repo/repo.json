@@ -1,0 +1,11 @@
+{
+  "name": "Yorin Test SkyStream",
+  "packageName": "test.yorin.sky",
+  "description": "Synthetic SkyStream plugins for Yorin's tests",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://sky.example.test/repo/dist/plugins.json",
+    "https://sky.example.test/repo/dist/missing.json",
+    "dist/more.json"
+  ]
+}

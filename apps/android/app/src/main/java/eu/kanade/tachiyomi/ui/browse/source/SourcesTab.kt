@@ -19,6 +19,8 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.servers.ConnectedServersSection
+import mihon.feature.media.servers.ServerScope
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.FilterList
@@ -70,6 +72,7 @@ fun Screen.sourcesTab(): TabContent {
                 },
                 onClickPin = viewModel::togglePin,
                 onLongClickItem = viewModel::showSourceDialog,
+                servers = { ConnectedServersSection(ServerScope.MANGA) },
             )
 
             state.dialog?.let { dialog ->

@@ -1,0 +1,102 @@
+{
+  "name": "Yorin Test Plugins",
+  "version": "1.0.0",
+  "description": "Synthetic providers for the shared Nuvio-format tests. Every host is under example.test.",
+  "author": "Yorin",
+  "scrapers": [
+    {
+      "id": "example-json",
+      "name": "Example JSON",
+      "description": "A JSON API with request headers for playback.",
+      "version": "1.0.0",
+      "author": "Yorin",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-json.js",
+      "enabled": true,
+      "logo": "https://repo.example.test/logos/json.png",
+      "contentLanguage": ["en"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "example-html",
+      "name": "Example HTML",
+      "description": "An HTML page read with cheerio, an AES payload opened with CryptoJS.",
+      "version": "1.2.0",
+      "author": "Yorin",
+      "supportedTypes": ["movie", "series"],
+      "filename": "/providers/example-html.js",
+      "enabled": true,
+      "contentLanguage": ["en"],
+      "supportedFormats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "example-torrent",
+      "name": "Example Torrent",
+      "description": "Magnet links and info hashes.",
+      "version": "1.0.0",
+      "author": "Yorin",
+      "supportedTypes": ["movie"],
+      "filename": "providers/example-torrent.js",
+      "enabled": true
+    },
+    {
+      "id": "example-throws",
+      "name": "Example Throws",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-throws.js",
+      "enabled": true
+    },
+    {
+      "id": "example-slow",
+      "name": "Example Slow",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-slow.js",
+      "enabled": true
+    },
+    {
+      "id": "example-loop",
+      "name": "Example Loop",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-loop.js",
+      "enabled": true
+    },
+    {
+      "id": "example-junk",
+      "name": "Example Junk",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-junk.js",
+      "enabled": true
+    },
+    {
+      "id": "example-sandbox",
+      "name": "Example Sandbox",
+      "description": "Reports what the sandbox lets it see.",
+      "version": "1.0.0",
+      "supportedTypes": ["movie"],
+      "filename": "providers/example-sandbox.js",
+      "enabled": true
+    },
+    {
+      "id": "example-off",
+      "name": "Example Off",
+      "description": "Turned off by the repository: stays off.",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-json.js",
+      "enabled": false
+    },
+    {
+      "id": "example-mobile-only",
+      "name": "Example Mobile Only",
+      "version": "1.0.0",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/example-json.js",
+      "enabled": true,
+      "supportedPlatforms": ["android", "ios"]
+    }
+  ]
+}

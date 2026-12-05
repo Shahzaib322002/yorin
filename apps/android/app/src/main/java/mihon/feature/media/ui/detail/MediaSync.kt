@@ -7,8 +7,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubDubChoice
+import mihon.feature.media.jellyfin.JellyfinProvider
+import mihon.feature.media.jellyfin.JellyfinRules
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaSourceInfo
 import mihon.feature.media.stremio.StremioRef
@@ -31,7 +34,8 @@ class MediaSync(
 ) {
 
     /**
-     * Inserts or refreshes the entry and its episodes. [favorite] null keeps the stored value.
+     * Inserts or refreshes the entry and its episodes. [favorite] null keeps the stored value. [kind] overrides the
+     * source's kind; a Stremio title stored as anime (docs/stremio-anime-detect.md) stays anime.
      * @return the stored entry.
      */
     suspend fun store(
@@ -42,11 +46,14 @@ class MediaSync(
         episodes: List<RemoteEpisode>,
         favorite: Boolean? = null,
         now: Long = System.currentTimeMillis(),
+        kind: MediaKind? = null,
     ): Media {
         val existing = mediaRepository.getByUrlAndSourceId(url, sourceId)
         val base = existing ?: Media.create(sourceId, url, detail.item.title.ifBlank { url })
         val updated = base.copy(
-            kind = kindOf(info, detail.item.type),
+            kind = kind
+                ?: existing?.kind?.takeIf { it == MediaKind.ANIME && sourceId == MediaSources.STREMIO_ID }
+                ?: kindOf(info, detail.item.type),
             title = detail.item.title.ifBlank { base.title },
             description = detail.description ?: base.description,
             genre = detail.genres.ifEmpty { detail.item.genres }.ifEmpty { base.genre },
@@ -65,15 +72,32 @@ class MediaSync(
             updated
         }
         syncEpisodes(media.id, episodes, now)
+        mergeServerState(media.id, episodes)
         listOfNotNull(
             detail.malId?.let { "mal" to it.toString() },
             detail.anilistId?.let { "anilist" to it.toString() },
             detail.tmdbId?.let { "tmdb" to it.toString() },
             detail.raw.string("imdbId")?.let { "imdb" to it },
+            detail.raw.string("tvdbId")?.let { "tvdb" to it },
             StremioRef.parse(url)?.takeIf { sourceId == MediaSources.STREMIO_ID }
                 ?.let { MediaExternalId.STREMIO_PREFIX + it.type to it.id },
         ).forEach { (provider, id) -> mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, id)) }
         return media
+    }
+
+    /** A media server keeps the watch state: its positions and watched marks are merged in (seen is never undone). */
+    private suspend fun mergeServerState(mediaId: Long, remote: List<RemoteEpisode>) {
+        val server = remote.filter { it.raw.containsKey(JellyfinProvider.SERVER_PLAYED) }.associateBy { it.url }
+        if (server.isEmpty()) return
+        episodeRepository.getByMediaId(mediaId).forEach { stored ->
+            val episode = server[stored.url] ?: return@forEach
+            val played = (episode.raw[JellyfinProvider.SERVER_PLAYED] as? JsonPrimitive)?.booleanOrNull ?: false
+            val position = (episode.raw[JellyfinProvider.SERVER_POSITION] as? JsonPrimitive)?.longOrNull ?: 0
+            val (seen, merged) = JellyfinRules.mergeWatchState(stored.seen, stored.positionMs, played, position)
+            if (seen != stored.seen || merged != stored.positionMs) {
+                episodeRepository.updateProgress(stored.id, seen, merged, stored.durationMs)
+            }
+        }
     }
 
     /**

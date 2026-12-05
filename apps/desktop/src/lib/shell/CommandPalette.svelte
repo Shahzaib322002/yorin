@@ -2,21 +2,84 @@
   import { goto } from '$app/navigation';
   import Icon from '$lib/ds/components/Icon.svelte';
   import Kbd from '$lib/ds/components/Kbd.svelte';
+  import Toggle from '$lib/ds/components/Toggle.svelte';
   import { fadeFast, pop } from '$lib/ds/components/motion';
   import { buildCommands, type Command } from '$lib/commands';
   import Cover from '$lib/manga/Cover.svelte';
   import { keys } from '$lib/keys/scopes.svelte';
-  import { fuzzyFilter } from '$lib/palette/fuzzy';
+  import { mangaHref } from '$lib/manga/stores.svelte';
+  import { openCard } from '$lib/media/open';
+  import { fuzzyFilter, fuzzyScore } from '$lib/palette/fuzzy';
+  import type { SearchHit, SearchSection } from '$lib/search/grouping';
+  import { globalSearch } from '$lib/search/store.svelte';
   import { ui } from '$lib/stores/ui.svelte';
 
-  /** ⌘K: one fuzzy list over navigation, library titles, settings pages and actions. `>` limits to actions. */
+  /**
+   * ⌘K: one list over navigation, settings pages and actions, plus a global search — your library (manga,
+   * anime, movies, TV) at once and every online provider and manga source once typing pauses, split by type
+   * like Stremio (In your library, Movies, TV shows, Anime, Manga) with "See all" into the Search page.
+   * `>` limits to actions. Recent searches show while the field is empty.
+   */
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLDivElement>();
   let active = $state(0);
   let recent = $state<string[]>([]);
 
+  type Row = { c: Command; group: string; see?: boolean };
+  const PER_SECTION = 5;
+
   const all = $derived(ui.paletteOpen ? buildCommands() : []);
-  const results = $derived.by(() => {
+  const typed = $derived(ui.paletteQuery.trim());
+  const online = $derived(!!typed && !typed.startsWith('>'));
+
+  // Library at once; online providers after a pause.
+  $effect(() => {
+    if (!ui.paletteOpen || !online) return;
+    const term = typed;
+    void globalSearch.searchLibrary(term);
+    const t = setTimeout(() => void globalSearch.run(term), 450);
+    return () => clearTimeout(t);
+  });
+
+  function hitCommand(h: SearchHit, group: string): Command {
+    return {
+      id: `hit-${h.key}`,
+      group: group as Command['group'],
+      label: h.title,
+      hint: h.caption ?? undefined,
+      icon: 'search',
+      thumb: h.thumb,
+      run: ({ goto }) => {
+        globalSearch.remember(typed);
+        if (h.type === 'media') void openCard(h.card);
+        else if (h.type === 'manga') void goto(mangaHref(h.manga.id));
+        else void goto(h.href);
+      },
+    };
+  }
+
+  function seeAll(section: SearchSection | null, count: number): Row {
+    const type = section ? `&type=${section.id}` : '';
+    const label = section
+      ? `See all ${count} ${section.id === 'library' ? 'in your library' : section.label.toLowerCase()}`
+      : `Search everything for “${typed}”`;
+    return {
+      group: section?.label ?? 'Search',
+      see: true,
+      c: {
+        id: `see-${section?.id ?? 'all'}`,
+        group: 'Actions',
+        label,
+        icon: section ? 'forward' : 'search',
+        run: ({ goto }) => {
+          globalSearch.remember(typed);
+          void goto(`/search?q=${encodeURIComponent(typed)}${type}&scope=all`);
+        },
+      },
+    };
+  }
+
+  const results = $derived.by((): Row[] => {
     const q = ui.paletteQuery;
     const actionsOnly = q.startsWith('>');
     const query = actionsOnly ? q.slice(1) : q;
@@ -30,9 +93,25 @@
         .slice(0, 40)
         .map((c) => ({ c, group: rec.includes(c) && !actionsOnly ? 'Recent' : c.group }));
     }
-    return fuzzyFilter(pool, query, (c) => `${c.label} ${c.keywords ?? ''} ${c.hint ?? ''}`)
-      .slice(0, 40)
+    // Library titles come from the search below (with the other types), not as commands.
+    const cmds = fuzzyFilter(
+      actionsOnly ? pool : pool.filter((c) => c.group !== 'Library'),
+      query,
+      (c) => `${c.label} ${c.keywords ?? ''} ${c.hint ?? ''}`,
+    )
+      .slice(0, actionsOnly ? 40 : 6)
       .map((c) => ({ c, group: c.group as string }));
+    if (actionsOnly) return cmds;
+    const rows: Row[] = [];
+    for (const s of globalSearch.sections(Infinity)) {
+      for (const h of s.hits.slice(0, PER_SECTION)) rows.push({ c: hitCommand(h, s.label), group: s.label });
+      if (s.hits.length > PER_SECTION) rows.push(seeAll(s, s.hits.length));
+    }
+    // Titles first when the query names one; pages and commands first when it doesn't.
+    const titleFirst = rows.length > 0 && !(cmds[0] && (fuzzyScore(query, cmds[0].c.label) ?? 0) >= 800);
+    const out = titleFirst ? [...rows, ...cmds] : [...cmds, ...rows];
+    out.push(seeAll(null, 0));
+    return out;
   });
 
   function dedupe(cs: Command[]) {
@@ -77,7 +156,8 @@
   });
 
   function run(c: Command) {
-    recent = [c.id, ...recent.filter((id) => id !== c.id)].slice(0, 5);
+    if (!c.id.startsWith('hit-') && !c.id.startsWith('see-'))
+      recent = [c.id, ...recent.filter((id) => id !== c.id)].slice(0, 5);
     ui.paletteOpen = false;
     c.run({ goto });
   }
@@ -97,7 +177,7 @@
       <input
         bind:this={input}
         bind:value={ui.paletteQuery}
-        placeholder="Search titles, pages and commands…"
+        placeholder="Search movies, shows, anime, manga, pages and commands…"
         spellcheck="false"
         role="combobox"
         aria-expanded="true"
@@ -106,6 +186,26 @@
       />
       <Kbd combo="Escape" />
     </div>
+    {#if !typed && globalSearch.history.length}
+      <div class="history">
+        {#each globalSearch.history.slice(0, 8) as h (h)}
+          <span class="hchip">
+            <button type="button" class="hq" onclick={() => (ui.paletteQuery = h)}>
+              <Icon name="history" size={12} stroke={2} />{h}
+            </button>
+            <button
+              type="button"
+              class="hx"
+              aria-label="Remove “{h}” from recent searches"
+              onclick={() => globalSearch.forget(h)}
+            >
+              <Icon name="close" size={11} stroke={2.4} />
+            </button>
+          </span>
+        {/each}
+        <button type="button" class="hclear" onclick={() => globalSearch.clearHistory()}>Clear</button>
+      </div>
+    {/if}
     <div class="list" id="palette-list" role="listbox" bind:this={list}>
       {#each results as r, i (r.c.id + r.group)}
         {#if i === 0 || results[i - 1]?.group !== r.group}
@@ -118,10 +218,13 @@
           data-i={i}
           aria-selected={i === active}
           class:active={i === active}
+          class:see={r.see}
           onmousemove={() => (active = i)}
           onclick={() => run(r.c)}
         >
-          {#if r.c.thumb !== undefined}
+          {#if r.c.thumb !== undefined && r.c.id.startsWith('hit-')}
+            <span class="poster"><Cover src={r.c.thumb} seed={r.c.id} title={r.c.label} /></span>
+          {:else if r.c.thumb !== undefined}
             <span class="thumb"><Cover src={r.c.thumb} seed={r.c.id} title={r.c.label} /></span>
           {:else}
             <span class="ic"><Icon name={r.c.icon} size={16} stroke={1.9} /></span>
@@ -133,14 +236,26 @@
       {:else}
         <div class="none">
           <strong>No matches for “{ui.paletteQuery}”</strong>
-          <span>Searching sources arrives in M1.</span>
         </div>
       {/each}
+      {#if online && globalSearch.searching}
+        <div class="searching">
+          Searching {globalSearch.pending} source{globalSearch.pending === 1 ? '' : 's'}…
+        </div>
+      {/if}
     </div>
     <footer>
       <span><Kbd combo="ArrowUp" /><Kbd combo="ArrowDown" /> to move</span>
       <span><Kbd combo="Enter" /> to open</span>
       <span><kbd class="pfx">&gt;</kbd> commands only</span>
+      <label class="libt" title="Show titles from your library first">
+        Library results
+        <Toggle
+          label="Show library results"
+          checked={globalSearch.showLibrary}
+          onchange={(on) => globalSearch.setShowLibrary(on)}
+        />
+      </label>
     </footer>
   </div>
 {/if}
@@ -241,6 +356,71 @@
     margin: 0 2px;
     --art-radius: 4px;
   }
+  .poster {
+    width: 30px;
+    margin: 0 -2px;
+    --art-radius: 5px;
+  }
+  button:has(.poster) {
+    height: 52px;
+  }
+  button.see {
+    color: var(--color-accent-text);
+    font-weight: 600;
+  }
+  button.see.active {
+    color: var(--color-on-primary);
+  }
+  .searching {
+    padding: 10px 12px 4px;
+    font-size: 12.5px;
+    color: var(--color-text-3);
+  }
+  .history {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px 4px;
+  }
+  .hchip {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--color-fill);
+    font-size: 12.5px;
+    overflow: hidden;
+  }
+  .hchip:hover {
+    background: var(--color-fill-2);
+  }
+  .hq,
+  .hx,
+  .hclear {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: auto;
+    height: 100%;
+    border: none;
+    background: none;
+    border-radius: 0;
+    color: var(--color-text);
+    font-size: 12.5px;
+  }
+  .hq {
+    padding: 0 2px 0 10px;
+  }
+  .hx {
+    padding: 0 8px 0 4px;
+    color: var(--color-text-3);
+  }
+  .hclear {
+    color: var(--color-accent-text);
+    font-weight: 600;
+    padding: 0 6px;
+  }
   .label {
     flex: 1;
     white-space: nowrap;
@@ -271,6 +451,17 @@
     border-top: 0.5px solid var(--color-separator);
     font-size: 12px;
     color: var(--color-text-3);
+  }
+  .libt {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: -4px 0 -4px auto;
+    --sw-on: var(--color-primary);
+  }
+  .libt :global(.sw) {
+    transform: scale(0.76);
+    margin: 0 -5px;
   }
   footer span {
     display: flex;

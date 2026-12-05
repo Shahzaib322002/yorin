@@ -1,4 +1,5 @@
 import Foundation
+import MangaCore
 import MangaData
 import Observation
 
@@ -13,17 +14,40 @@ struct SmartCategory: Codable, Hashable, Identifiable, Sendable {
     var rules: [SmartRule]
     /// The category's own sort, as a J2K one-letter code; empty follows the library sort.
     var sort = ""
+    /// Switched off in Settings › Library › Categories: kept, but not shown in the library.
+    var hidden = false
 
-    init(id: UUID = UUID(), name: String, matchAll: Bool = true, rules: [SmartRule], sort: String = "") {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        matchAll: Bool = true,
+        rules: [SmartRule],
+        sort: String = "",
+        hidden: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.matchAll = matchAll
         self.rules = rules
         self.sort = sort
+        self.hidden = hidden
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, matchAll, rules, sort
+        case id, name, matchAll, rules, sort, hidden
+    }
+
+    /// Older builds don't know `hidden`, so it's only written when on.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(matchAll, forKey: .matchAll)
+        try container.encode(rules, forKey: .rules)
+        try container.encode(sort, forKey: .sort)
+        if hidden {
+            try container.encode(hidden, forKey: .hidden)
+        }
     }
 
     /// Lenient, so a newer build's rule kinds or fields don't make the whole list unreadable:
@@ -36,6 +60,7 @@ struct SmartCategory: Codable, Hashable, Identifiable, Sendable {
         let lossy = try container.decodeIfPresent([LossyRule].self, forKey: .rules) ?? []
         rules = lossy.compactMap(\.rule)
         sort = try container.decodeIfPresent(String.self, forKey: .sort) ?? ""
+        hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     }
 
     private struct LossyRule: Decodable {
@@ -224,6 +249,24 @@ enum SmartCategoryLogic {
         return !wanted.isEmpty && genres(item).contains(wanted)
     }
 
+    /// The stored groups without Default when the setting is on and the smart groups show every title in it.
+    static func droppingCoveredDefault(
+        _ groups: [LibraryLogic.Group],
+        smart: [LibraryLogic.Group],
+        enabled: Bool
+    ) -> [LibraryLogic.Group] {
+        guard let index = groups.firstIndex(where: { $0.id == CategoryRecord.defaultID }) else { return groups }
+        let hides = DefaultCategoryCoverage.hidesDefault(
+            enabled: enabled,
+            defaultItems: groups[index].items.map(\.id),
+            smartGroups: smart.map { $0.items.map(\.id) }
+        )
+        guard hides else { return groups }
+        var groups = groups
+        groups.remove(at: index)
+        return groups
+    }
+
     /// The library groups for smart categories, after the stored ones, in the user's order.
     static func groups(
         _ items: [LibraryManga],
@@ -300,14 +343,22 @@ enum SmartCategoryLogic {
 final class SmartCategoryStore {
     static let shared = SmartCategoryStore()
     nonisolated static let key = "library_smart_categories"
+    /// A display preference of this device only: not in the synced settings.
+    nonisolated static let hideCoveredDefaultKey = "library_hide_covered_default"
 
     @ObservationIgnored private let defaults: UserDefaults
 
     private(set) var categories: [SmartCategory]
 
+    /// "Hide Default when smart categories cover it" (`DefaultCategoryCoverage`).
+    var hideCoveredDefault: Bool {
+        didSet { defaults.set(hideCoveredDefault, forKey: Self.hideCoveredDefaultKey) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         categories = Self.decode(defaults.string(forKey: Self.key))
+        hideCoveredDefault = defaults.bool(forKey: Self.hideCoveredDefaultKey)
     }
 
     nonisolated static func decode(_ json: String?) -> [SmartCategory] {
@@ -345,6 +396,17 @@ final class SmartCategoryStore {
         var updated = categories
         updated.move(fromOffsets: source, toOffset: destination)
         store(updated)
+    }
+
+    /// The ones the library shows, in order.
+    var visible: [SmartCategory] {
+        categories.filter { !$0.hidden }
+    }
+
+    func setHidden(_ hidden: Bool, id: UUID) {
+        guard var category = categories.first(where: { $0.id == id }), category.hidden != hidden else { return }
+        category.hidden = hidden
+        save(category)
     }
 
     func setSort(_ code: String, groupID: Int64) {

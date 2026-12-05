@@ -69,6 +69,47 @@ pub fn entries(dir: &Path) -> Vec<Entry> {
     out
 }
 
+/// Bytes free for this user on the disk holding `dir`; None when unknown (Windows, or the call failed).
+pub fn free_bytes(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let path = CString::new(dir.as_os_str().as_bytes()).ok()?;
+        // SAFETY: a NUL-terminated path and a zeroed statvfs the call fills in.
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        // The field types differ per platform (u32 on some, u64 on others).
+        #[allow(clippy::unnecessary_cast)]
+        Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// Room left on the disk after the video, so a full download never fills a phone.
+pub const FREE_SPACE_MARGIN: u64 = 1024 * 1024 * 1024;
+
+/// Whether a `len`-byte video fits next to [`FREE_SPACE_MARGIN`] with `free` bytes free (unknown: assumed to fit).
+pub fn fits(len: u64, free: Option<u64>) -> bool {
+    free.is_none_or(|free| len.saturating_add(FREE_SPACE_MARGIN) <= free)
+}
+
+/// Why a `len`-byte video doesn't fit, with the numbers: "Not enough free space for this video (23.4 GB, 8.1 GB
+/// free). Free up space or pick a smaller file." Every platform shows it as it is.
+pub fn no_space_message(len: u64, free: Option<u64>) -> String {
+    let gb = |b: u64| b as f64 / 1e9;
+    let free = free.map_or(String::new(), |f| format!(", {:.1} GB free", gb(f)));
+    format!(
+        "Not enough free space for this video ({:.1} GB{free}). Free up space or pick a smaller file.",
+        gb(len)
+    )
+}
+
 /// Deletes the oldest folders not in `keep` until the total is at most `cap`. Returns the bytes freed. Folders in
 /// `keep` (what is playing) are never touched, even when they alone exceed the cap.
 pub fn evict_to_cap(dir: &Path, cap: u64, keep: &[&str]) -> u64 {
@@ -108,6 +149,22 @@ pub fn clear(dir: &Path) -> u64 {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_video_has_to_fit_with_room_to_spare() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert!(fits(2 * GB, Some(10 * GB)));
+        assert!(!fits(40 * GB, Some(30 * GB)));
+        assert!(!fits(9 * GB + 1, Some(10 * GB)), "the margin stays free");
+        assert!(fits(80 * GB, None), "unknown free space doesn't block");
+        assert_eq!(
+            no_space_message(23_400_000_000, Some(8_100_000_000)),
+            "Not enough free space for this video (23.4 GB, 8.1 GB free). Free up space or pick a smaller file."
+        );
+        if cfg!(unix) {
+            assert!(free_bytes(&std::env::temp_dir()).is_some_and(|b| b > 0));
+        }
+    }
 
     fn temp() -> PathBuf {
         let d = std::env::temp_dir().join(format!(

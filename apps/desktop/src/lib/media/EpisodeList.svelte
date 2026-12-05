@@ -1,24 +1,34 @@
 <script lang="ts">
+  import Button from '$lib/ds/components/Button.svelte';
   import Icon from '$lib/ds/components/Icon.svelte';
   import IconButton from '$lib/ds/components/IconButton.svelte';
   import ProgressBar from '$lib/ds/components/ProgressBar.svelte';
   import Segmented from '$lib/ds/components/Segmented.svelte';
   import Sheet from '$lib/ds/components/Sheet.svelte';
   import Toggle from '$lib/ds/components/Toggle.svelte';
-  import { contextMenu, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
+  import { contextMenu, menuState, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
   import { gridNav } from '$lib/ds/components/gridnav';
+  import { keys } from '$lib/keys/scopes.svelte';
   import Cover from '$lib/manga/Cover.svelte';
+  import SelectionBar from '$lib/manga/SelectionBar.svelte';
+  import { ui } from '$lib/stores/ui.svelte';
   import DownloadButton from '$lib/downloads/DownloadButton.svelte';
   import { downloads } from '$lib/downloads/store.svelte';
+  import { BULK_DOWNLOADS, bulkEpisodes, selectedInOrder, type BulkDownload } from './bulk-download';
+  import { downloadFlow } from './download-flow.svelte';
   import { loadDisplay, saveDisplay, useForAll, type EpisodeDisplay } from './display';
   import { episodeCode, formatLeft, plural, shortDate } from './format';
   import { shortLang } from './languages';
-  import type { Episode, MediaKind } from './types';
+  import { seasonCards, seasonLabel, seasonOrder, startSeason } from './seasons';
+  import { settings } from '$lib/settings/settings.svelte';
+  import type { Episode, MediaKind, SeasonArt } from './types';
 
   /**
    * The Episodes tab (media-show-page.md + media-detail-v2.md): season chips in the accent, Sub/Dub, the header row
    * with search and display options, list rows with stills or a number grid. Click plays; right-click (or the
-   * context key) opens the menu with "Choose source…".
+   * context key) opens the menu with "Choose source…". "Download…" queues the next 5 / 10, every unwatched or every
+   * episode, and ⌘/Ctrl-click (or "Select") picks episodes for "Download", like manga's chapters: both use the
+   * title's remembered download source, or ask "Download from…" once.
    */
   let {
     mediaId,
@@ -33,6 +43,8 @@
     onseen,
     onprevious,
     episodeLangs = () => [],
+    seasonArt = [],
+    poster = null,
   }: {
     mediaId: number;
     kind: MediaKind;
@@ -47,6 +59,10 @@
     onprevious: (e: Episode) => void;
     /** Audio languages the last stream list named for an episode ("EN · ES"), when known. */
     episodeLangs?: (e: Episode) => string[];
+    /** Season names and posters (TMDB, TVmaze) for the season cards. */
+    seasonArt?: SeasonArt[];
+    /** The show's poster: a season card without its own art shows it. */
+    poster?: string | null;
   } = $props();
 
   let display = $state<EpisodeDisplay>(loadDisplay(0).display);
@@ -69,14 +85,19 @@
     own = true;
   }
 
-  const seasons = $derived(
-    [...new Set(episodes.map((e) => e.season).filter((s) => s > 0))].sort((a, b) => a - b),
-  );
+  const seasons = $derived(seasonOrder(episodes));
+  const cards = $derived(seasonCards(episodes, seasonArt, poster));
+  const seasonStyle = $derived(settings.value.seasonStyle);
   $effect(() => {
-    if (seasons.length && (season == null || !seasons.includes(season))) {
-      const firstUnseen = episodes.find((e) => !e.seen && e.season > 0);
-      season = firstUnseen?.season ?? seasons[0]!;
-    }
+    if (seasons.length && (season == null || !seasons.includes(season)))
+      season = startSeason(episodes, seasons);
+  });
+  let seasonTrack = $state<HTMLDivElement>();
+  // Keep the picked season's card in view (it can start far right on a long show).
+  $effect(() => {
+    const n = season;
+    const el = seasonTrack?.querySelector<HTMLElement>(`[data-season="${n}"]`);
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
   function matches(e: Episode, q: string): boolean {
@@ -120,7 +141,12 @@
     return () => [
       { label: 'Play', icon: 'play', run: () => onplay(e) },
       { label: 'Choose source…', icon: 'layers', run: () => onpick(e) },
-      { label: 'Download', icon: 'download', run: () => void downloads.enqueue('episode', [e.id]) },
+      { label: 'Download', icon: 'download', run: () => download(e) },
+      {
+        label: 'Download from…',
+        icon: 'layers',
+        run: () => downloadFlow.choose(mediaId, [e.id], dlHeading(e)),
+      },
       { separator: true },
       {
         label: e.seen ? 'Mark as unwatched' : 'Mark as watched',
@@ -128,7 +154,111 @@
         run: () => onseen([e.id], !e.seen),
       },
       { label: 'Mark previous as watched', icon: 'check', run: () => onprevious(e) },
+      { separator: true },
+      {
+        label: selectedSet.has(e.id) ? 'Deselect' : 'Select',
+        icon: 'square-check',
+        run: () => {
+          selected = selectedSet.has(e.id) ? selected.filter((s) => s !== e.id) : [...selected, e.id];
+          anchor = shown.indexOf(e);
+        },
+      },
     ];
+  }
+
+  const dlHeading = (e: Episode) => `Download ${episodeCode(kind, e)} from…`;
+  const download = (e: Episode) => void downloadFlow.start(mediaId, kind, [e.id], dlHeading(e));
+  function dlMenu(e: Episode): () => MenuItem[] {
+    return () => {
+      const d = downloads.of('episode', e.id);
+      if (!d || d.state === 'done') return [];
+      return [
+        {
+          label: d.state === 'failed' ? 'Choose another source…' : 'Download from another source…',
+          icon: 'layers',
+          run: () => downloadFlow.choose(mediaId, [e.id], dlHeading(e)),
+        },
+      ];
+    };
+  }
+
+  // ── Bulk downloads and selection (manga's chapter list) ──
+  /** Downloaded or in the queue; a failed one counts as not there, so a bulk download retries it. */
+  const queued = (id: number) => {
+    const d = downloads.of('episode', id);
+    return !!d && d.state !== 'failed';
+  };
+  const canDownload = $derived(kind !== 'movie');
+
+  function downloadMany(list: Episode[]) {
+    if (!list.length) {
+      ui.toast({ title: 'Nothing to download', detail: 'Those episodes are already downloaded or queued.' });
+      return;
+    }
+    const ids = list.map((e) => e.id);
+    const heading =
+      list.length === 1 ? dlHeading(list[0]!) : `Download ${plural(list.length, 'episode')} from…`;
+    void downloadFlow.start(mediaId, kind, ids, heading);
+  }
+
+  function bulkMenu(ev: MouseEvent) {
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const items: MenuItem[] = BULK_DOWNLOADS.map(({ key, label }) => {
+      const n = bulkEpisodes(episodes, key, queued).length;
+      return {
+        label: n ? `${label} (${n})` : label,
+        icon: 'download',
+        disabled: n === 0,
+        run: () => bulk(key),
+      };
+    });
+    items.push(
+      { separator: true },
+      { label: 'Select episodes…', icon: 'square-check', run: () => (selecting = true) },
+    );
+    menuState.show(items, r.left, r.bottom + 4);
+  }
+  const bulk = (key: BulkDownload) => downloadMany(bulkEpisodes(episodes, key, queued));
+
+  let selected = $state<number[]>([]);
+  /** "Select episodes…" with nothing ticked yet still shows the ticks. */
+  let selecting = $state(false);
+  let anchor = $state<number | null>(null);
+  const selectedSet = $derived(new Set(selected));
+  const choosing = $derived(selecting || selected.length > 0);
+
+  function rowClick(ev: MouseEvent, e: Episode, index: number) {
+    if (ev.shiftKey && anchor !== null) {
+      ev.preventDefault();
+      const [a, b] = anchor < index ? [anchor, index] : [index, anchor];
+      selected = [...new Set([...selected, ...shown.slice(a, b + 1).map((x) => x.id)])];
+      return;
+    }
+    if (ev.metaKey || ev.ctrlKey || choosing) {
+      ev.preventDefault();
+      selected = selectedSet.has(e.id) ? selected.filter((s) => s !== e.id) : [...selected, e.id];
+      anchor = index;
+      return;
+    }
+    onplay(e);
+  }
+
+  function clearSelection() {
+    selected = [];
+    selecting = false;
+    anchor = null;
+  }
+
+  $effect(() =>
+    keys.push('episodes', [
+      ...(choosing ? [{ combo: 'Escape', run: clearSelection, label: 'Clear selection' }] : []),
+      { combo: 'Mod+A', run: () => (selected = shown.map((e) => e.id)), label: 'Select all episodes' },
+    ]),
+  );
+
+  function downloadSelected() {
+    downloadMany(selectedInOrder(episodes, selected).filter((e) => !queued(e.id)));
+    clearSelection();
   }
 
   const title = (e: Episode) => {
@@ -140,19 +270,55 @@
 
 <div class="eps">
   {#if seasons.length > 1}
-    <div class="seasons" role="tablist" aria-label="Seasons">
-      {#each seasons as s (s)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={season === s}
-          class:on={season === s}
-          onclick={() => (season = s)}
-        >
-          Season {s}
-        </button>
-      {/each}
+    <div class="season-head">
+      <h3>Seasons</h3>
+      <IconButton
+        icon={seasonStyle === 'cards' ? 'list' : 'grid'}
+        label={seasonStyle === 'cards' ? 'Show seasons as tabs' : 'Show seasons as cards'}
+        size="sm"
+        onclick={() => settings.set('seasonStyle', seasonStyle === 'cards' ? 'tabs' : 'cards')}
+      />
     </div>
+    {#if seasonStyle === 'cards'}
+      <div class="season-cards" role="tablist" aria-label="Seasons" bind:this={seasonTrack} use:gridNav>
+        {#each cards as c (c.number)}
+          <button
+            type="button"
+            role="tab"
+            class="season-card"
+            data-season={c.number}
+            data-grid-item
+            aria-selected={season === c.number}
+            class:on={season === c.number}
+            onclick={() => (season = c.number)}
+          >
+            <span class="season-art">
+              <Cover src={c.posterUrl} seed={`${mediaId}-s${c.number}`} title={c.label} {kind} />
+            </span>
+            <span class="season-name">{c.label}</span>
+            <span class="season-count">{plural(c.count, 'episode')}</span>
+          </button>
+        {/each}
+      </div>
+    {:else}
+      <div class="seasons" role="tablist" aria-label="Seasons" bind:this={seasonTrack}>
+        {#each seasons as s (s)}
+          <button
+            type="button"
+            role="tab"
+            data-season={s}
+            aria-selected={season === s}
+            class:on={season === s}
+            onclick={() => (season = s)}
+          >
+            {seasonLabel(
+              s,
+              seasonArt.find((a) => a.number === s),
+            )}
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/if}
   {#if hasDub}
     <div class="subdub">
@@ -190,6 +356,9 @@
         if (!searching) query = '';
       }}
     />
+    {#if canDownload && episodes.length}
+      <Button size="sm" variant="ghost" icon="download" onclick={bulkMenu}>Download…</Button>
+    {/if}
     <IconButton icon="sliders" label="Display options" onclick={() => (optionsOpen = true)} />
   </div>
 
@@ -203,17 +372,22 @@
     </p>
   {:else if display.grid}
     <div class="grid" use:gridNav>
-      {#each shown as e (e.id)}
+      {#each shown as e, i (e.id)}
         <button
           type="button"
           class="tile"
           class:seen={e.seen}
+          class:sel={selectedSet.has(e.id)}
           data-grid-item
           aria-label={title(e)}
-          onclick={() => onplay(e)}
+          aria-pressed={choosing ? selectedSet.has(e.id) : undefined}
+          onclick={(ev) => rowClick(ev, e, i)}
           use:contextMenu={menu(e)}
         >
           <span class="n tabular">{e.number >= 0 ? e.number : '?'}</span>
+          {#if choosing}<span class="pick corner" class:on={selectedSet.has(e.id)}>
+              <Icon name="check" size={11} stroke={3} />
+            </span>{/if}
           {#if e.seen}<span class="tick"><Icon name="check" size={11} stroke={3} /></span>
           {:else if e.filler}<span class="dot" aria-label="Filler"></span>{/if}
           {#if !e.seen && e.positionMs > 0 && e.durationMs > 0}
@@ -224,16 +398,22 @@
     </div>
   {:else}
     <div class="list" use:gridNav>
-      {#each shown as e (e.id)}
+      {#each shown as e, i (e.id)}
+        {@const sel = selectedSet.has(e.id)}
         <div class="rowwrap">
           <button
             type="button"
             class="row"
             class:seen={e.seen}
+            class:sel
             data-grid-item
-            onclick={() => onplay(e)}
+            aria-pressed={choosing ? sel : undefined}
+            onclick={(ev) => rowClick(ev, e, i)}
             use:contextMenu={menu(e)}
           >
+            {#if choosing}
+              <span class="pick" class:on={sel}><Icon name="check" size={12} stroke={3} /></span>
+            {/if}
             <span class="still">
               <Cover src={e.previewUrl ?? fallbackArt} seed="{mediaId}-e{e.id}" ratio="16 / 9" {kind} icon />
               {#if e.seen}<span class="check"><Icon name="check" size={20} stroke={3} /></span>{/if}
@@ -246,7 +426,7 @@
                   />
                 </span>
               {/if}
-              <span class="hover"><Icon name="play" size={18} fill /></span>
+              {#if !choosing}<span class="hover"><Icon name="play" size={18} fill /></span>{/if}
             </span>
             <span class="text">
               <span class="name clamp-2">{title(e)}</span>
@@ -265,12 +445,42 @@
             targetId={e.id}
             label={title(e)}
             accent="var(--mode-accent, var(--color-primary))"
+            onstart={() => download(e)}
+            more={dlMenu(e)}
           />
         </div>
       {/each}
     </div>
   {/if}
 </div>
+
+<SelectionBar count={selected.length} onclear={clearSelection}>
+  {#if canDownload}
+    <Button size="sm" variant="ghost" icon="download" onclick={downloadSelected}>Download</Button>
+  {/if}
+  <Button
+    size="sm"
+    variant="ghost"
+    icon="check-circle"
+    onclick={() => (onseen([...selected], true), clearSelection())}
+  >
+    Watched
+  </Button>
+  <Button
+    size="sm"
+    variant="ghost"
+    icon="circle-x"
+    onclick={() => (onseen([...selected], false), clearSelection())}
+  >
+    Unwatched
+  </Button>
+</SelectionBar>
+{#if selecting && !selected.length}
+  <p class="pickhint" role="status">
+    Click episodes to select them, Shift-click for a range ·
+    <button type="button" onclick={clearSelection}>Cancel</button>
+  </p>
+{/if}
 
 <Sheet bind:open={optionsOpen} label="Display options" width={420}>
   <div class="opts">
@@ -354,6 +564,77 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .season-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .season-head h3 {
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .season-cards {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 128px;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 4px 4px 10px;
+    margin: -4px -4px 0;
+    scrollbar-width: thin;
+  }
+  .season-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    min-width: 0;
+  }
+  .season-art {
+    display: block;
+    border-radius: 10px;
+    --art-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 0 0 0.5px var(--color-hairline);
+    transition:
+      box-shadow var(--dur-fast),
+      transform var(--dur-fast) var(--ease-spring);
+    margin-bottom: 5px;
+  }
+  .season-card:hover .season-art {
+    transform: translateY(-2px);
+  }
+  .season-card.on .season-art {
+    box-shadow:
+      0 0 0 2.5px var(--mode-accent),
+      0 10px 22px -12px var(--mode-accent);
+  }
+  .season-card:not(.on) .season-art {
+    opacity: 0.82;
+  }
+  .season-card:hover .season-art,
+  .season-card:focus-visible .season-art {
+    opacity: 1;
+  }
+  .season-name {
+    font-size: 13.5px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .season-card.on .season-name {
+    color: var(--mode-accent);
+  }
+  .season-count {
+    font-size: 12px;
+    color: var(--color-text-2);
   }
   .seasons {
     display: flex;
@@ -453,6 +734,55 @@
   }
   .row:hover {
     background: var(--color-hover);
+  }
+  .row.sel,
+  .tile.sel {
+    background: color-mix(in srgb, var(--mode-accent, var(--color-primary)) 14%, transparent);
+  }
+  .pick {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--color-text-3);
+  }
+  .pick.on {
+    background: var(--mode-accent, var(--color-primary));
+    color: var(--mode-on, #fff);
+    box-shadow: none;
+  }
+  .pick.corner {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 18px;
+    height: 18px;
+  }
+  .pickhint {
+    position: fixed;
+    z-index: 120;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 10px 16px;
+    border-radius: 14px;
+    background: var(--color-elevated);
+    box-shadow: var(--shadow-lg, 0 8px 30px rgb(0 0 0 / 0.2));
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+  .pickhint button {
+    border: none;
+    background: none;
+    padding: 0 2px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--mode-accent, var(--color-primary));
+    cursor: pointer;
   }
   .still {
     position: relative;

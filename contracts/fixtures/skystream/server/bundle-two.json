@@ -1,0 +1,10 @@
+{
+  "title": "Example Show",
+  "year": 2019,
+  "episodes": [
+    {
+      "e": 2,
+      "url": "https://two.sky.example.test/e2.m3u8"
+    }
+  ]
+}

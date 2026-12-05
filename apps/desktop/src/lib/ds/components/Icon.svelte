@@ -12,6 +12,9 @@
   import CircleX from '@lucide/svelte/icons/circle-x';
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
+  import FolderTree from '@lucide/svelte/icons/folder-tree';
+  import Network from '@lucide/svelte/icons/network';
+  import Server from '@lucide/svelte/icons/server';
   import Globe from '@lucide/svelte/icons/globe';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
   import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -188,6 +191,9 @@
     'circle-x': CircleX,
     'eye-off': EyeOff,
     'folder-plus': FolderPlus,
+    'folder-tree': FolderTree,
+    network: Network,
+    server: Server,
     globe: Globe,
     grip: GripVertical,
     'list-checks': ListChecks,

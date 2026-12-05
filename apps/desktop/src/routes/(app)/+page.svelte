@@ -9,7 +9,7 @@
   import { readerHref, mangaHref } from '$lib/manga/stores.svelte';
   import ContinueStill from '$lib/media/ContinueStill.svelte';
   import { mediaApi } from '$lib/media';
-  import { mediaHref, watchHref } from '$lib/media/format';
+  import { mediaHref, pressHref } from '$lib/media/format';
   import type { ContinueItem } from '$lib/media/types';
   import { modeInfo } from '$lib/nav';
   import { settings } from '$lib/settings/settings.svelte';
@@ -98,7 +98,7 @@
 
   function resume(i: Item) {
     if (i.type === 'manga') void goto(readerHref(i.entry.mangaId, i.entry.chapterId));
-    else void goto(watchHref(i.entry.episodeId));
+    else void goto(pressHref(i.entry.episodeId, i.entry.mediaId));
   }
   function details(i: Item) {
     if (i.type === 'manga') void goto(mangaHref(i.entry.mangaId));

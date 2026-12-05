@@ -1,0 +1,19 @@
+{
+  "User": {
+    "Name": "sample-user",
+    "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    "Id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "HasPassword": true,
+    "HasConfiguredPassword": true,
+    "Policy": { "IsAdministrator": false, "EnableMediaPlayback": true }
+  },
+  "SessionInfo": {
+    "Id": "c0ffee00c0ffee00c0ffee00c0ffee00",
+    "UserId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "Client": "Yorin",
+    "DeviceName": "Yorin Desktop",
+    "DeviceId": "test-device-0001"
+  },
+  "AccessToken": "synthetic-access-token-0000",
+  "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+}

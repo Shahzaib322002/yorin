@@ -15,6 +15,7 @@
     subtitle,
     unread = 0,
     source,
+    serverBadge,
     inLibrary = false,
     compact = false,
     selected = false,
@@ -29,6 +30,8 @@
     subtitle?: string;
     unread?: number;
     source?: string;
+    /** A title from one of your servers: the server type's icon in the top right corner, its name as the label. */
+    serverBadge?: { icon: string; label: string };
     inLibrary?: boolean;
     compact?: boolean;
     selected?: boolean;
@@ -65,7 +68,14 @@
           <Icon name="check" size={11} stroke={3} />
         </span>{/if}
     </div>
-    {#if source}<span class="b src">{source}</span>{/if}
+    {#if source}<span class="b src">{source}</span>{:else if serverBadge}<span
+        class="b srv"
+        role="img"
+        title={serverBadge.label}
+        aria-label={serverBadge.label}
+      >
+        <Icon name={serverBadge.icon} size={12} stroke={2.2} />
+      </span>{/if}
     {#if compact}
       <span class="overlay"><span class="name clamp-2">{title}</span></span>
     {/if}
@@ -156,6 +166,19 @@
     background: rgb(0 0 0 / 0.55);
     color: #fff;
     font-weight: 600;
+  }
+  .srv {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 7px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+    box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.18);
+    backdrop-filter: blur(6px);
   }
   .overlay {
     position: absolute;

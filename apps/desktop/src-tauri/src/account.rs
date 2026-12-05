@@ -962,7 +962,7 @@ pub async fn account_open_item(
     };
     let cover = item.cover.as_deref().filter(|c| c.starts_with("http"));
     if kind == "manga" {
-        if let Some(s) = source.filter(|s| manga.source(*s).is_ok() && !item.url.is_empty()) {
+        if let Some(s) = source.filter(|s| manga.knows_source(*s) && !item.url.is_empty()) {
             let row = yorin_db::manga::network_to_local(
                 &conn,
                 s,

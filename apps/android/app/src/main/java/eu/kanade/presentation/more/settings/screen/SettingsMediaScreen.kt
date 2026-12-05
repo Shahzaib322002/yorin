@@ -35,6 +35,8 @@ object SettingsMediaScreen : SearchableSettings {
         val navigator = LocalNavigator.currentOrThrow
         val preferences = remember { context.appGraph.mediaPreferences }
         val enabled by preferences.enabled.collectAsState()
+        val torrentsOn by remember { context.appGraph.torrentPreferences.enabled }.collectAsState()
+        val torBoxOn by remember { context.appGraph.torBox.connected }.collectAsState()
         var manageModes by remember { mutableStateOf(false) }
         if (manageModes) ManageModesSheet(onDismissRequest = { manageModes = false })
         val discoverPreferences = remember { context.appGraph.discoverPreferences }
@@ -74,6 +76,20 @@ object SettingsMediaScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_media_downloads_storage),
                         subtitle = stringResource(MR.strings.pref_media_downloads_storage_summary),
                         onClick = { navigator.push(SettingsMediaDownloadsScreen) },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.torrent_streaming),
+                        subtitle = stringResource(if (torrentsOn) MR.strings.on else MR.strings.off),
+                        onClick = { navigator.push(SettingsTorrentScreen) },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.torbox_debrid),
+                        subtitle = if (torBoxOn) {
+                            stringResource(MR.strings.torbox_title)
+                        } else {
+                            stringResource(MR.strings.torbox_summary)
+                        },
+                        onClick = { navigator.push(SettingsTorBoxScreen) },
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.pref_media_sources),

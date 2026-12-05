@@ -8,7 +8,8 @@
 # from a URL, named after the bundle ID (app.yorin.ios.ipa, app.yorin.ios.friends.ipa),
 # into build-out/ios/ at the repo root (OUT= to override). Every file there goes into one release.
 # Derived data is /tmp/dd-release-<scheme> (DD_PREFIX= to override). Yorin.ipa then has to pass
-# scripts/leak-guard.sh.
+# scripts/leak-guard.sh. The torrent library (TorrentCore, Rust) is built first, device slice only
+# (scripts/build-torrent-core.sh; needs cargo and the aarch64-apple-ios target).
 set -euo pipefail
 
 ios="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +18,8 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 schemes=("$@")
 [ ${#schemes[@]} -gt 0 ] || schemes=(YorinFriends Yorin)
+
+"$ios/scripts/build-torrent-core.sh" ios
 
 cd "$ios"
 xcodegen=$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)

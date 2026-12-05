@@ -130,6 +130,9 @@ class MediaDownloads(
     private val executor by lazy { Executors.newFixedThreadPool(3) }
     private val failures = mutableMapOf<String, String?>()
 
+    /** The stream each episode's download was chosen from, for its retries; this session only. */
+    private val choices = java.util.concurrent.ConcurrentHashMap<Long, ChosenDownload>()
+
     /** An episode being prepared; [sentId] once its request went to Media3 and until it shows up in [stored]. */
     private class Pending(
         val media: Media,
@@ -236,46 +239,79 @@ class MediaDownloads(
 
     fun item(episodeId: Long): MediaDownloadItem? = _items.value.lastOrNull { it.info.episodeId == episodeId }
 
-    /** Finds a stream for [episode] the way Play would, saves its subtitles and queues it. */
-    fun enqueue(media: Media, episode: MediaEpisode) {
-        start()
-        if (item(episode.id)?.phase?.let { it != DownloadPhase.FAILED } == true) return
-        pending.update { it + (episode.id to Pending(media, episode)) }
+    /**
+     * Saves [chosen]'s stream (or, without one, finds a stream the way Play would) with its subtitles and queues
+     * it. A retry takes the same choice again.
+     */
+    fun enqueue(media: Media, episode: MediaEpisode, chosen: ChosenDownload? = null) {
+        if (!hold(media, episode, chosen)) return
+        scope.launch(Dispatchers.IO) { prepareAndSend(media, episode) }
+    }
+
+    /**
+     * Queues several episodes of [media] in the given order. They show as preparing at once but are prepared one
+     * after another, so the sources aren't asked for every episode together and Media3 gets them in order; Media3's
+     * parallel-download limit applies from there. Episodes already downloaded or on their way are skipped.
+     */
+    fun enqueueAll(media: Media, episodes: List<Pair<MediaEpisode, ChosenDownload?>>) {
+        val held = episodes.filter { (episode, chosen) -> hold(media, episode, chosen) }.map { it.first }
+        if (held.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            try {
-                val request = prepare(media, episode)
-                pending.update { map ->
-                    if (episode.id in map) map + (episode.id to Pending(media, episode, sentId = request.id)) else map
-                }
-                // Cancelled while it was being prepared
-                if (episode.id !in pending.value) return@launch
-                withContext(Dispatchers.Main) { send(request) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "Media downloads: preparing ${episode.id} failed" }
-                val message = e.message ?: e::class.simpleName.orEmpty()
-                pending.update { map ->
-                    if (episode.id in map) map + (episode.id to Pending(media, episode, message)) else map
-                }
+            held.forEach { episode ->
+                // Cancelled while it waited
+                if (episode.id in pending.value) prepareAndSend(media, episode)
             }
         }
     }
 
-    private suspend fun prepare(media: Media, episode: MediaEpisode): DownloadRequest {
+    /** Marks [episode] as preparing; false when it is already downloaded or on its way. */
+    private fun hold(media: Media, episode: MediaEpisode, chosen: ChosenDownload?): Boolean {
+        start()
+        if (item(episode.id)?.phase?.let { it != DownloadPhase.FAILED } == true) return false
+        if (chosen != null) choices[episode.id] = chosen
+        pending.update { it + (episode.id to Pending(media, episode)) }
+        return true
+    }
+
+    private suspend fun prepareAndSend(media: Media, episode: MediaEpisode) {
+        try {
+            val request = prepare(media, episode, choices[episode.id])
+            pending.update { map ->
+                if (episode.id in map) map + (episode.id to Pending(media, episode, sentId = request.id)) else map
+            }
+            // Cancelled while it was being prepared
+            if (episode.id !in pending.value) return
+            withContext(Dispatchers.Main) { send(request) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Media downloads: preparing ${episode.id} failed" }
+            val message = e.message ?: e::class.simpleName.orEmpty()
+            pending.update { map ->
+                if (episode.id in map) map + (episode.id to Pending(media, episode, message)) else map
+            }
+        }
+    }
+
+    private suspend fun prepare(media: Media, episode: MediaEpisode, chosen: ChosenDownload?): DownloadRequest {
         val key = "${media.sourceId}|${media.url}"
         val category = mediaPreferences.preferredCategory(key).get().ifBlank { null }
-        val streams = providers.require(media.sourceId).getVideoSources(episode.url, MediaOptions(category = category))
         val quality = preferences.quality.get().takeIf { it > 0 }
-        val candidates = DownloadStreamPicker.candidates(
-            streams,
-            StreamPreferences(
-                kind = StreamKind.from(category).takeIf { it != StreamKind.UNKNOWN },
-                rememberedLabel = mediaPreferences.rememberedLabel(key).get().ifBlank { null },
-                quality = quality,
-                supportsMkv = true,
-            ),
-        ) { MirrorHealth.shared.isDead(it.url) }
+        val candidates = if (chosen != null) {
+            listOf(chosen.resolve()).filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
+        } else {
+            val streams =
+                providers.require(media.sourceId).getVideoSources(episode.url, MediaOptions(category = category))
+            DownloadStreamPicker.candidates(
+                streams,
+                StreamPreferences(
+                    kind = StreamKind.from(category).takeIf { it != StreamKind.UNKNOWN },
+                    rememberedLabel = mediaPreferences.rememberedLabel(key).get().ifBlank { null },
+                    quality = quality,
+                    supportsMkv = true,
+                ),
+            ) { MirrorHealth.shared.isDead(it.url) }
+        }
         if (candidates.isEmpty()) throw IllegalStateException(NO_STREAM)
         // A dead mirror fails here, on its playlist or first byte, so the next stream gets the download instead.
         var lastError: Exception? = null
@@ -421,6 +457,7 @@ class MediaDownloads(
 
     fun remove(episodeId: Long) {
         pending.update { it - episodeId }
+        choices.remove(episodeId)
         stored.value.filter { it.info.episodeId == episodeId }.forEach {
             DownloadService.sendRemoveDownload(context, MediaDownloadService::class.java, it.id, false)
         }

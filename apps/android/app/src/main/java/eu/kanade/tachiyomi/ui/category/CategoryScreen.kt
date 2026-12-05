@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.category
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -10,12 +11,14 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.CategoryScreen
+import eu.kanade.presentation.category.SmartCategoryActions
 import eu.kanade.presentation.category.components.CategoryCreateDialog
 import eu.kanade.presentation.category.components.CategoryDeleteDialog
 import eu.kanade.presentation.category.components.CategoryRenameDialog
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.collectLatest
+import mihon.feature.library.SmartCategoryEditorScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 class CategoryScreen : Screen() {
@@ -42,6 +45,15 @@ class CategoryScreen : Screen() {
             onClickDelete = { viewModel.showDialog(CategoryDialog.Delete(it)) },
             onChangeOrder = viewModel::changeOrder,
             navigateUp = navigator::pop,
+            smartActions = remember(viewModel, navigator) {
+                SmartCategoryActions(
+                    onAdd = { navigator.push(SmartCategoryEditorScreen()) },
+                    onEdit = { navigator.push(SmartCategoryEditorScreen(it.id)) },
+                    onToggleShown = viewModel::setSmartShown,
+                    onMove = viewModel::moveSmart,
+                    onToggleHideCoveredDefault = viewModel::setHideCoveredDefault,
+                )
+            },
         )
 
         when (val dialog = successState.dialog) {

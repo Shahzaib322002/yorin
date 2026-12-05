@@ -136,6 +136,22 @@ system store that mbedtls can't load are left out of mpv's CA file and named in 
   runs never touch the release app. `just desktop-dev` / `desktop-build` pass `src-tauri/tauri.dev.conf.json`.
 - **Browser mode:** `src/lib/media/mock.ts` (Blender open movies only) stands in for `src/lib/media/tauri.ts`.
 
+## Plugins (Nuvio format)
+
+Sources › Plugins adds Nuvio-format plugin repositories by link: a `manifest.json` listing JavaScript providers
+that turn a movie or episode (TMDB id) into streams. The spec, limits and what the phones need are in
+`docs/NUVIO_PLUGINS.md`.
+
+- **Runtime** (`crates/yorin-nuvio`): a fresh QuickJS-NG runtime per provider run on its own thread. The prelude
+  provides fetch (guarded client only), timers, console, URL, atob/btoa, a cheerio subset over `yorin-html` and an
+  axios shim, plus the bundled crypto-js 4.2.0. Each provider has 15 s and 64 MB, and all of them together have
+  16 s, six at a time. A failure shows on its own row.
+- **App** (`src-tauri/src/media/nuvio.rs`): repositories and scripts (SHA-256 checked before each run) in
+  `v908-desktop-nuvio`. The plugins run inside `collect_streams` next to add-ons, only for movies and TV with a TMDB
+  id. Without one, Yorin looks the IMDb id up with the user's own TMDB key. Results are cached for 10 minutes and
+  errors for 1 minute. Streams go through the add-on path, so chips, ranking and torrent gating are the same.
+- **The gate:** `cargo test -p yorin-nuvio` runs `contracts/fixtures/nuvio/cases.json` against a local test server.
+
 ## Torrent streaming
 
 Off by default. Settings › Anime, Movies & TV › Torrent streaming turns it on after a one-time sheet that says it

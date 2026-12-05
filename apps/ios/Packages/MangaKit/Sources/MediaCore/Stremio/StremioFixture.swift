@@ -2,7 +2,8 @@ import Foundation
 
 /// Debug builds only: an add-on answered in-process at `manifestURL`, for trying the stream picker without a real
 /// stream add-on. Its streams are public test videos (Mux's HLS test stream and Blender's open films), a YouTube
-/// trailer, an external link and two torrents that must stay hidden.
+/// trailer, an external link and two torrents: Sintel (Blender, CC BY, the WebTorrent test torrent) and a dead one,
+/// listed only with torrent streaming on.
 public enum StremioFixture {
     public static let base = "https://fixture.yorin.invalid"
     public static let manifestURL = base + "/manifest.json"
@@ -57,8 +58,11 @@ public enum StremioFixture {
        "url":"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"},
       {"title":"Big Buck Bunny trailer","ytId":"aqz-KE-bpKQ"},
       {"title":"Open the film's site","externalUrl":"https://peach.blender.org/"},
-      {"name":"Torrent","infoHash":"0000000000000000000000000000000000000001","fileIdx":0},
-      {"name":"Torrent","infoHash":"0000000000000000000000000000000000000002"}
+      {"name":"Test Streams\n1080p","title":"Sintel · torrent (Blender, CC BY)\n👤 50",
+       "infoHash":"08ada5a7a6183aae1e09d831df6748d566095a10",
+       "behaviorHints":{"filename":"Sintel.mp4","bingeGroup":"fixture-torrent"}},
+      {"name":"Test Streams\n720p","title":"Dead torrent · fails on purpose",
+       "infoHash":"0000000000000000000000000000000000000002","fileIdx":0}
     ]}
     """#
 }

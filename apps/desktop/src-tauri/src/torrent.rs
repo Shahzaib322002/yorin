@@ -36,6 +36,9 @@ const VPN_CACHE: Duration = Duration::from_secs(3);
 
 pub const NEEDS_VPN: &str = "Needs a VPN";
 pub const TURNED_OFF: &str = "Torrent streaming is off";
+/// On by default, but no torrent starts before the explanation (your IP is visible) was read once; the stream list
+/// opens it when such a row is clicked. Keep in sync with `TORRENT_NEEDS_OK` in `src/lib/media/StreamList.svelte`.
+pub const NEEDS_OK: &str = "Read this once before your first torrent";
 
 struct Open {
     stream: Arc<TorrentStream>,
@@ -58,6 +61,8 @@ pub struct TorrentService {
 pub fn gate(prefs: &TorrentPrefs, vpn_active: bool) -> Option<&'static str> {
     if !prefs.enabled {
         Some(TURNED_OFF)
+    } else if !prefs.acknowledged {
+        Some(NEEDS_OK)
     } else if prefs.require_vpn && !vpn_active {
         Some(NEEDS_VPN)
     } else {
@@ -158,6 +163,12 @@ impl TorrentService {
                 *self.idle_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             }
         }
+    }
+
+    /// Bytes free where the cache lives (its nearest existing folder: the cache folder comes and goes).
+    pub fn free_space(&self) -> Option<u64> {
+        let dir = self.dir.ancestors().find(|d| d.exists())?;
+        cache::free_bytes(dir)
     }
 
     /// Status for the player chip; also tells the watchdog the player is alive.
@@ -365,6 +376,14 @@ pub fn torrent_vpn_status(svc: Svc<'_>) -> VpnStatus {
     }
 }
 
+/// Bytes free on the disk that holds the torrent cache (None: unknown). The player keeps a P2P torrent that can't
+/// fit (its size + [`cache::FREE_SPACE_MARGIN`]) from being preferred or started on its own.
+#[tauri::command]
+#[specta::specta]
+pub fn torrent_free_space(svc: Svc<'_>) -> Option<f64> {
+    svc.free_space().map(|b| b as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,8 +391,17 @@ mod tests {
     #[test]
     fn the_gate() {
         let mut p = TorrentPrefs::default();
+        assert_eq!(
+            gate(&p, true),
+            Some(NEEDS_OK),
+            "on by default, but only after the explanation"
+        );
+        p.enabled = false;
         assert_eq!(gate(&p, true), Some(TURNED_OFF));
         p.enabled = true;
+        p.acknowledged = true;
+        assert_eq!(gate(&p, false), None, "no VPN rule by default");
+        p.require_vpn = true;
         assert_eq!(gate(&p, false), Some(NEEDS_VPN));
         assert_eq!(gate(&p, true), None);
         p.require_vpn = false;

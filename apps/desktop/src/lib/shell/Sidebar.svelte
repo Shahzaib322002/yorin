@@ -5,8 +5,9 @@
   import { tooltip } from '$lib/ds/components/tooltip.svelte';
   import { account } from '$lib/account/store.svelte';
   import { downloads } from '$lib/downloads/store.svelte';
-  import { inCategory, visibleCategories } from '$lib/manga/library';
-  import { library, updateJob } from '$lib/manga/stores.svelte';
+  import { filterEntries, inCategory, visibleCategories } from '$lib/manga/library';
+  import { defaultCovered, smartTabs } from '$lib/manga/smart';
+  import { library, libraryPrefs, smartContext, updateJob } from '$lib/manga/stores.svelte';
   import type { MediaMode } from '$lib/media';
   import { mediaLibrary } from '$lib/media/library.svelte';
   import { sectionFor, sections, subsections } from '$lib/nav';
@@ -31,14 +32,36 @@
     // Only what is transferring right now: queued, waiting (on battery) and paused items are not "downloading".
     downloads: downloads.running,
   });
-  const cats = $derived(
-    manga
-      ? visibleCategories(library.categories, library.entries).map((c) => ({
+  /** The manga library's tabs as the library shows them: your categories, then smart ones (✨). */
+  function mangaCats() {
+    const prefs = libraryPrefs();
+    const ctx = smartContext();
+    const hideDefault = defaultCovered(
+      prefs.hideCoveredDefault,
+      filterEntries(library.entries, prefs.filters),
+      prefs.smartCategories,
+      ctx,
+    );
+    return [
+      ...visibleCategories(library.categories, library.entries)
+        .filter((c) => !(hideDefault && c.id === 0))
+        .map((c) => ({
           key: String(c.id),
           name: c.name,
           href: `/library?category=${c.id}`,
           count: inCategory(library.entries, c.id).length,
-        }))
+        })),
+      ...smartTabs(library.entries, prefs.smartCategories, ctx).map((t) => ({
+        key: String(t.id),
+        name: t.name,
+        href: `/library?category=${t.id}`,
+        count: t.entries.length,
+      })),
+    ];
+  }
+  const cats = $derived(
+    manga
+      ? mangaCats()
       : mediaLibrary.categories.map((c) => ({
           key: String(c.id),
           name: c.name,

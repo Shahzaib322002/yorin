@@ -2,42 +2,51 @@ import MangaData
 import MediaRuntime
 import SwiftUI
 
-/// Extensions & Add-ons: a Sources | Add-ons segment. Sources has the manga Extensions page's structure (updates,
-/// installed, available by language) with type chips; Add-ons lists the installed Stremio add-ons.
-struct MediaExtensionsView: View {
+/// One section of the Sources hub (`MediaExtensionsView`): Sources has the manga Extensions page's structure
+/// (Manage repositories, updates, installed, available by language) with type chips; Add-ons lists the installed
+/// Stremio add-ons; Servers lists the media servers and shared folders.
+struct MediaSourcesSectionPage: View {
     enum Segment: String, CaseIterable, Identifiable {
         case sources = "Sources"
         case addons = "Add-ons"
+        case servers = "Servers"
 
         var id: String {
             rawValue
         }
+
+        var title: String {
+            switch self {
+            case .sources: "Sources"
+            case .addons: "Stremio add-ons"
+            case .servers: "Your servers & folders"
+            }
+        }
     }
 
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var segment: Segment
+    let segment: Segment
     @State private var model = MediaExtensionsModel()
     @State private var query = ""
     @State private var pendingUnverified: MediaRepoEntry?
     @State private var addingAddon = false
-
-    init(initialSegment: Segment = .sources) {
-        _segment = State(initialValue: initialSegment)
-    }
+    @State private var addingServer = false
 
     var body: some View {
         List {
-            Section {
-                Picker("Show", selection: $segment) {
-                    ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            }
             if segment == .addons {
+                if !app.media.stremio.hasStreamAddons {
+                    SourcesHubExplainer(
+                        systemImage: "puzzlepiece.extension.fill",
+                        text: "Stremio add-ons find streams for movies, shows and anime. Paste an add-on's install "
+                            + "link (from the add-on's website) with Add add-on."
+                    )
+                }
                 StremioAddonsSections(adding: $addingAddon)
+            } else if segment == .servers {
+                MediaServersSections(adding: $addingServer)
+                MediaSharesSection()
+                SuwayomiServersSection()
             } else {
                 sourcesContent
             }
@@ -46,24 +55,14 @@ struct MediaExtensionsView: View {
         .sheet(isPresented: $addingAddon) {
             StremioAddAddonSheet()
         }
-        .navigationTitle("Extensions & Add-ons")
+        .sheet(isPresented: $addingServer) {
+            MediaServerAddSheet()
+        }
+        .navigationTitle(segment.title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search sources")
+        .modifier(SourcesSearch(enabled: segment == .sources, query: $query))
         .refreshable { await model.refresh(hub: app.media, reload: true) }
         .task { await model.refresh(hub: app.media, reload: false) }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    MediaRepositoriesView { Task { await model.refresh(hub: app.media, reload: true) } }
-                } label: {
-                    Image(systemName: "list.bullet.rectangle")
-                }
-                .accessibilityLabel("Repositories")
-            }
-        }
         .alert(
             "Install an unverified source?",
             isPresented: Binding { pendingUnverified != nil }
@@ -89,6 +88,21 @@ struct MediaExtensionsView: View {
 
     @ViewBuilder
     private var sourcesContent: some View {
+        // Your Jellyfin / Emby servers and shared folders, listed with the sources and opening their libraries.
+        if query.isEmpty {
+            MediaServersBrowseSection()
+            MediaSharesBrowseSection()
+        }
+        Section {
+            NavigationLink {
+                MediaRepositoriesView { Task { await model.refresh(hub: app.media, reload: true) } }
+            } label: {
+                Label("Manage repositories", systemImage: "list.bullet.rectangle")
+            }
+        } footer: {
+            Text("Sources are installed from repositories: add a repository's link, then install its sources here.")
+        }
+        .themedRows()
         if model.types.count > 2 {
             Section {
                 CapsuleTabs(
@@ -346,5 +360,19 @@ struct MediaSourceRepoRecordSummary: Identifiable, Hashable {
         url = record.url
         name = record.name
         kind = record.kind
+    }
+}
+
+/// Search on the Sources page only.
+private struct SourcesSearch: ViewModifier {
+    let enabled: Bool
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $query, prompt: "Search sources")
+        } else {
+            content
+        }
     }
 }

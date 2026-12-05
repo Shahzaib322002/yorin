@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import MediaCore
 import MediaRuntime
 
 /// A catalog title found on an installed source. `verified` means the source's MAL id agreed with AniList's.
@@ -10,6 +11,8 @@ struct CatalogMatch: Hashable, Sendable {
     var title: String
     var cover: String?
     var verified: Bool
+    /// The `AnimeMatch` score; nil for a stored or hand-picked match.
+    var score: Int?
 
     var target: MediaTarget {
         MediaTarget(sourceID: sourceID, url: url, title: title, coverURL: cover)
@@ -25,91 +28,56 @@ protocol MatchableSource: Sendable {
     func malID(url: String) async throws -> Int?
 }
 
-/// Scores a source's search result against an AniList entry: `TitleSimilarity` over all of AniList's titles
-/// (romaji, English, synonyms), then the year, season numbers and format. 0–100. Kept identical to Android.
+/// Scores a source's search result against an AniList entry with the shared rules, `AnimeMatch`
+/// (`docs/anime-match.md`): `TitleSimilarity` over AniList's titles, then the year, season numbers, format and episode
+/// count. 0–100. Kept identical to Android and desktop through `contracts/fixtures/anime-match`.
 enum CatalogMatchScoring {
-    /// A match good enough without a MAL id to confirm it.
-    static let accept = 88
-    /// Worth a detail call to compare MAL ids.
-    static let verifyFloor = 60
+    static let accept = AnimeMatch.accept
+    static let verifyFloor = AnimeMatch.verifyFloor
 
-    private static let seasonPatterns = [
-        #"(?i)\bseason\s*(\d+)\b"#,
-        #"(?i)\b(\d+)(?:st|nd|rd|th)\s+season\b"#,
-        #"(?i)\bpart\s*(\d+)\b"#,
-        #"(?i)\bcour\s*(\d+)\b"#,
-        #"(?i)\bs(\d+)\b"#,
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
-    private static let roman = ["II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6]
-
-    /// The season or part number a title names ("Season 2", "2nd Season", "Part 2", a trailing "II").
     static func seasonNumber(_ title: String) -> Int? {
-        let range = NSRange(title.startIndex..., in: title)
-        for pattern in seasonPatterns {
-            if let match = pattern.firstMatch(in: title, range: range),
-               let group = Range(match.range(at: 1), in: title) {
-                return Int(title[group])
-            }
-        }
-        let trimmed = title.trimmingCharacters(in: .whitespaces)
-        guard let last = trimmed.split(separator: " ").last, trimmed.contains(" ") else { return nil }
-        return roman[String(last)]
+        AnimeMatch.seasonNumber(title)
+    }
+
+    static func identity(_ media: CatalogMedia) -> AnimeMatch.Identity {
+        AnimeMatch.Identity(
+            anilistID: media.id,
+            malID: media.idMal,
+            romaji: media.romaji ?? media.userPreferred ?? (media.english == nil ? media.title : nil),
+            english: media.english,
+            native: media.native,
+            synonyms: media.synonyms,
+            year: media.startYear,
+            format: media.format,
+            episodes: media.episodes
+        )
+    }
+
+    static func candidate(_ item: MediaItem) -> AnimeMatch.Candidate {
+        AnimeMatch.Candidate(
+            url: item.url,
+            title: item.title,
+            englishTitle: item.englishTitle,
+            year: item.year,
+            type: item.type,
+            // Only a count the source states as the entry's; sub/dub counts can be numbered from the series' start.
+            episodes: item.extra["episodes"]?.int
+        )
     }
 
     static func score(_ media: CatalogMedia, _ item: MediaItem) -> Int {
-        let ours = media.titles.isEmpty ? [media.title] : media.titles
-        let theirs = [item.title, item.englishTitle].compactMap(\.self).filter { !$0.isEmpty }
-        guard let first = ours.first, let remote = theirs.first else { return 0 }
-        var score = TitleSimilarity.score(
-            title: first,
-            alternatives: Array(ours.dropFirst()),
-            remoteTitle: remote,
-            remoteAlternatives: Array(theirs.dropFirst())
-        )
-        if let year = media.startYear, let theirYear = item.year.flatMap({ Int($0.prefix(4)) }) {
-            switch abs(year - theirYear) {
-            case 0: score += 4
-            case 1: break
-            default: score -= 35
-            }
-        }
-        let ourSeason = ours.lazy.compactMap(seasonNumber).first
-        let theirSeason = theirs.lazy.compactMap(seasonNumber).first
-        if let ourSeason, let theirSeason, ourSeason != theirSeason {
-            score -= 40
-        } else if (ourSeason ?? 1) > 1, theirSeason == nil {
-            score -= 15
-        } else if (theirSeason ?? 1) > 1, ourSeason == nil {
-            score -= 15
-        }
-        if let type = item.type, !type.isEmpty {
-            let theirMovie = type.localizedCaseInsensitiveContains("movie")
-            if theirMovie != (media.format == "MOVIE") {
-                score -= 10
-            }
-        }
-        return min(100, max(0, score))
+        AnimeMatch.score(identity(media), candidate(item))
     }
 
     /// What to search each source for: romaji, English, then synonyms, without repeats.
     static func queries(_ media: CatalogMedia, max: Int = 3) -> [String] {
-        var seen: Set<[String]> = []
-        return ([media.romaji, media.english, media.userPreferred].compactMap(\.self) + media.synonyms)
-            .filter { text in
-                let tokens = TitleSimilarity.tokens(text)
-                return !tokens.isEmpty && seen.insert(tokens).inserted
-            }
-            .prefix(max)
-            .map(\.self)
+        identity(media).queries(max: max)
     }
 
     /// The verdict once the detail page answered: matching MAL ids accept anything worth verifying, different ones
     /// reject even a perfect title, and without ids on both sides only a strong title match counts.
     static func accepts(_ media: CatalogMedia, score: Int, sourceMalID: Int?) -> Bool {
-        if let mal = media.idMal, let sourceMalID {
-            return mal == sourceMalID && score >= verifyFloor
-        }
-        return score >= accept
+        AnimeMatch.accepts(malID: media.idMal, score: score, sourceMalID: sourceMalID)
     }
 
     /// Searches every source with AniList's titles (stopping per source at the first strong hit), then checks the
@@ -137,39 +105,32 @@ enum CatalogMatchScoring {
         }
     }
 
+    /// One source's match: searched with AniList's titles (stopping at the first strong hit), then `AnimeMatch.pick`
+    /// over the results (the first 8 per query), asking the source's detail page for its MAL id only where the rules
+    /// check it.
     static func bestOn(_ media: CatalogMedia, source: any MatchableSource) async -> (CatalogMatch, Int)? {
-        var scored: [(MediaItem, Int)] = []
-        for query in queries(media) {
+        let identity = identity(media)
+        var items: [MediaItem] = []
+        for query in identity.queries() {
             let results = await (try? source.search(query)) ?? []
-            scored += results.prefix(8).map { ($0, score(media, $0)) }
-            if scored.contains(where: { $0.1 >= accept }) || Task.isCancelled {
+            items += results.prefix(8)
+            if items.contains(where: { AnimeMatch.score(identity, candidate($0)) >= accept }) || Task.isCancelled {
                 break
             }
         }
-        var urls: Set<String> = []
-        let candidates = scored
-            .filter { $0.1 >= verifyFloor && urls.insert($0.0.url).inserted }
-            .sorted { $0.1 > $1.1 }
-            .prefix(2)
-        for (item, score) in candidates {
-            var malID: Int?
-            if media.idMal != nil {
-                malID = try? await source.malID(url: item.url)
-            }
-            if accepts(media, score: score, sourceMalID: malID) {
-                let verified = malID != nil && malID == media.idMal
-                let match = CatalogMatch(
-                    sourceID: source.id,
-                    sourceName: source.name,
-                    url: item.url,
-                    title: item.title,
-                    cover: item.cover,
-                    verified: verified
-                )
-                return (match, score)
-            }
-        }
-        return nil
+        guard let match = await AnimeMatch.pick(identity, items.map(candidate), malID: { found in
+            try? await source.malID(url: found.url)
+        }), let item = items.first(where: { $0.url == match.url }) else { return nil }
+        let found = CatalogMatch(
+            sourceID: source.id,
+            sourceName: source.name,
+            url: item.url,
+            title: item.title,
+            cover: item.cover,
+            verified: match.verified,
+            score: match.score
+        )
+        return (found, match.score)
     }
 }
 
@@ -218,7 +179,8 @@ struct CatalogMatcher {
             url: mapping.url,
             title: catalog.title,
             cover: catalog.cover,
-            verified: false
+            verified: false,
+            score: nil
         )
     }
 

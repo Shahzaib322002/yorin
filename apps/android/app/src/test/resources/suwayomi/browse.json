@@ -1,0 +1,35 @@
+{
+ "data": {
+  "fetchSourceManga": {
+   "hasNextPage": true,
+   "mangas": [
+    {
+     "id": 412,
+     "title": "Moon Garden",
+     "thumbnailUrl": "/api/v1/manga/412/thumbnail",
+     "author": null,
+     "artist": null,
+     "description": null,
+     "genre": [],
+     "status": "UNKNOWN",
+     "url": "/manga/moon-garden",
+     "realUrl": null,
+     "initialized": false
+    },
+    {
+     "id": 413,
+     "title": "Paper Lanterns",
+     "thumbnailUrl": null,
+     "author": null,
+     "artist": null,
+     "description": null,
+     "genre": [],
+     "status": "ONGOING",
+     "url": "/manga/paper-lanterns",
+     "realUrl": null,
+     "initialized": false
+    }
+   ]
+  }
+ }
+}

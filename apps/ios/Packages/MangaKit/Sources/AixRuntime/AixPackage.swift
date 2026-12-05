@@ -1,4 +1,5 @@
 import Foundation
+import SourceRuntime
 
 /// The `info` part of a package's `source.json`.
 public struct AixSourceInfo: Codable, Hashable, Sendable {

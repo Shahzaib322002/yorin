@@ -62,8 +62,6 @@ final class StremioHub {
 
     private(set) var addons: [InstalledStremioAddon] = []
     private(set) var started = false
-    /// Bumped when a "Use for anime" switch changes, so views reading `usesForAnime` refresh.
-    private(set) var animeSwitches = 0
 
     @ObservationIgnored let database: AppDatabase
     @ObservationIgnored let client: StremioClient
@@ -282,30 +280,40 @@ final class StremioHub {
         return result
     }
 
+    /// Whether any installed add-on serves streams (the bundled ones serve only metadata and subtitles).
+    var hasStreamAddons: Bool {
+        addons.contains { addon in addon.manifest.resources.contains { $0.name == "stream" } }
+    }
+
+    /// The usable add-ons that answer `stream/<type>/<videoID>`, in order (one row each in the live stream list).
+    func streamAddons(type: String, videoID: String) -> [StremioAddonRef] {
+        StremioSelection.answering(refs, resource: "stream", type: type, id: videoID)
+    }
+
+    /// One add-on's streams, grouped under its name; its failure is thrown and counted for its health.
+    func streams(from addon: StremioAddonRef, type: String, videoID: String) async throws -> StremioStreamResult {
+        do {
+            let streams = try await client.streams(manifestURL: addon.manifestURL, type: type, videoId: videoID)
+            record(addon, .details, error: nil)
+            return StremioStreams.map(streams, addonName: addon.name)
+        } catch {
+            if !(error is CancellationError) {
+                record(addon, .details, error: StremioAddonFailure(text: StremioError.text(error)))
+            }
+            throw error
+        }
+    }
+
     // MARK: Anime
-
-    /// Whether the add-on is asked for anime episodes: the user's "Use for anime" switch, else on for add-ons that
-    /// take Kitsu ids (`docs/stremio-anime.md`).
-    func usesForAnime(_ manifest: StremioManifest) -> Bool {
-        _ = animeSwitches
-        let key = AnimeStremio.defaultsKey(manifest.id)
-        let stored = defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key)
-        return AnimeStremio.useForAnime(manifest, stored: stored)
-    }
-
-    func setUsesForAnime(_ manifest: StremioManifest, _ on: Bool) {
-        defaults.set(on, forKey: AnimeStremio.defaultsKey(manifest.id))
-        animeSwitches += 1
-    }
 
     /// Installed add-ons that take anime ids (Kitsu, or IMDb only), in order.
     var animeAddons: [InstalledStremioAddon] {
         addons.filter { AnimeStremio.support($0.manifest) != .none }
     }
 
-    /// Usable add-ons switched on for anime.
+    /// Usable add-ons that answer anime ids: every one is asked for anime (`docs/stremio-anime.md`).
     var animeRefs: [StremioAddonRef] {
-        refs.filter { $0.isUsable && usesForAnime($0.manifest) }
+        refs.filter { $0.isUsable && AnimeStremio.usedForAnime($0.manifest) }
     }
 
     /// Anime episodes: each add-on on for anime asked for the first of `refs` it answers, merged in add-on order.

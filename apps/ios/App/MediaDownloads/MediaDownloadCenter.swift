@@ -33,6 +33,8 @@ final class MediaDownloadCenter {
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var preparing: Set<String> = []
+    /// The stream picked in "Download from…", by item id, for its first attempt.
+    @ObservationIgnored private var pinned: [String: MediaStream] = [:]
     private static let logger = Logger(subsystem: "Tachiyomi", category: "media-downloads")
 
     init(root: URL = MediaDownloadCenter.defaultRoot, settings: MediaDownloadSettings = .shared) {
@@ -108,9 +110,14 @@ final class MediaDownloadCenter {
             guard let app else { return [] }
             if item.sourceID == MediaRecord.stremioSourceID {
                 await app.media.stremio.start()
-                let entryURL = await (try? app.database.media(id: item.mediaID))?.url ?? ""
-                let loader = MediaDetailModel.stremioLoader(hub: app.media.stremio, entryURL: entryURL)
+                let loader = MediaDetailModel.stremioDownloadLoader(hub: app.media.stremio)
                 return try await loader(item.episodeURL, nil)
+            }
+            if let client = try? await app.media.jellyfin.client(item.sourceID) {
+                return try await JellyfinHub.loader(client: client, reporter: nil)(item.episodeURL, nil)
+            }
+            if let browser = try? await app.media.shares.browser(item.sourceID) {
+                return try await ShareHub.loader(browser)(item.episodeURL, nil)
             }
             await app.media.start()
             guard let host = await app.media.host(for: item.sourceID) else {
@@ -140,6 +147,15 @@ final class MediaDownloadCenter {
 
     /// Queues an episode; nothing happens when it is already queued or downloaded.
     func download(_ item: MediaDownloadItem) {
+        download(item, from: nil)
+    }
+
+    /// Queues an episode with the stream picked in "Download from…" tried first (the title's other downloadable
+    /// streams stay behind it for failover).
+    func download(_ item: MediaDownloadItem, from stream: MediaStream?) {
+        if let stream {
+            pinned[item.id] = stream
+        }
         guard queue.enqueue(item) else { return }
         Haptics.play(.press)
         save()
@@ -274,15 +290,28 @@ final class MediaDownloadCenter {
         let subtitles = settings.saveSubtitles
         let preparer = preparer
         let folder = engine.folder(for: id)
+        let picked = pinned.removeValue(forKey: id)
+        let remembered = DownloadSourceMemory.shared.label(mediaID: item.mediaID)
         Task {
             defer { preparing.remove(id) }
             do {
                 guard let resolver else { throw MediaDownloadPreparer.Failure.noStream("Media isn't ready yet") }
                 let streams = try await resolver(item)
-                let candidates = DownloadStreamChoice.candidates(streams, preferences: preferences) {
-                    SharedMirrorHealth.shared.isDead(url: $0.url)
+                let candidates = Self.candidates(
+                    streams,
+                    picked: picked,
+                    remembered: remembered,
+                    preferences: preferences
+                )
+                if candidates.isEmpty, let why = DownloadSources.unavailable(streams) {
+                    throw MediaDownloadPreparer.Failure.unavailable(why)
                 }
-                let plan = try await preparer.plan(candidates: candidates, quality: quality, subtitles: subtitles)
+                let plan = try await preparer.plan(
+                    candidates: candidates,
+                    quality: quality,
+                    subtitles: subtitles,
+                    resolve: Self.resolveDebrid
+                )
                 try Self.write(plan.playlists, into: folder)
                 guard queue[id]?.phase == .preparing || queue[id]?.phase == .paused else { return }
                 queue.update(id) { item in
@@ -304,6 +333,34 @@ final class MediaDownloadCenter {
             }
             changed()
         }
+    }
+
+    /// The order streams are tried in: the picked one, the remembered source's, then the rest best first. Web streams
+    /// are ranked as before; TorBox links follow them; torrents and MKV never download.
+    static func candidates(
+        _ streams: [MediaStream],
+        picked: MediaStream?,
+        remembered: String?,
+        preferences: StreamPreferences
+    ) -> [MediaStream] {
+        let web = DownloadStreamChoice.candidates(
+            streams.filter { !DownloadSources.isDebridPlaceholder($0.url) },
+            preferences: preferences
+        ) { SharedMirrorHealth.shared.isDead(url: $0.url) }
+        let debrid = streams.filter {
+            DownloadSources.isDebridPlaceholder($0.url) && DownloadSources.isDownloadable($0)
+        }
+        var ordered = DownloadSources.preferring(remembered, web + debrid)
+        if let picked, DownloadSources.isDownloadable(picked) {
+            ordered = [picked] + ordered.filter { $0.url != picked.url }
+        }
+        return ordered
+    }
+
+    /// A TorBox placeholder becomes TorBox's HTTPS link (the torrent is added to the account if needed).
+    nonisolated static func resolveDebrid(_ stream: MediaStream) async throws -> MediaStream {
+        guard DownloadSources.isDebridPlaceholder(stream.url) else { return stream }
+        return try await TorBoxService.shared.start(offer: stream.url)
     }
 
     private nonisolated static func write(_ playlists: [String: String], into folder: URL) throws {

@@ -19,6 +19,8 @@ object AnimeStremioBridge {
         val mal: Long? = null,
         val imdb: String? = null,
         val mapper: EpisodeMapper? = null,
+        /** ani.zip's `themoviedb_id`: what plugins are asked by. */
+        val tmdb: String? = null,
     ) {
         val isEmpty: Boolean get() = kitsu == null && mal == null && imdb == null
     }
@@ -35,6 +37,7 @@ object AnimeStremioBridge {
             kitsu = long("kitsu_id"),
             mal = long("mal_id"),
             imdb = imdb,
+            tmdb = long("themoviedb_id")?.toString(),
             mapper = runCatching { EpisodeMapper.fromAniZip(aniZipJson) }.getOrNull(),
         )
     }

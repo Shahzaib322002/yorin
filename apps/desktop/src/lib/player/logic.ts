@@ -158,6 +158,34 @@ export function nextEpisode(
 }
 
 /**
+ * An episode's place in the whole show for "Up next": season first, then number (the same key the core builds in
+ * `media_play`: `max(season, 0) × 10 000 + number`). Specials (season 0) sort before season 1, so a regular episode
+ * is never followed by a special; while watching specials, the next special comes next, then S1·E1.
+ */
+export const episodeOrder = (season: number | null, number: number) =>
+  Math.max(season ?? 0, 0) * 10_000 + number;
+
+/** Up next for a show with seasons: the following episode in the same season, then the first of the next one. */
+export function nextInShow(
+  currentId: string,
+  episodes: { id: string; season: number | null; number: number; playable?: boolean; filler?: boolean }[],
+  skipFiller = false,
+): string | null {
+  return (
+    nextEpisode(
+      currentId,
+      episodes.map((e) => ({
+        id: e.id,
+        number: episodeOrder(e.season, e.number),
+        playable: e.playable ?? true,
+        filler: e.filler ?? false,
+      })),
+      skipFiller,
+    )?.id ?? null
+  );
+}
+
+/**
  * The player's side of progress writes (iOS `PlayerModel.checkWatched` + `persistProgress`):
  *
  * - **watched** is decided only from engine ticks (`check`, a real position, never an extrapolated one) and only with

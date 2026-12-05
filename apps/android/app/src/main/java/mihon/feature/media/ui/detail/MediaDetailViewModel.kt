@@ -34,11 +34,16 @@ import mihon.feature.media.core.EpisodeExtra
 import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.ShowRelation
-import mihon.feature.media.core.StreamOffer
+import mihon.feature.media.core.StreamLane
+import mihon.feature.media.core.StreamLookup
 import mihon.feature.media.core.SubDubChoice
+import mihon.feature.media.download.ChosenDownload
 import mihon.feature.media.download.DownloadAction
+import mihon.feature.media.download.DownloadPhase
+import mihon.feature.media.download.DownloadStreamFilter
 import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.download.MediaDownloads
+import mihon.feature.media.download.NoDownload
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
@@ -50,9 +55,14 @@ import mihon.feature.media.seasons.AnimeSeasonList
 import mihon.feature.media.seasons.AnimeSeasonSourceMap
 import mihon.feature.media.seasons.AnimeSeasons
 import mihon.feature.media.seasons.AnimeSeasonsStore
+import mihon.feature.media.stremio.AnimeDetect
+import mihon.feature.media.stremio.AnimeDetector
 import mihon.feature.media.stremio.StremioLibrary
 import mihon.feature.media.stremio.StremioRef
+import mihon.feature.media.switcher.EntryChoice
+import mihon.feature.media.switcher.MatchNote
 import mihon.feature.media.switcher.MediaSourceSwitcher
+import mihon.feature.media.switcher.Switched
 import mihon.feature.media.switcher.WatchChoice
 import mihon.feature.media.tracking.CatchUp
 import mihon.feature.media.tracking.MediaTrackingManager
@@ -156,6 +166,7 @@ class MediaDetailViewModel(
     private val seasonFinder: AnimeSeasonFinder,
     private val seasonSources: AnimeSeasonSourceMap,
     private val switcher: MediaSourceSwitcher,
+    private val animeDetector: AnimeDetector,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -186,6 +197,8 @@ class MediaDetailViewModel(
         /** "Watching from": the choices (loaded with the page) and the current one; null = all sources. */
         val watchChoices: List<WatchChoice> = emptyList(),
         val watchFrom: String? = null,
+        /** The automatic AniList match that brought the title here, until the user dismisses or changes it. */
+        val matchNote: MatchNote? = null,
         /** The tracker whose search dialog is open. */
         val searchFor: AnimeTrackerApi? = null,
         val info: ShowInfo? = null,
@@ -210,7 +223,15 @@ class MediaDetailViewModel(
         /** The season this source doesn't have, for the "Not on <source>" card. */
         val seasonMissing: AnimeSeason? = null,
         val seasonSearchingOthers: Boolean = false,
+        /** A Stremio (Cinemeta) title: its metadata stays Cinemeta's even when it is stored as anime. */
+        val fromStremio: Boolean = false,
+        /** The Stremio title is anime (docs/stremio-anime-detect.md): AniList's ids for it. */
+        val detectedAnime: AnimeDetect.Ids? = null,
     ) {
+        /** A library title saved as TV or a movie that is anime: "Move to Anime". */
+        val offersMoveToAnime: Boolean
+            get() = detectedAnime != null && media?.favorite == true && media.kind != MediaKind.ANIME
+
         /** The source's AniList id, the one the season row opened the page for, else what the info lookup found. */
         val currentAnilistId: Long? get() = detail?.anilistId ?: seasonAnilistId ?: info?.anilist?.id
 
@@ -253,7 +274,9 @@ class MediaDetailViewModel(
                 title = if (genericTitle) "Episode ${formatNumber(number)}" else row.title,
             )
         }
-        val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
+
+        /** Numbered seasons in order, then Specials (season 0). */
+        val seasons: List<Double> get() = SeasonCards.ordered(episodes.map { it.season })
 
         /** The picked season, else the one to resume in, else the first. */
         val shownSeason: Double?
@@ -272,9 +295,10 @@ class MediaDetailViewModel(
         val isMovie: Boolean
             get() = kind == MediaKind.MOVIE || (kind != MediaKind.ANIME && detail?.item?.type?.lowercase() == "movie")
 
-        /** An anime film: AniList calls it a movie and the source has at most one episode. */
+        /** An anime film: AniList (or Stremio) calls it a movie and the source has at most one episode. */
         val animeMovie: Boolean
-            get() = kind == MediaKind.ANIME && info?.anilist?.format == "MOVIE" && episodes.size <= 1
+            get() = kind == MediaKind.ANIME && episodes.size <= 1 &&
+                (info?.anilist?.format == "MOVIE" || (fromStremio && detail?.item?.type?.lowercase() == "movie"))
 
         /** The movie page (one Play, no episode list), for movies and anime films alike. */
         val movieLayout: Boolean get() = isMovie || animeMovie
@@ -333,6 +357,7 @@ class MediaDetailViewModel(
 
     private var providerInfo: MediaSourceInfo? = null
     private val isStremio = sourceId == MediaSources.STREMIO_ID
+    private val server get() = providers.servers.provider(sourceId)
 
     /** A tracker couldn't be linked: its name and the error. */
     private val _bindFailures = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
@@ -358,6 +383,7 @@ class MediaDetailViewModel(
                 display = displayStore.get(key),
                 displayIsOwn = displayStore.hasOwn(key),
                 seasonAnilistId = seasonAnilistId,
+                fromStremio = isStremio,
             )
         }
         viewModelScope.launch { tracking.revision.collect { refreshTracking() } }
@@ -393,7 +419,8 @@ class MediaDetailViewModel(
                         detail = detail,
                         sourceName = host.name,
                         baseUrl = host.info.baseUrl,
-                        sourceKind = MediaSync.kindOf(host.info, detail.item.type),
+                        sourceKind = MediaKind.ANIME.takeIf { state.detectedAnime != null && isStremio }
+                            ?: MediaSync.kindOf(host.info, detail.item.type),
                         trailer = (detail.raw["trailer"] as? JsonPrimitive)?.content,
                         dubAvailable = (detail.item.dubCount ?: 0) > 0 ||
                             (detail.raw["hasDub"] as? JsonPrimitive)?.booleanOrNull == true,
@@ -402,6 +429,7 @@ class MediaDetailViewModel(
                 }
                 refreshTracking()
                 loadInfo(detail)
+                detectAnime()
                 // A stored entry gets the source's latest episodes now; others only once the user acts.
                 if (_state.value.media != null) store(null)
             } catch (e: CancellationException) {
@@ -437,7 +465,19 @@ class MediaDetailViewModel(
         val detail = _state.value.detail ?: throw IllegalStateException("Not loaded")
         val current = _state.value.media
         if (current != null && synced && favorite == null) return@withLock current
-        val media = sync.store(sourceId, url, detail, providerInfo, remoteEpisodes, favorite)
+        val anime = _state.value.detectedAnime?.takeIf {
+            AnimeDetect.apply(current?.kind, current?.favorite == true) == AnimeDetect.Apply.STORE_AS_ANIME
+        }
+        val media = sync.store(
+            sourceId,
+            url,
+            detail,
+            providerInfo,
+            remoteEpisodes,
+            favorite,
+            kind = anime?.let { MediaKind.ANIME },
+        )
+        if (anime != null) writeAnimeIds(media.id, anime)
         synced = true
         observe(media)
         if (current == null) writeSeasonIds(media)
@@ -451,7 +491,7 @@ class MediaDetailViewModel(
             // The source's, the season row's or the stored id, never a title lookup.
             var trusted: Long? = null
             val info = try {
-                if (isAnime()) {
+                if (isAnime() && !isStremio) {
                     val ids = _state.value.media?.let { media ->
                         mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
                             .associate { it.provider to it.externalId }
@@ -462,6 +502,9 @@ class MediaDetailViewModel(
                         malId = detail.malId ?: ids["mal"]?.toLongOrNull(),
                         title = detail.item.title.ifBlank { null },
                     )
+                } else if (server != null) {
+                    // A media server's title: its own cast and details; no other host is asked.
+                    ShowInfo(cinemeta = server?.showMeta(url))
                 } else {
                     val base = if (isStremio) {
                         ShowInfo(cinemeta = StremioLibrary.showMeta(providers.stremio.meta(url)))
@@ -506,6 +549,75 @@ class MediaDetailViewModel(
         if (list.season(id) != null) _state.update { it.copy(franchise = list) }
     }
 
+    /**
+     * Whether this Stremio title is anime (docs/stremio-anime-detect.md), in the background: a title outside the
+     * library becomes anime at once, a library title saved as TV or a movie offers "Move to Anime".
+     */
+    private fun detectAnime() {
+        if (!isStremio || _state.value.detectedAnime != null) return
+        viewModelScope.launch {
+            val meta = try {
+                providers.stremio.meta(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val title = AnimeDetect.title(meta)
+            imdbId = title.imdbId
+            val ids = (animeDetector.detect(title) as? AnimeDetect.Detection.Anime)?.ids ?: return@launch
+            _state.update { it.copy(detectedAnime = ids, sourceKind = MediaKind.ANIME) }
+            val media = _state.value.media ?: return@launch
+            if (AnimeDetect.apply(media.kind, media.favorite) == AnimeDetect.Apply.STORE_AS_ANIME) markAnime(media)
+        }
+    }
+
+    private var imdbId: String = ""
+
+    /**
+     * Adding a Stremio title to the library waits (a few seconds at most) for whether it is anime, so it is saved in
+     * the right library; a slower answer moves it to the Anime library once it comes.
+     */
+    private suspend fun detectBeforeAdding() {
+        if (!isStremio || _state.value.detectedAnime != null) return
+        val meta = try {
+            providers.stremio.meta(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val title = AnimeDetect.title(meta)
+        imdbId = title.imdbId
+        val answer = animeDetector.detectForAdd(title, viewModelScope) { late ->
+            val ids = (late as? AnimeDetect.Detection.Anime)?.ids ?: return@detectForAdd
+            _state.update { it.copy(detectedAnime = ids, sourceKind = MediaKind.ANIME) }
+            _state.value.media?.takeIf { it.kind != MediaKind.ANIME }?.let { markAnime(it) }
+        }
+        val ids = (answer as? AnimeDetect.Detection.Anime)?.ids ?: return
+        _state.update { it.copy(detectedAnime = ids, sourceKind = MediaKind.ANIME) }
+    }
+
+    private suspend fun writeAnimeIds(mediaId: Long, ids: AnimeDetect.Ids) {
+        AnimeDetect.externalIds(ids, imdbId).forEach { (provider, id) ->
+            mediaRepository.upsertExternalId(MediaExternalId(mediaId, provider, id))
+        }
+    }
+
+    private suspend fun markAnime(media: Media) {
+        val ids = _state.value.detectedAnime ?: return
+        val updated = media.copy(kind = MediaKind.ANIME)
+        mediaRepository.update(updated)
+        writeAnimeIds(media.id, ids)
+        _state.update { it.copy(media = updated) }
+        refreshTracking()
+    }
+
+    /** "Move to Anime": the library title saved as TV or a movie becomes anime, in the Anime library. */
+    fun moveToAnime() {
+        viewModelScope.launch { _state.value.media?.let { markAnime(it) } }
+    }
+
     /** A page the season row opened writes the AniList (and MAL) id it was opened for when the entry has none. */
     private suspend fun writeSeasonIds(media: Media) {
         val id = seasonAnilistId?.takeIf { it == _state.value.currentAnilistId } ?: return
@@ -526,7 +638,9 @@ class MediaDetailViewModel(
             } else {
                 WatchChoice.source(sourceId)
             }
-            _state.update { it.copy(watchChoices = choices, watchFrom = current) }
+            _state.update {
+                it.copy(watchChoices = choices, watchFrom = current, matchNote = switcher.note(sourceId, url))
+            }
         }
     }
 
@@ -534,9 +648,17 @@ class MediaDetailViewModel(
      * Moves the title to [choice]'s source; returns the moved entry (the page then opens it there).
      * @throws WatchSourceNotFound when that source doesn't have it.
      */
-    suspend fun switchSource(choice: WatchChoice): Media {
-        val moved = switcher.switch(store(null), choice.key, choice.name)
-        _state.update { it.copy(watchFrom = switcher.current(moved)) }
+    suspend fun switchSource(choice: WatchChoice): Switched {
+        val switched = switcher.switch(store(null), choice.key, choice.name)
+        _state.update { it.copy(watchFrom = switcher.current(switched.media)) }
+        return switched
+    }
+
+    /** Moves the title to the entry the user chose in a source's search ("Not right?" or a fallback). */
+    suspend fun switchToChosen(choice: EntryChoice, url: String): Media {
+        switcher.forgetNote(sourceId, this.url)
+        val moved = switcher.switchToChosen(store(null), choice.sourceId, choice.sourceName, url, choice.identity)
+        _state.update { it.copy(watchFrom = switcher.current(moved), matchNote = null) }
         return moved
     }
 
@@ -612,15 +734,24 @@ class MediaDetailViewModel(
     fun markAllWatched(seen: Boolean) {
         viewModelScope.launch {
             val media = store(null)
-            episodeRepository.getByMediaId(media.id).filter { it.seen != seen }.forEach {
+            val changed = episodeRepository.getByMediaId(media.id).filter { it.seen != seen }
+            changed.forEach {
                 episodeRepository.updateProgress(it.id, seen, if (seen) it.positionMs else 0, it.durationMs)
             }
+            markOnServer(changed.map { it.url }, seen)
         }
     }
 
     fun toggleFavorite() {
         viewModelScope.launch {
-            val media = store(null)
+            val adding = _state.value.media?.favorite != true
+            if (adding) detectBeforeAdding()
+            var media = store(null)
+            // Saved before as TV or a movie (watched, not in the library): adding it puts it in the Anime library.
+            if (adding && _state.value.detectedAnime != null && media.kind != MediaKind.ANIME) {
+                markAnime(media)
+                media = _state.value.media ?: media
+            }
             val updated = media.copy(
                 favorite = !media.favorite,
                 dateAdded = if (!media.favorite) System.currentTimeMillis() else media.dateAdded,
@@ -644,6 +775,7 @@ class MediaDetailViewModel(
             store(null)
             val episode = episodeFor(row) ?: return@launch
             episodeRepository.updateProgress(episode.id, seen, if (seen) episode.positionMs else 0, episode.durationMs)
+            markOnServer(listOf(episode.url), seen)
         }
     }
 
@@ -652,9 +784,21 @@ class MediaDetailViewModel(
             val media = store(null)
             val ordered = MediaLibraryGrouping.ordered(episodeRepository.getByMediaId(media.id))
             val index = ordered.indexOfFirst { it.url == row.url }
-            ordered.take(index.coerceAtLeast(0)).filterNot { it.seen }.forEach {
+            val previous = ordered.take(index.coerceAtLeast(0)).filterNot { it.seen }
+            previous.forEach {
                 episodeRepository.updateProgress(it.id, true, it.positionMs, it.durationMs)
             }
+            markOnServer(previous.map { it.url }, true)
+        }
+    }
+
+    /** Watched marks set by hand on a media server's episodes go to the server too. */
+    private fun markOnServer(urls: List<String>, seen: Boolean) {
+        if (server == null || urls.isEmpty()) return
+        val servers = providers.servers
+        servers.background {
+            val client = servers.client(sourceId)
+            urls.forEach { runCatching { client.setPlayed(it, seen) } }
         }
     }
 
@@ -665,7 +809,7 @@ class MediaDetailViewModel(
     }
 
     /** Stores the entry and starts the player at [row] (or where the user left off). */
-    suspend fun play(context: Context, row: EpisodeRow?, chosen: MediaStream? = null) {
+    suspend fun play(context: Context, row: EpisodeRow?, chosen: MediaStream? = null, onlySource: String? = null) {
         val media = store(null)
         val episodeId = row?.let { episodeFor(it)?.id }
         val state = _state.value
@@ -676,15 +820,176 @@ class MediaDetailViewModel(
             chosen,
             offersSubAndDub =
             state.dubAvailable && state.kind == MediaKind.ANIME,
+            onlySource = onlySource,
         )
     }
 
-    /** Stores the entry if needed and queues [row]'s download. */
+    /** Where to watch to open by itself: Play couldn't start from the last source, or a card asked. */
+    val pickerRequests: StateFlow<MediaPlaybackLauncher.PickerRequest?> = launcher.pickerRequests
+
+    /** The episode a [MediaPlaybackLauncher.PickerRequest] is for, once this page shows its title; consumes it. */
+    fun takePickerRequest(request: MediaPlaybackLauncher.PickerRequest): EpisodeRow? {
+        val state = _state.value
+        if (state.media?.id != request.mediaId) return null
+        if (request.stale) {
+            launcher.consumePickerRequest(request)
+            return null
+        }
+        val row = state.episodes.firstOrNull { it.id != null && it.id == request.episodeId } ?: state.resume
+            ?: return null
+        launcher.consumePickerRequest(request)
+        return row
+    }
+
+    /** The add-on, source or server playback last started from: "Continue with …" and Play. Empty until one did. */
+    val playSource: StateFlow<String> = preferences.playSource(key).changes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), preferences.playSource(key).get())
+
+    fun rememberPlaySource(stream: MediaStream) {
+        StreamGroups.provider(stream)?.let { preferences.playSource(key).set(it) }
+    }
+
+    /** The episode whose "Download from…" chooser is open. */
+    private val _downloadPicker = MutableStateFlow<EpisodeRow?>(null)
+    val downloadPicker: StateFlow<EpisodeRow?> = _downloadPicker.asStateFlow()
+
+    /** The add-on or server this title downloads from; empty until one was chosen. */
+    val downloadSource: StateFlow<String> = preferences.downloadSource(key).changes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), preferences.downloadSource(key).get())
+
+    /**
+     * Stores the entry if needed and queues [row]'s download from the title's remembered source; without one, opens
+     * "Download from…". When the source has nothing for the episode the download fails saying so, with a way back
+     * to the chooser.
+     */
     fun download(row: EpisodeRow) {
+        val source = preferences.downloadSource(key).get()
+        if (source.isBlank()) {
+            _downloadPicker.value = row
+            return
+        }
         viewModelScope.launch {
             val media = runCatching { store(null) }.getOrNull() ?: return@launch
             val episode = episodeFor(row) ?: return@launch
-            mediaDownloads.enqueue(media, episode)
+            mediaDownloads.enqueue(media, episode, chosenDownload(row, media, episode, null, source))
+        }
+    }
+
+    /** Opens "Download from…" for [row], to pick (and remember) another source. */
+    fun chooseDownload(row: EpisodeRow) {
+        _downloadPicker.value = row
+    }
+
+    fun dismissDownloadPicker() {
+        _downloadPicker.value = null
+        pickerBatch = emptyList()
+    }
+
+    /** The episodes a bulk download queues once "Download from…" (opened for the first of them) has a source. */
+    private var pickerBatch: List<EpisodeRow> = emptyList()
+
+    /**
+     * A stream picked in "Download from…": remembered as the title's source and queued. For a bulk download it is
+     * the first episode's stream and the rest come from the same source.
+     */
+    fun downloadWith(row: EpisodeRow, stream: MediaStream) {
+        _downloadPicker.value = null
+        val source = StreamGroups.provider(stream).orEmpty()
+        preferences.downloadSource(key).set(source)
+        val batch = pickerBatch.takeIf { it.firstOrNull()?.url == row.url }.orEmpty()
+        pickerBatch = emptyList()
+        if (batch.size > 1) {
+            enqueueAll(batch, source) { if (it.url == row.url) stream else null }
+            return
+        }
+        viewModelScope.launch {
+            val media = runCatching { store(null) }.getOrNull() ?: return@launch
+            val episode = episodeFor(row) ?: return@launch
+            mediaDownloads.enqueue(media, episode, chosenDownload(row, media, episode, stream, source))
+        }
+    }
+
+    /** The episode list's multi-select: the selected episodes' URLs, or null when not selecting. */
+    private val _selection = MutableStateFlow<Set<String>?>(null)
+    val selection: StateFlow<Set<String>?> = _selection.asStateFlow()
+
+    /** Starts selecting, with [row] selected (from its long-press menu) or none (from "Download…"). */
+    fun startSelection(row: EpisodeRow? = null) {
+        _selection.value = setOfNotNull(row?.url)
+    }
+
+    fun toggleSelected(row: EpisodeRow) {
+        _selection.update { it?.let { selected -> EpisodeBulkDownloads.toggle(selected, row.url) } }
+    }
+
+    /** Selects every episode the list shows, or none when all are. */
+    fun toggleSelectAll(shown: List<EpisodeRow>) {
+        _selection.update { it?.let { selected -> EpisodeBulkDownloads.toggleAll(selected, shown) } }
+    }
+
+    fun endSelection() {
+        _selection.value = null
+    }
+
+    fun downloadSelected() {
+        val selected = _selection.value ?: return
+        _selection.value = null
+        downloadMany(EpisodeBulkDownloads.selected(selected, _state.value.episodes, ::hasDownload))
+    }
+
+    /** "Download…": the next 5 or 10, every unwatched or every episode of the title. */
+    fun bulkDownload(option: BulkDownload) {
+        downloadMany(EpisodeBulkDownloads.pick(option, _state.value.episodes, ::hasDownload))
+    }
+
+    /** Downloaded, or on its way; a failed download is tried again. */
+    private fun hasDownload(row: EpisodeRow): Boolean =
+        row.id?.let { mediaDownloads.item(it) }?.let { it.phase != DownloadPhase.FAILED } == true
+
+    /** Queues [rows] in order from the title's remembered source; without one, asks once with "Download from…". */
+    private fun downloadMany(rows: List<EpisodeRow>) {
+        if (rows.isEmpty()) return
+        val source = preferences.downloadSource(key).get()
+        if (source.isBlank()) {
+            pickerBatch = rows
+            _downloadPicker.value = rows.first()
+            return
+        }
+        enqueueAll(rows, source) { null }
+    }
+
+    private fun enqueueAll(rows: List<EpisodeRow>, source: String, stream: (EpisodeRow) -> MediaStream?) {
+        viewModelScope.launch {
+            val media = runCatching { store(null) }.getOrNull() ?: return@launch
+            val stored = episodeRepository.getByMediaId(media.id)
+            val episodes = rows.mapNotNull { row ->
+                val episode = stored.firstOrNull { SubDubChoice.sameEpisode(it.url, row.url) } ?: return@mapNotNull null
+                episode to chosenDownload(row, media, episode, stream(row), source)
+            }
+            mediaDownloads.enqueueAll(media, episodes)
+        }
+    }
+
+    /**
+     * [stream] the first time; otherwise (a retry, or no stream picked) the [source]'s stream for the episode, looked
+     * up again since stream links expire.
+     */
+    private fun chosenDownload(
+        row: EpisodeRow,
+        media: Media,
+        episode: MediaEpisode,
+        stream: MediaStream?,
+        source: String,
+    ): ChosenDownload {
+        var picked = stream
+        return ChosenDownload {
+            val pick = picked ?: run {
+                val offer = StreamLookup.run(lanes(row)) { it.all() }
+                DownloadStreamFilter.remembered(offer, source)
+                    ?: throw IllegalStateException(NoDownload.message(DownloadStreamFilter.missing(offer), source))
+            }
+            if (source.isNotBlank()) picked = null
+            launcher.startForDownload(media, episode, pick)
         }
     }
 
@@ -693,14 +998,14 @@ class MediaDetailViewModel(
         mediaDownloads.act(id, action)
     }
 
-    suspend fun streams(row: EpisodeRow): StreamOffer {
+    suspend fun lanes(row: EpisodeRow): List<StreamLane> {
         val media = store(null)
         val episode = episodeFor(row) ?: throw IllegalStateException("No episode")
         // Stremio add-ons take ids per season: the season row's entry and the episode's number within it.
         val state = _state.value
         val offset = state.episodeOffset
         val seasonEpisode = (episode.episodeNumber - offset).takeIf { offset > 0 && it >= 1 }?.toInt()
-        return launcher.offer(
+        return launcher.lanes(
             media,
             episode,
             MediaPlaybackLauncher.AnimeSeasonHint(state.currentAnilistId, seasonEpisode),
@@ -913,6 +1218,7 @@ class MediaDetailViewModel(
 
     fun shareUrl(): String {
         if (isStremio) return StremioLibrary.webUrl(url, _state.value.detail?.raw)
+        server?.webUrl(url)?.let { return it }
         val base = _state.value.baseUrl?.trimEnd('/')
         return if (url.startsWith("http") || base == null) url else "$base/${url.trimStart('/')}"
     }

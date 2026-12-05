@@ -1,6 +1,9 @@
 //! Cloud sync against a scripted server that keeps rows like `sync_push` / `sync_pull` do (merge rule, revs,
 //! paging), with the desktop database in memory.
 
+// The guards are dropped (`drop(s)`) before every await; the lint can't see explicit drops.
+#![allow(clippy::await_holding_lock)]
+
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};

@@ -1,0 +1,168 @@
+{
+  "comment": "Shared Nuvio-format cases (docs/NUVIO_PLUGINS.md, 'Fixtures'). Add the repository at repoLink, then run each case's provider with its request against server/routes.json. 'streams' lists the normalised streams in order; only the fields given are compared (absent = not checked, null = must be missing). 'error' is the failure kind: script (message contains 'contains'), timeout. 'globals' are extra run globals. Limits for the error cases: providerTimeoutMs.",
+  "repoLink": "https://repo.example.test/plugins/",
+  "manifestUrl": "https://repo.example.test/plugins/manifest.json",
+  "providerTimeoutMs": 1500,
+  "manifest": {
+    "name": "Yorin Test Plugins",
+    "version": "1.0.0",
+    "providerIds": [
+      "example-json",
+      "example-html",
+      "example-torrent",
+      "example-throws",
+      "example-slow",
+      "example-loop",
+      "example-junk",
+      "example-sandbox",
+      "example-off",
+      "example-mobile-only"
+    ],
+    "providerUrls": {
+      "example-json": "https://repo.example.test/plugins/providers/example-json.js",
+      "example-html": "https://repo.example.test/plugins/providers/example-html.js"
+    },
+    "offByRepository": ["example-off"],
+    "notOnDesktop": ["example-mobile-only"],
+    "notOnPhones": [],
+    "series": ["example-html"],
+    "moviesOnly": ["example-torrent", "example-sandbox"]
+  },
+  "cases": [
+    {
+      "name": "JSON API movie, headers kept, Range dropped",
+      "provider": "example-json",
+      "globals": { "TMDB_API_KEY": "fixture-key" },
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "streams": [
+        {
+          "url": "https://cdn.example.test/hls/1001/1080/index.m3u8",
+          "name": "Example JSON 1080p",
+          "title": "Example Movie (2020)\nServer A · English",
+          "quality": "1080p",
+          "size": "1.4 GB",
+          "headers": { "Referer": "https://embed.example.test/", "User-Agent": "Mozilla/5.0 (fixture)" },
+          "infoHash": null
+        },
+        {
+          "url": "https://cdn.example.test/mp4/1001-720.mp4",
+          "name": "Example JSON 720p",
+          "title": "Example Movie (2020)\nServer B",
+          "quality": "720p",
+          "size": "734003200"
+        }
+      ]
+    },
+    {
+      "name": "JSON API episode",
+      "provider": "example-json",
+      "globals": { "TMDB_API_KEY": "fixture-key" },
+      "request": { "tmdbId": "2002", "mediaType": "tv", "season": 1, "episode": 2 },
+      "streams": [
+        {
+          "url": "https://cdn.example.test/hls/2002/s1e2/index.m3u8",
+          "name": "Example JSON 4K",
+          "quality": "4K",
+          "size": "3.2 GB"
+        }
+      ]
+    },
+    {
+      "name": "Without the key the API refuses: the provider throws",
+      "provider": "example-json",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "error": { "kind": "script", "contains": "API answered 404" }
+    },
+    {
+      "name": "HTML, cheerio, CryptoJS AES (passphrase and CBC), MD5, URL",
+      "provider": "example-html",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "streams": [
+        {
+          "url": "https://cdn.example.test/hls/1001/master.m3u8",
+          "name": "Example HTML",
+          "title": "Example Movie · Server 1",
+          "quality": "1080",
+          "headers": { "Origin": "https://embed.example.test", "Referer": "https://embed.example.test/" }
+        },
+        {
+          "url": "https://cdn.example.test/mp4/1001-720.mp4",
+          "title": "Example Movie · Server 2",
+          "quality": "720"
+        }
+      ]
+    },
+    {
+      "name": "A provider that lists series gets 'series' for episodes (HMAC, atob)",
+      "provider": "example-html",
+      "request": { "tmdbId": "2002", "mediaType": "tv", "season": 1, "episode": 2 },
+      "streams": [
+        {
+          "url": "https://cdn.example.test/mp4/2002-s1e2.mp4",
+          "title": "Example Show S01E02 · Server 1",
+          "quality": "1080"
+        }
+      ]
+    },
+    {
+      "name": "Torrents: magnet with tracker, bare info hash with fileIdx",
+      "provider": "example-torrent",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "streams": [
+        {
+          "url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+          "infoHash": "0123456789abcdef0123456789abcdef01234567",
+          "fileIdx": null,
+          "sources": ["tracker:udp://tracker.example.test:1337/announce"],
+          "seeders": 42,
+          "quality": "1080p",
+          "size": "2.1 GB"
+        },
+        {
+          "url": "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&so=1",
+          "infoHash": "89abcdef0123456789abcdef0123456789abcdef",
+          "fileIdx": 1,
+          "quality": "4K"
+        }
+      ]
+    },
+    {
+      "name": "A thrown error is the provider's error",
+      "provider": "example-throws",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "error": { "kind": "script", "contains": "Not found (404)" }
+    },
+    {
+      "name": "A promise that never settles times out",
+      "provider": "example-slow",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "error": { "kind": "timeout" }
+    },
+    {
+      "name": "An endless synchronous loop is interrupted",
+      "provider": "example-loop",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "error": { "kind": "timeout" }
+    },
+    {
+      "name": "Junk is dropped, '[object' strings read as missing, url as { url }",
+      "provider": "example-junk",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "streams": [
+        { "url": "https://cdn.example.test/good.mp4", "name": "Good", "title": null, "quality": "720p" }
+      ]
+    },
+    {
+      "name": "The sandbox",
+      "provider": "example-sandbox",
+      "request": { "tmdbId": "1001", "mediaType": "movie", "season": null, "episode": null },
+      "streams": [
+        {
+          "url": "https://cdn.example.test/ok.mp4",
+          "name": "Sandbox",
+          "title": "{\"args\":\"string,movie,undefined,undefined\",\"fs\":\"threw\",\"childProcess\":\"threw\",\"unknownModule\":\"threw\",\"cryptoJs\":\"function\",\"cheerio\":\"function\",\"processVersions\":\"undefined\",\"std\":\"undefined\",\"os\":\"undefined\",\"native\":\"undefined\",\"loopback\":\"0\",\"privateNet\":\"0\",\"fileUrl\":\"0\",\"globals\":\"function,function,function,function,object,function\",\"tmdbKey\":\"unset\",\"scraperId\":\"example-sandbox\",\"settings\":\"{}\"}"
+        }
+      ]
+    }
+  ]
+}

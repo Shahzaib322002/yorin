@@ -12,9 +12,19 @@ struct ExtensionsView: View {
     @State private var model = SourcesModel()
     @State private var lists = AidokuSourceLists.shared
     @State private var query = ""
+    @State private var addingSuwayomi = false
+    /// In a sheet it has Done; pushed on the Browse tab, Back.
+    private let showsDone: Bool
+
+    init(showsDone: Bool = true) {
+        self.showsDone = showsDone
+    }
 
     var body: some View {
         List {
+            if query.isEmpty {
+                SuwayomiSourcesSections { addingSuwayomi = true }
+            }
             errorSection
             updatesSection
             installedSection
@@ -24,7 +34,7 @@ struct ExtensionsView: View {
         .overlay {
             if model.loading, model.available.isEmpty, model.installed.isEmpty {
                 ProgressView()
-            } else if !model.loading, model.available.isEmpty, model.installed.isEmpty {
+            } else if !model.loading, model.available.isEmpty, model.installed.isEmpty, app.suwayomi.servers.isEmpty {
                 ContentUnavailableView {
                     Label("No sources", systemImage: "shippingbox")
                 } description: {
@@ -44,6 +54,9 @@ struct ExtensionsView: View {
         .navigationTitle("Sources")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        .sheet(isPresented: $addingSuwayomi) {
+            MediaServerAddSheet(prefill: .init(kind: .suwayomi))
+        }
         .task { await refresh(reload: false) }
         .onChange(of: lists.urls) { Task { await refresh(reload: false) } }
         .onChange(of: preferences.extensionRepositories) { Task { await refresh(reload: false) } }
@@ -60,8 +73,10 @@ struct ExtensionsView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
+        if showsDone {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {

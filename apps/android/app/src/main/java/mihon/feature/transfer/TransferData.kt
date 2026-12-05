@@ -104,10 +104,8 @@ class TransferSender(private val context: Context) {
             graph.transferStremioAddons.addons.value.orEmpty()
                 .filterNot { it.needsSetup }
                 .sortedBy { it.position }
-                .map { addon ->
-                    val switch = graph.transferStremioPreferences.animeSwitch(addon.manifest.id)
-                    TransferAddon(addon.url, addon.manifest.raw, addon.enabled, switch.get().takeIf { switch.isSet() })
-                }
+                // `animeUse` stays in the format for older apps; every anime add-on is used now.
+                .map { addon -> TransferAddon(addon.url, addon.manifest.raw, addon.enabled, null) }
         } else {
             emptyList()
         }
@@ -381,7 +379,6 @@ object TransferReceiver {
                 manager.addons.value?.firstOrNull { it.manifest.id == manifest.id }
                     ?.takeIf { it.enabled != addon.enabled }
                     ?.let { manager.setEnabled(it, addon.enabled) }
-                addon.animeUse?.let { graph.transferStremioPreferences.animeSwitch(manifest.id).set(it) }
                 count++
             }
         }

@@ -58,6 +58,8 @@ import mihon.feature.media.discover.ui.rememberCatalogActions
 import mihon.feature.media.discover.ui.rowTitles
 import mihon.feature.media.discover.ui.seasonLabel
 import mihon.feature.media.runtime.InstalledMediaSource
+import mihon.feature.media.servers.ConnectedServersSection
+import mihon.feature.media.servers.ServerScope
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.browse.MediaRowScreen
 import mihon.feature.media.ui.browse.MediaSourceScreen
@@ -230,6 +232,9 @@ fun ModernAnimeContent(padding: PaddingValues, onCustomize: () -> Unit) {
                     onMore = { navigator.push(MediaExtensionsScreen()) },
                     onOpenSource = { navigator.push(MediaSourceScreen(it)) },
                 )
+            }
+            item(key = "servers", contentType = "servers") {
+                ConnectedServersSection(ServerScope.VIDEO, Modifier.padding(top = ModernMetrics.SectionSpacing))
             }
             item(key = "customize", contentType = "customize") {
                 Box(Modifier.padding(top = ModernMetrics.SectionSpacing)) { CustomizeBrowseButton(accent, onCustomize) }
@@ -508,21 +513,22 @@ fun MediaContinue(entries: List<MediaLibraryEntry>, look: ShelfLook) {
     val navigator = LocalNavigator.currentOrThrow
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Column(Modifier.padding(top = ModernMetrics.SectionSpacing)) {
-        ModernSectionHeader(stringResource(MR.strings.media_continue_watching), look.accent)
-        ContinueWatchingRow(
-            entries = entries,
-            onPlay = { entry ->
-                scope.launch {
-                    runCatching { context.appGraph.mediaPlaybackLauncher.play(context, entry.media, entry.resume?.id) }
-                        .onFailure { navigator.push(MediaDetailScreen(entry.media.sourceId, entry.media.url)) }
-                }
-            },
-            onOpen = { navigator.push(MediaDetailScreen(it.media.sourceId, it.media.url, it.media.title)) },
-            showHeader = false,
-            horizontalPadding = ModernMetrics.Gutter,
-        )
-    }
+    ContinueWatchingRow(
+        entries = entries,
+        onPlay = { entry ->
+            scope.launch {
+                runCatching { context.appGraph.mediaPlaybackLauncher.pressPlay(context, entry.media, entry.resume?.id) }
+                    .onFailure { navigator.push(MediaDetailScreen(entry.media.sourceId, entry.media.url)) }
+            }
+        },
+        onOpen = { navigator.push(MediaDetailScreen(it.media.sourceId, it.media.url, it.media.title)) },
+        header = {
+            Box(Modifier.padding(top = ModernMetrics.SectionSpacing)) {
+                ModernSectionHeader(stringResource(MR.strings.media_continue_watching), look.accent)
+            }
+        },
+        horizontalPadding = ModernMetrics.Gutter,
+    )
 }
 
 /** AniList trending with a banner: Watch (through the matcher) and Plan to watch. */

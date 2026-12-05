@@ -1,0 +1,38 @@
+{
+  "Items": [
+    {
+      "Name": "Movies",
+      "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "Id": "f137a2dd21bbc1b99aa5c0f6bf02a805",
+      "Type": "CollectionFolder",
+      "CollectionType": "movies",
+      "ImageTags": { "Primary": "aaaa1111" }
+    },
+    {
+      "Name": "Shows",
+      "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "Id": "a656b907eb3a73532e40e44b968d0225",
+      "Type": "CollectionFolder",
+      "CollectionType": "tvshows",
+      "ImageTags": {}
+    },
+    {
+      "Name": "Music",
+      "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "Id": "7e64e319657a9516ec78490da03edccb",
+      "Type": "CollectionFolder",
+      "CollectionType": "music",
+      "ImageTags": {}
+    },
+    {
+      "Name": "Playlists",
+      "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "Id": "1b0f2a4ce6d86d4b2b5e2a0f3c0d1e2f",
+      "Type": "ManualPlaylistsFolder",
+      "CollectionType": "playlists",
+      "ImageTags": {}
+    }
+  ],
+  "TotalRecordCount": 4,
+  "StartIndex": 0
+}

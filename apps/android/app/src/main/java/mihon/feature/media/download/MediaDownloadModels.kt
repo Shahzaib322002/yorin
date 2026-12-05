@@ -4,8 +4,10 @@ import kotlinx.serialization.Serializable
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamContainer
 import mihon.feature.media.core.StreamFailover
+import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.core.StreamPreferences
 import mihon.feature.media.core.StreamRanker
+import mihon.feature.media.ui.detail.StreamGroups
 import kotlin.math.abs
 
 /** What a download remembers about its episode and stream; stored in the Media3 download's request data. */
@@ -200,4 +202,73 @@ object DownloadStorage {
 
     /** The download id of one attempt at an episode ([attempt] is when it was queued). */
     fun id(episodeId: Long, attempt: Long): String = "media-episode-$episodeId-$attempt"
+}
+
+/** Why "Download from…" has nothing to offer. */
+enum class NoDownloadReason {
+    /** Only peer-to-peer torrents, which are never downloaded. */
+    ONLY_TORRENTS,
+
+    /** Only trailers and pages that open outside the app. */
+    ONLY_LINKS,
+    NOTHING_FOUND,
+
+    /** Other sources have one, the title's chosen source doesn't. */
+    NOT_FROM_SOURCE,
+}
+
+/**
+ * A download that failed for want of a stream carries its reason in the error text Media3 and the queue keep, so
+ * the episode row and the Downloads screen can explain it and offer "Download from…".
+ */
+object NoDownload {
+    private const val PREFIX = "yorin-no-download:"
+
+    fun message(reason: NoDownloadReason, source: String? = null): String =
+        "$PREFIX${reason.name}:${source.orEmpty()}"
+
+    /** The reason and source in [error], or null for any other failure. The old untyped message reads as none found. */
+    fun parse(error: String?): Pair<NoDownloadReason, String?>? {
+        if (error == MediaDownloads.NO_STREAM) return NoDownloadReason.NOTHING_FOUND to null
+        if (error == null || !error.startsWith(PREFIX)) return null
+        val rest = error.removePrefix(PREFIX)
+        val reason = NoDownloadReason.entries.firstOrNull { it.name == rest.substringBefore(':') } ?: return null
+        return reason to rest.substringAfter(':', "").ifBlank { null }
+    }
+}
+
+/** What "Download from…" lists: web (HTTP, HLS) and debrid streams, never peer-to-peer torrents. */
+object DownloadStreamFilter {
+
+    fun downloadable(stream: MediaStream): Boolean =
+        stream.torrent == null &&
+            (stream.debrid != null || stream.url.startsWith("https://") || stream.url.startsWith("http://"))
+
+    fun streams(offer: StreamOffer): List<MediaStream> = offer.streams.filter(::downloadable)
+
+    /** Why the title's source had nothing: the whole offer's reason, or that only other sources have a stream. */
+    fun missing(offer: StreamOffer): NoDownloadReason = reason(offer) ?: NoDownloadReason.NOT_FROM_SOURCE
+
+    /** Null when something can be downloaded. */
+    fun reason(offer: StreamOffer): NoDownloadReason? = when {
+        streams(offer).isNotEmpty() -> null
+        offer.torrents.isNotEmpty() || offer.hiddenTorrents > 0 || offer.streams.any { it.torrent != null } ->
+            NoDownloadReason.ONLY_TORRENTS
+        offer.links.isNotEmpty() -> NoDownloadReason.ONLY_LINKS
+        else -> NoDownloadReason.NOTHING_FOUND
+    }
+
+    /** The first downloadable stream from the title's remembered add-on or server ([StreamGroups.provider]). */
+    fun remembered(offer: StreamOffer, source: String): MediaStream? {
+        if (source.isBlank()) return null
+        return streams(offer).firstOrNull { StreamGroups.provider(it) == source }
+    }
+}
+
+/**
+ * The stream the user chose in "Download from…" (or the title's remembered source found again). [resolve] gives its
+ * URL when the download is prepared: a TorBox link is fetched then, and a retry asks again for a fresh one.
+ */
+fun interface ChosenDownload {
+    suspend fun resolve(): MediaStream
 }

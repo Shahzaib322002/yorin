@@ -89,7 +89,7 @@ struct MediaSourceView: View {
                 return
             }
             guard text.count >= 2 else { return }
-            try? await Task.sleep(for: MediaSearchView.debounce)
+            try? await Task.sleep(for: UnifiedSearchView.debounce)
             guard !Task.isCancelled, text != searchedText else { return }
             runSearch()
         }

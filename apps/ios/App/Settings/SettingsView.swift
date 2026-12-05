@@ -83,6 +83,7 @@ struct SettingsView: View {
                     "Layout", "Unread badge", "Show all categories", "Number of items", "Automatic updates",
                     "Only on Wi-Fi", "Skip completed series", "Skip series with unread chapters", "Refresh covers",
                     "Categories to update", "Completed or dropped on a tracker", "What gets updated",
+                    "Categories", "Smart categories", "Hide Default",
                 ]
             case .reader: [
                     "Reading mode", "Background", "Page number", "Keep screen on", "Preload", "Tap zones",
@@ -108,7 +109,88 @@ struct SettingsView: View {
 
     /// Pages that are not J2K settings sections.
     enum Page: Hashable {
-        case downloads, stats, watching, videoDownloads, sendToTV, account, friends
+        case downloads, stats, watching, videoDownloads, sendToTV, account, friends, torrentStreaming, torbox
+    }
+
+    /// A setting on one of the `Page`s, for the search: what it is called, the words that also find it, and where it
+    /// is ("Watching").
+    struct PageSearchEntry {
+        let title: String
+        let location: String
+        let keywords: [String]
+        let page: Page
+        let systemImage: String
+        let color: Color
+
+        func matches(_ query: String) -> Bool {
+            let query = query.trimmingCharacters(in: .whitespaces)
+            guard !query.isEmpty else { return false }
+            return ([title] + keywords).contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    /// Settings outside the sections that the search finds.
+    static let pageSearchEntries: [PageSearchEntry] = {
+        let torrent = ["torrent", "torrents", "P2P", "peer-to-peer", "BitTorrent", "magnet", "VPN", "seeding"]
+        let location = "Watching › Torrent streaming"
+        return [
+            PageSearchEntry(
+                title: "Torrent streaming",
+                location: "Watching",
+                keywords: torrent + ["Stremio", "infoHash"],
+                page: .torrentStreaming,
+                systemImage: "point.3.connected.trianglepath.dotted",
+                color: .orange
+            ),
+            PageSearchEntry(
+                title: "Only with a VPN",
+                location: location,
+                keywords: torrent,
+                page: .torrentStreaming,
+                systemImage: "lock.shield.fill",
+                color: .green
+            ),
+            PageSearchEntry(
+                title: "Torrent upload",
+                location: location,
+                keywords: ["upload", "seeding", "share", "P2P"],
+                page: .torrentStreaming,
+                systemImage: "arrow.up.circle.fill",
+                color: .blue
+            ),
+            PageSearchEntry(
+                title: "Torrent cache",
+                location: location,
+                keywords: ["cache", "clear", "storage", "magnet", "P2P"],
+                page: .torrentStreaming,
+                systemImage: "internaldrive.fill",
+                color: .purple
+            ),
+            PageSearchEntry(
+                title: "When I press Play",
+                location: "Watching",
+                keywords: [
+                    "Play", "Continue with last source", "Last source", "Always ask", "Ask where to watch",
+                    "Where to watch", "Play the best stream", "Best stream", "Best match", "autoplay",
+                ],
+                page: .watching,
+                systemImage: "play.circle.fill",
+                color: .pink
+            ),
+            PageSearchEntry(
+                title: "TorBox",
+                location: "Watching",
+                keywords: ["debrid", "API key", "cached", "torrent", "Stremio"],
+                page: .torbox,
+                systemImage: "bolt.horizontal.circle.fill",
+                color: .teal
+            ),
+        ]
+    }()
+
+    /// The page entries `query` finds.
+    static func pageMatches(_ query: String) -> [PageSearchEntry] {
+        pageSearchEntries.filter { $0.matches(query) }
     }
 
     @Environment(AppModel.self) private var app
@@ -240,7 +322,7 @@ struct SettingsView: View {
         .searchable(text: $query, prompt: "Search settings")
         .themedBackground()
         .overlay {
-            if !query.isEmpty, matches.isEmpty {
+            if !query.isEmpty, matches.isEmpty, Self.pageMatches(query).isEmpty {
                 ContentUnavailableView.search(text: query)
             }
         }
@@ -253,6 +335,8 @@ struct SettingsView: View {
             case .sendToTV: SendToTVView()
             case .account: AccountSettingsView()
             case .friends: AccountFriendsView()
+            case .torrentStreaming: TorrentSettingsView()
+            case .torbox: TorBoxSettingsView()
             }
         }
         .navigationDestination(for: Section.self) { section in
@@ -280,6 +364,16 @@ struct SettingsView: View {
                 let (section, term) = match
                 NavigationLink(value: section) {
                     SettingsLabel(term, subtitle: section.title, systemImage: section.systemImage, color: section.color)
+                }
+            }
+            ForEach(Array(Self.pageMatches(query).enumerated()), id: \.offset) { _, entry in
+                NavigationLink(value: entry.page) {
+                    SettingsLabel(
+                        entry.title,
+                        subtitle: entry.location,
+                        systemImage: entry.systemImage,
+                        color: entry.color
+                    )
                 }
             }
         }

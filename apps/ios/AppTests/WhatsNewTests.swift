@@ -107,18 +107,32 @@ struct WhatsNewTests {
         #expect(Self.compare("0.22.6", "0.22.7") == .orderedAscending)
     }
 
-    @Test func betaIsTheLatestThenFinalIDsAndAccounts() throws {
-        // 0.22.9: Find repositories and the closed beta; then 0.22.8's final IDs and the 0.22.7 accounts showcase.
+    @Test func torrentsIsTheLatestThenBetaFinalIDsAndAccounts() throws {
+        // 0.22.10: torrents, TorBox, your own servers (also in Library), plugins, live streams with Download from…, search and subtitles; then 0.22.9's Find repositories and beta, 0.22.8's
+        // final IDs and the 0.22.7 accounts showcase.
         let latest = ReleaseNotes.latest
-        #expect(latest.id == "2026-12-beta")
-        #expect(latest.version == "0.22.9")
+        #expect(latest.id == "2026-12-torrents")
+        #expect(latest.version == "0.22.10")
         #expect(latest.showcase == nil)
-        #expect(latest.highlights.map(\.title).contains("Find repositories"))
-        let finalIDs = try #require(ReleaseNotes.all.dropFirst().first)
+        let newest = latest.highlights.map(\.title)
+        #expect(newest.contains("Play torrent streams"))
+        #expect(latest.highlights.first?.detail.contains("add-on's next torrent") == true)
+        #expect(newest.contains("TorBox"))
+        #expect(newest.contains("Your own servers and folders"))
+        #expect(newest.contains("Plugins"))
+        #expect(newest.contains("Clearer Sources and categories"))
+        #expect(newest.contains("Streams as they arrive"))
+        #expect(newest.contains("Search and subtitles"))
+        #expect(newest.count == 8)
+        let beta = try #require(ReleaseNotes.all.dropFirst().first)
+        #expect(beta.id == "2026-12-beta")
+        #expect(beta.version == "0.22.9")
+        #expect(beta.highlights.map(\.title).contains("Find repositories"))
+        let finalIDs = try #require(ReleaseNotes.all.dropFirst(2).first)
         #expect(finalIDs.id == "2026-12-final-ids")
         #expect(finalIDs.version == "0.22.8")
         #expect(finalIDs.highlights.map(\.title).contains("Add your sources"))
-        let accounts = try #require(ReleaseNotes.all.dropFirst(2).first)
+        let accounts = try #require(ReleaseNotes.all.dropFirst(3).first)
         #expect(accounts.id == "2026-12-accounts")
         #expect(accounts.showcase == .accounts)
         #expect(AccountShowcaseView.Page.allCases.count == 5)
@@ -128,6 +142,7 @@ struct WhatsNewTests {
         #expect(titles.contains("Watching from"))
         let ids = ReleaseNotes.all.map(\.id)
         let expected = [
+            "2026-12-torrents",
             "2026-12-beta",
             "2026-12-final-ids",
             "2026-12-accounts",
@@ -139,7 +154,7 @@ struct WhatsNewTests {
             "2026-11-discover",
             "2026-11-yorin",
         ]
-        #expect(Array(ids.prefix(10)) == expected)
+        #expect(Array(ids.prefix(expected.count)) == expected)
         let brand = try? #require(ReleaseNotes.all.first { $0.id == "2026-11-yorin" })
         #expect(brand?.title == "Shiori is now Yorin")
         #expect(brand?.showcase == .brand)

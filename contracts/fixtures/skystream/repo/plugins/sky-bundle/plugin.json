@@ -1,0 +1,14 @@
+{
+  "packageName": "test.yorin.sky.bundle",
+  "name": "Sky Bundle",
+  "version": 2,
+  "baseUrl": "https://bundle.sky.example.test",
+  "description": "One script, two feeds",
+  "authors": ["Yorin"],
+  "languages": ["en"],
+  "categories": ["TvSeries"],
+  "providers": [
+    { "id": "feed-one", "name": "Feed One", "baseUrl": "https://one.sky.example.test" },
+    { "id": "Feed Two!", "name": "Feed Two" }
+  ]
+}

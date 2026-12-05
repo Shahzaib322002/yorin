@@ -42,6 +42,8 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import mihon.feature.media.discover.Loadable
+import mihon.feature.media.servers.ConnectedServersSection
+import mihon.feature.media.servers.ServerScope
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -174,6 +176,9 @@ private fun ModernMangaContent(padding: PaddingValues, onCustomize: () -> Unit) 
                         openSource = openSource,
                         onCustomize = onCustomize,
                     )
+                }
+                item(key = "servers", contentType = "servers") {
+                    ConnectedServersSection(ServerScope.MANGA, Modifier.padding(top = ModernMetrics.SectionSpacing))
                 }
                 item(key = "customize", contentType = "customize") {
                     Box(Modifier.padding(top = ModernMetrics.SectionSpacing)) {

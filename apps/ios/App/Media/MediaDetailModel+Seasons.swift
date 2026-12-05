@@ -7,7 +7,7 @@ import MediaCore
 extension MediaDetailModel {
     /// The source's AniList id, the one the season row opened the page for, else what the info lookup found.
     var currentAniListID: Int64? {
-        detail?.anilistId.map(Int64.init) ?? seasonAniListID ?? anilist?.id
+        detail?.anilistId.map(Int64.init) ?? seasonAniListID ?? anilist?.id ?? linkedAniListID
     }
 
     var currentSeason: AnimeSeason? {

@@ -5,6 +5,7 @@ import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamContainer
 import mihon.feature.media.core.StreamPreferences
 import mihon.feature.media.core.StreamRanker
+import mihon.feature.media.core.TorrentRef
 import mihon.feature.media.core.VideoFileHints
 import org.junit.jupiter.api.Test
 
@@ -29,9 +30,10 @@ class StremioStreamsTest {
     """.trimIndent()
 
     @Test
-    fun `urls play, trailers and external links become links, torrents are only counted`() {
+    fun `urls play, trailers and external links become links, torrents with bad hashes are only counted`() {
         val offer = StremioStreams.offer("Add-on", StremioParser.streams(body))
         offer.hiddenTorrents shouldBe 3
+        offer.torrents shouldBe emptyList()
         offer.streams.map { it.url } shouldBe listOf(
             "https://cdn.example/b/master.m3u8",
             "https://cdn.example/c/stream",
@@ -42,6 +44,61 @@ class StremioStreamsTest {
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ" to true,
             "https://site.example/watch/1" to false,
         )
+    }
+
+    private val torrents = """
+        {"streams":[
+          {"name":"Seeder\n720p","title":"Show.S01E02.720p\n👤 120 💾 1.1 GB ⚙️ Site",
+           "infoHash":"08ADA5A7A6183AAE1E09D831DF6748D566095A10","fileIdx":3,
+           "sources":["tracker:udp://tracker.example.org:1337/announce",
+             "dht:08ada5a7a6183aae1e09d831df6748d566095a10"],
+           "behaviorHints":{"bingeGroup":"seeder|720p","filename":"Show.S01E02.720p.mkv"}},
+          {"name":"Seeder\n1080p","title":"Show.S01E02.1080p\n👤 4 💾 2.5 GB",
+           "infoHash":"BCW2LJ5GDA5K4HQJ3AY56Z2I2VTASWQQ"},
+          {"name":"Magnets\n1080p","title":"Seeders: 40",
+           "url":"magnet:?xt=urn:btih:1111111111111111111111111111111111111111&tr=udp%3A%2F%2Fa.x%3A1"},
+          {"name":"Debrid 1080p","url":"https://debrid.example/file.mkv"}
+        ]}
+    """.trimIndent()
+
+    @Test
+    fun `torrents keep what the engine needs and come best quality, then most seeders, first`() {
+        val offer = StremioStreams.offer("Seeder", StremioParser.streams(torrents))
+        offer.streams.map { it.url } shouldBe listOf("https://debrid.example/file.mkv")
+        offer.hiddenTorrents shouldBe 3
+        offer.torrents.map { it.torrent?.infoHash } shouldBe listOf(
+            "1111111111111111111111111111111111111111",
+            "08ada5a7a6183aae1e09d831df6748d566095a10",
+            "08ada5a7a6183aae1e09d831df6748d566095a10",
+        )
+        val magnet = offer.torrents[0]
+        magnet.torrent?.seeders shouldBe 40
+        magnet.torrent?.sources shouldBe listOf("tracker:udp://a.x:1")
+        val pack = offer.torrents[2]
+        pack.url shouldBe "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&so=3"
+        pack.torrent shouldBe TorrentRef(
+            infoHash = "08ada5a7a6183aae1e09d831df6748d566095a10",
+            fileIdx = 3,
+            sources = listOf(
+                "tracker:udp://tracker.example.org:1337/announce",
+                "dht:08ada5a7a6183aae1e09d831df6748d566095a10",
+            ),
+            seeders = 120,
+        )
+        pack.quality shouldBe "720p"
+        pack.bingeGroup shouldBe null
+        pack.container shouldBe StreamContainer.MKV
+        pack.file?.filename shouldBe "Show.S01E02.720p.mkv"
+        pack.file?.videoSize shouldBe (1.1 * 1073741824.0).toLong()
+        offer.torrents[1].url shouldBe "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10"
+        // Two add-ons returning the same torrents list each once.
+        (offer + StremioStreams.offer("Other", StremioParser.streams(torrents))).torrents.size shouldBe 3
+        // One add-on listing them twice: each once, and the duplicates aren't counted as hidden either.
+        val twice = """{"streams": [""" + torrents.substringAfter("[").substringBeforeLast("]") + "," +
+            torrents.substringAfter("[").substringBeforeLast("]") + "]}"
+        val doubled = StremioStreams.offer("Seeder", StremioParser.streams(twice))
+        doubled.torrents.map { it.url } shouldBe offer.torrents.map { it.url }
+        doubled.hiddenTorrents shouldBe offer.hiddenTorrents
     }
 
     @Test

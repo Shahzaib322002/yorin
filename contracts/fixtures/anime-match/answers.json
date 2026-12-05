@@ -1,0 +1,259 @@
+{
+  "cases": {
+    "different-mal-id-rejects-a-perfect-title": {
+      "malAsked": [
+        "/c/movie",
+        "/c/tv"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/c/tv",
+        "verified": true
+      },
+      "ranked": [
+        [
+          "/c/movie",
+          100
+        ],
+        [
+          "/c/tv",
+          100
+        ]
+      ]
+    },
+    "english-listing": {
+      "malAsked": [
+        "/e/frieren"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/e/frieren",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/e/frieren",
+          100
+        ]
+      ]
+    },
+    "episode-count-tells-versions-apart": {
+      "malAsked": [
+        "/h/1999"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/h/1999",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/h/1999",
+          100
+        ],
+        [
+          "/h/2011",
+          85
+        ]
+      ]
+    },
+    "exact-romaji": {
+      "malAsked": [
+        "/a/frieren"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/a/frieren",
+        "verified": true
+      },
+      "ranked": [
+        [
+          "/a/frieren",
+          100
+        ],
+        [
+          "/a/frieren-mini",
+          91
+        ]
+      ]
+    },
+    "mal-verifies-a-weak-title": {
+      "malAsked": [
+        "/m/1"
+      ],
+      "pick": {
+        "score": 80,
+        "url": "/m/1",
+        "verified": true
+      },
+      "ranked": [
+        [
+          "/m/1",
+          80
+        ]
+      ]
+    },
+    "movie-format": {
+      "malAsked": [
+        "/j/0"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/j/0",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/j/0",
+          100
+        ],
+        [
+          "/j/1",
+          55
+        ]
+      ]
+    },
+    "native-listing": {
+      "malAsked": [],
+      "pick": {
+        "score": 100,
+        "url": "/n/frieren",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/n/frieren",
+          100
+        ],
+        [
+          "/n/other",
+          12
+        ]
+      ]
+    },
+    "no-results": {
+      "malAsked": [],
+      "pick": null,
+      "ranked": []
+    },
+    "nothing-confident": {
+      "malAsked": [],
+      "pick": null,
+      "ranked": [
+        [
+          "/x/2",
+          48
+        ],
+        [
+          "/x/1",
+          34
+        ]
+      ]
+    },
+    "remake-by-year": {
+      "malAsked": [
+        "/f/2019"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/f/2019",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/f/2019",
+          100
+        ],
+        [
+          "/f/2001",
+          65
+        ]
+      ]
+    },
+    "repeated-url-counts-once": {
+      "malAsked": [
+        "/o/1"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/o/1",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/o/1",
+          100
+        ],
+        [
+          "/o/film",
+          38
+        ]
+      ]
+    },
+    "second-season": {
+      "malAsked": [
+        "/j/2"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/j/2",
+        "verified": true
+      },
+      "ranked": [
+        [
+          "/j/2",
+          100
+        ],
+        [
+          "/j/1",
+          30
+        ],
+        [
+          "/j/0",
+          0
+        ]
+      ]
+    },
+    "synonym-hit": {
+      "malAsked": [
+        "/k/1"
+      ],
+      "pick": {
+        "score": 100,
+        "url": "/k/1",
+        "verified": false
+      },
+      "ranked": [
+        [
+          "/k/1",
+          100
+        ]
+      ]
+    },
+    "weak-title-without-mal-id": {
+      "malAsked": [],
+      "pick": null,
+      "ranked": [
+        [
+          "/m/1",
+          80
+        ]
+      ]
+    }
+  },
+  "queries": {
+    "at-most-max": [
+      "Alpha",
+      "Beta",
+      "Gamma"
+    ],
+    "same-title-twice": [
+      "Cowboy Bebop"
+    ],
+    "skips-repeated-words": [
+      "Kimetsu no Yaiba",
+      "Demon Slayer: Kimetsu no Yaiba",
+      "KnY"
+    ]
+  }
+}

@@ -174,7 +174,7 @@ struct MediaOnboardingSheet: View {
         case .sources:
             mode == .moviesTV
                 ? "Movies and shows come from Stremio add-ons you add by URL. Cinemeta and OpenSubtitles come built in."
-                : "Anime comes from sources you install in Extensions & Add-ons. Install one or two to start watching."
+                : "Anime comes from sources you install in Sources. Install one or two to start watching."
         case .lists:
             "Already on AniList or MyAnimeList? Track your library imports your anime list and keeps it in sync as "
                 + "you watch."

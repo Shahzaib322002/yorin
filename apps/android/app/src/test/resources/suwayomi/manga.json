@@ -1,0 +1,23 @@
+{
+ "data": {
+  "fetchManga": {
+   "manga": {
+    "id": 412,
+    "title": "Moon Garden",
+    "thumbnailUrl": "/api/v1/manga/412/thumbnail",
+    "author": "A. Sample",
+    "artist": "B. Sample",
+    "description": "A synthetic description.",
+    "genre": [
+     "Drama",
+     "Slice of Life",
+     ""
+    ],
+    "status": "PUBLISHING_FINISHED",
+    "url": "/manga/moon-garden",
+    "realUrl": "https://comics.example.invalid/manga/moon-garden",
+    "initialized": true
+   }
+  }
+ }
+}

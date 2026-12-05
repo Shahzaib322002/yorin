@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import MediaCore
 import MediaRuntime
 import Observation
 

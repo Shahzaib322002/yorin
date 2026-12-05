@@ -9,6 +9,7 @@ requests at runtime (fonts and images are self-hosted).
 | `/` | Hero, the three modes, features, Yorin account, platforms, open source, FAQ |
 | `/download` | "Reinstall once" note, iPhone (SideStore), Android phone/TV APKs and Obtainium, Mac/Windows/Linux, latest notes |
 | `/changelog` | Release notes from the iOS, Android and desktop repos in one timeline, filterable by platform |
+| `/guides/suwayomi` | Setting up a Suwayomi server for Android extensions (linked from the apps' Add server screens) |
 | `/privacy`, `/legal` | Privacy and disclaimer |
 | `/credits` | Authors and licences of every work shown in the screenshots |
 | `/404` | Becomes `404.html`, which the Worker serves for unknown paths (`not_found_handling`) |

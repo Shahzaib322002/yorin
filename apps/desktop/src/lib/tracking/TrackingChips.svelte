@@ -16,8 +16,16 @@
     owner,
     localId,
     sheet = $bindable(false),
+    linked = $bindable(0),
     oncaughtup,
-  }: { owner: Owner; localId: number; sheet?: boolean; oncaughtup?: () => void } = $props();
+  }: {
+    owner: Owner;
+    localId: number;
+    sheet?: boolean;
+    /** How many trackers this title is linked to (for the title page's Track button). */
+    linked?: number;
+    oncaughtup?: () => void;
+  } = $props();
 
   let tracking = $state<TitleTracking | null>(null);
   let dismissedAhead = $state<number | null>(null);
@@ -42,6 +50,10 @@
       alive = false;
       void off.then((f) => f());
     };
+  });
+
+  $effect(() => {
+    linked = tracking?.links.length ?? 0;
   });
 
   const info = (id: string) => tracking?.trackers.find((t) => t.tracker === id);

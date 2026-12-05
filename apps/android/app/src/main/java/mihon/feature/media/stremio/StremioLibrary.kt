@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import mihon.feature.media.core.CinemetaClient
 import mihon.feature.media.core.CinemetaMeta
 import mihon.feature.media.core.EpisodeExtra
 import mihon.feature.media.runtime.MediaDetail
@@ -126,6 +127,7 @@ object StremioLibrary {
         country = meta.country,
         awards = meta.awards,
         background = meta.background,
+        logo = meta.logo ?: (meta.imdbId ?: meta.id).let(CinemetaClient::logoUrl),
         videos = meta.videos.mapNotNull { video ->
             val season = video.season ?: return@mapNotNull null
             val episode = video.episode ?: return@mapNotNull null

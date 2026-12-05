@@ -110,6 +110,9 @@ internal class MediaBridgeHttp(
     private fun build(url: HttpUrl, method: String, headers: Map<String, String>, body: String?): Request {
         val builder = Headers.Builder()
         headers.forEach { (name, value) ->
+            // OkHttp decodes gzip only when it asked for it itself: a script's own Accept-Encoding would leave the
+            // body compressed (providers then read `json()` as null).
+            if (name.equals("Accept-Encoding", ignoreCase = true)) return@forEach
             builder.removeAll(name)
             builder.addUnsafeNonAscii(name, value)
         }

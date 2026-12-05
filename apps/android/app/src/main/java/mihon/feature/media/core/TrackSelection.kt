@@ -69,3 +69,34 @@ object TrackSelection {
         return null
     }
 }
+
+/** Which online subtitle results the panel lists: the "Subtitle languages" only, unless "All languages" is on. */
+object OnlineSubtitleFilter {
+    /** A result without a language code is always kept: nothing says it is in the wrong one. */
+    fun keep(lang: String?, languages: List<String>, all: Boolean): Boolean =
+        all || languages.isEmpty() || lang.isNullOrBlank() || languages.any { matches(lang, it) }
+
+    /** `pt-BR` is Portuguese too; `en` and `eng` are one language. */
+    fun matches(lang: String, wanted: String): Boolean =
+        MediaLanguage.matches(lang, wanted) ||
+            MediaLanguage.matches(lang.replace('_', '-').substringBefore('-'), wanted.substringBefore('-'))
+}
+
+/**
+ * Which tracks the subtitle panel lists once "Subtitle languages" is chosen (docs/subtitle-languages.md): those in the
+ * languages, the selected one, and those without a known language (listed under Other). Auto-selection still picks
+ * from every track; this is only what the panel shows.
+ */
+object SubtitleLanguageFilter {
+    /** The indexes of [langs] the panel hides. [chosen]: the user saved a list; [all]: "Show all languages" is on. */
+    fun hidden(langs: List<String?>, selected: Int, languages: List<String>, chosen: Boolean, all: Boolean): Set<Int> {
+        if (!chosen || all || languages.isEmpty()) return emptySet()
+        return langs.indices.filterTo(mutableSetOf()) { index ->
+            val lang = langs[index]
+            index != selected && isLanguage(lang) && languages.none { OnlineSubtitleFilter.matches(lang!!, it) }
+        }
+    }
+
+    /** A track with a known language; the others are listed under Other. */
+    fun isLanguage(lang: String?): Boolean = MediaLanguage.isKnown(lang)
+}

@@ -1,7 +1,7 @@
 //! Which library titles an update checks, and when a title is next due: the Android app's rules, ported 1:1 so the
 //! desktop and the phone agree.
 //!
-//! - [`skip_reason`]: `apps/android/app/src/main/java/mihon/feature/updatepreview/LibraryUpdateDecision.kt`
+//! - [`skip_reason`] from `apps/android/app/src/main/java/mihon/feature/updatepreview/LibraryUpdateDecision.kt`
 //!   (categories, "only fetch once", and the "Skip updating entries" restrictions with the phone's defaults,
 //!   `LibraryPreferences.autoUpdateMangaRestrictions`).
 //! - [`with_fetch_interval`], [`ReleaseSchedule`], [`ReleasePattern`] ("Smart update" / "Predict next release time"):
@@ -687,7 +687,7 @@ fn monthly(days: &[NaiveDate]) -> Option<ReleasePattern> {
 }
 
 fn weekday_of_month(days: &[NaiveDate]) -> Option<ReleasePattern> {
-    let weekday = most_common(days, |d| weekday_no(d))?;
+    let weekday = most_common(days, weekday_no)?;
     let weekday = Weekday::try_from((weekday - 1) as u8).ok()?;
     // A fifth week isn't in every month, so those days only count as the last week.
     if let Some(week) = most_common(days, |d| ((d.day() - 1) / 7 + 1) as i32).filter(|w| *w < 5) {

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<multistatus xmlns="DAV:">
+  <response>
+    <href>/proxy/share/Shows/Some Show/</href>
+    <propstat>
+      <prop>
+        <displayname>Some Show</displayname>
+        <resourcetype><collection/></resourcetype>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Season 1</href>
+    <propstat>
+      <prop>
+        <displayname>Season 1</displayname>
+        <resourcetype>
+          <collection />
+        </resourcetype>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Some_Show_S01E02_The_Pilot_720p.mkv</href>
+    <propstat>
+      <prop>
+        <displayname>Some_Show_S01E02_The_Pilot_720p.mkv</displayname>
+        <resourcetype />
+        <getcontentlength> 524288000 </getcontentlength>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Mr. Robot s2e3.webm</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/2001.A.Space.Odyssey.1968.2160p.ts</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+        <getcontentlength>not-a-number</getcontentlength>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/[SubGroup] Some Anime - 05 [1080p].m4v</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+        <getcontentlength>300000000</getcontentlength>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Home Movie.MOV</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+        <getcontentlength>90000000</getcontentlength>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Home Movie.ssa</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+        <getcontentlength>9000</getcontentlength>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Home Movies.srt</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/proxy/share/Shows/Some Show/Season 1/nested.mkv</href>
+    <propstat>
+      <prop>
+        <resourcetype />
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+</multistatus>

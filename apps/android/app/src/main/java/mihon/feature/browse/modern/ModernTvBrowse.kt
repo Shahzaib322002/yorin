@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.media.discover.Loadable
+import mihon.feature.media.servers.ConnectedServersSection
+import mihon.feature.media.servers.ServerScope
 import mihon.feature.media.stremio.InstalledAddon
 import mihon.feature.media.stremio.StremioMetaPreview
 import mihon.feature.media.stremio.TvCatalogRow
@@ -44,6 +46,7 @@ import mihon.feature.media.tracking.tv.ui.TvRecommendedForYou
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.extensions.MediaExtensionsScreen
+import mihon.feature.media.ui.extensions.SourcesSection
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
@@ -135,8 +138,11 @@ fun ModernTvContent(padding: PaddingValues, onCustomize: () -> Unit) {
                     icon = icon,
                     onLanguage = { language = it },
                     onOpenAddon = { navigator.push(StremioAddonScreen(it)) },
-                    onMore = { navigator.push(MediaExtensionsScreen(1)) },
+                    onMore = { navigator.push(MediaExtensionsScreen(SourcesSection.ADDONS)) },
                 )
+            }
+            item(key = "servers", contentType = "servers") {
+                ConnectedServersSection(ServerScope.VIDEO, Modifier.padding(top = ModernMetrics.SectionSpacing))
             }
             item(key = "customize", contentType = "customize") {
                 Box(Modifier.padding(top = ModernMetrics.SectionSpacing)) { CustomizeBrowseButton(accent, onCustomize) }

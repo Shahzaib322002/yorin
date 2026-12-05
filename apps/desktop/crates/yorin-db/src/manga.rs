@@ -254,6 +254,19 @@ pub struct LibraryEntry {
     pub date_added: f64,
     pub last_update: f64,
     pub category_ids: Vec<u32>,
+    /// The genres as the source lists them (trimmed, empties dropped), for smart category rules.
+    pub genres: Vec<String>,
+    /// Each tracker entry's tracker and its own status number (smart categories map them like iOS
+    /// `TrackStatusBadge.from`).
+    pub tracks: Vec<LibraryTrack>,
+}
+
+/// One tracker entry of a library title: `manga_sync.sync_id` and `status`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryTrack {
+    pub sync_id: i32,
+    pub status: i32,
 }
 
 /// The iOS `librarySQL`: favourites with unread (scanlator filter applied), read, bookmark and total counts.
@@ -269,11 +282,14 @@ pub fn library(conn: &Connection) -> Result<Vec<LibraryEntry>> {
             WHERE c.manga_id = m._id), \
          (SELECT MAX(c.date_fetch) FROM chapters c WHERE c.manga_id = m._id), \
          COALESCE(m.date_added, 0), COALESCE(m.last_update, 0), \
-         (SELECT GROUP_CONCAT(mc.category_id) FROM mangas_categories mc WHERE mc.manga_id = m._id) \
+         (SELECT GROUP_CONCAT(mc.category_id) FROM mangas_categories mc WHERE mc.manga_id = m._id), m.genre, \
+         (SELECT GROUP_CONCAT(t.sync_id || ':' || t.status) FROM manga_sync t WHERE t.manga_id = m._id) \
          FROM mangas m LEFT JOIN sources s ON s._id = m.source WHERE m.favorite = 1 ORDER BY m.title COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {
         let cats: Option<String> = r.get(15)?;
+        let genre: Option<String> = r.get(16)?;
+        let tracks: Option<String> = r.get(17)?;
         Ok(LibraryEntry {
             id: r.get::<_, i64>(0)? as u32,
             source_id: r.get::<_, i64>(1)?.to_string(),
@@ -294,6 +310,24 @@ pub fn library(conn: &Connection) -> Result<Vec<LibraryEntry>> {
                 .unwrap_or_default()
                 .split(',')
                 .filter_map(|v| v.parse().ok())
+                .collect(),
+            genres: genre
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .map(str::to_string)
+                .collect(),
+            tracks: tracks
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|v| {
+                    let (sync_id, status) = v.split_once(':')?;
+                    Some(LibraryTrack {
+                        sync_id: sync_id.parse().ok()?,
+                        status: status.parse().ok()?,
+                    })
+                })
                 .collect(),
         })
     })?;
@@ -1077,6 +1111,12 @@ mod tests {
         let info = update_info(&conn).unwrap()[&(m.id as i64)];
         assert!(info.tracker_finished);
         assert_eq!(info.schedule, s);
+        // The library row carries the genres and each tracker's own status (smart categories).
+        conn.execute("UPDATE mangas SET genre = 'Action, , Romance ' WHERE _id = ?", [m.id])
+            .unwrap();
+        let lib = library(&conn).unwrap();
+        assert_eq!(lib[0].genres, vec!["Action".to_string(), "Romance".to_string()]);
+        assert_eq!(lib[0].tracks, vec![LibraryTrack { sync_id: 2, status: 4 }]);
     }
 
     #[test]

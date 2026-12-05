@@ -1,0 +1,11 @@
+{
+  "packageName": "test.yorin.sky.json",
+  "name": "Sky JSON",
+  "version": 3,
+  "baseUrl": "https://api.sky.example.test",
+  "description": "A JSON API, callbacks and ids",
+  "authors": ["Yorin", "Tests"],
+  "languages": ["en"],
+  "categories": ["Movie", "TvSeries"],
+  "iconUrl": "https://sky.example.test/icons/json.png"
+}

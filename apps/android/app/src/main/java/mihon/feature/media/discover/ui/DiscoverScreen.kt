@@ -83,7 +83,7 @@ fun DiscoverContent(contentPadding: PaddingValues) {
     }
     val play: (MediaLibraryEntry) -> Unit = { entry ->
         scope.launch {
-            runCatching { context.appGraph.mediaPlaybackLauncher.play(context, entry.media, entry.resume?.id) }
+            runCatching { context.appGraph.mediaPlaybackLauncher.pressPlay(context, entry.media, entry.resume?.id) }
                 .onFailure { navigator.push(MediaDetailScreen(entry.media.sourceId, entry.media.url)) }
         }
     }
@@ -106,14 +106,13 @@ fun DiscoverContent(contentPadding: PaddingValues) {
                 }
                 row == DiscoverRow.CONTINUE -> if (state.continueWatching.isNotEmpty()) {
                     item(key = id) {
-                        DiscoverHeader(titles.getValue(id))
                         ContinueWatchingRow(
                             entries = state.continueWatching,
                             onPlay = play,
                             onOpen = {
                                 navigator.push(MediaDetailScreen(it.media.sourceId, it.media.url, it.media.title))
                             },
-                            showHeader = false,
+                            header = { DiscoverHeader(titles.getValue(id)) },
                             horizontalPadding = 16.dp,
                         )
                     }

@@ -46,6 +46,8 @@ final class AppModel {
     let health: SourceHealthMonitor
     /// Media sources (anime, movies & TV); idle until the media feature is on.
     let media: MediaHub
+    /// Suwayomi servers: their sources join `sources` (Android extensions run on the user's own server).
+    let suwayomi = SuwayomiHub()
     /// Every installed source (JavaScript extensions and Aidoku sources), refreshed after installs
     /// and removals.
     private(set) var sources: [any InstalledSource] = []
@@ -74,6 +76,7 @@ final class AppModel {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         )
         mediaTracking.readSyncMode = { [weak tracking] in tracking?.options.readSyncMode ?? .ask }
+        suwayomi.onChange = { [weak self] in await self?.refreshSources() }
     }
 
     /// The real stores on disk, falling back to in-memory ones (with `startupError` set) if the
@@ -151,7 +154,8 @@ final class AppModel {
     func refreshSources() async {
         let javaScript: [any InstalledSource] = await extensions.sources()
         let aidokuSources: [any InstalledSource] = await aidoku.sources()
-        sources = javaScript + aidokuSources
+        let suwayomiSources = suwayomi.sources()
+        sources = javaScript + aidokuSources + suwayomiSources
         var origins: [Int64: String] = [:]
         for installed in await extensions.installedExtensions() {
             for source in installed.sources {
@@ -160,6 +164,9 @@ final class AppModel {
         }
         for installed in await aidoku.installedSources() {
             origins[installed.source.id] = installed.list.map(Self.repositoryLabel) ?? "Installed from a file"
+        }
+        for case let source as SuwayomiSource in suwayomiSources {
+            origins[source.id] = "Suwayomi · \(source.serverName)"
         }
         sourceOrigins = origins
         for source in sources {

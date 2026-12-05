@@ -200,6 +200,8 @@ class ShowPageActions(
     val onMatchAniList: (() -> Unit)? = null,
     /** "Recommend to a friend", while signed in to a Yorin account. */
     val onRecommend: (() -> Unit)? = null,
+    /** "Move to Anime", for a library title saved as TV or a movie that is anime. */
+    val onMoveToAnime: (() -> Unit)? = null,
 )
 
 /**
@@ -220,6 +222,10 @@ fun ShowPage(
     seasonRow: AnimeSeasonRowModel?,
     seasonActions: AnimeSeasonRowActions,
     downloads: Map<Long, MediaDownloadItem> = emptyMap(),
+    /** The add-on or server downloads come from, once chosen. */
+    downloadSource: String? = null,
+    /** The selected episodes' URLs while selecting, else null. */
+    selection: Set<String>? = null,
 ) {
     val kind = state.showKind
     val movie = state.movieLayout
@@ -278,7 +284,7 @@ fun ShowPage(
                 backdrop = backdrop,
                 facts = when {
                     movie -> movieFacts(state)
-                    kind == ShowKind.ANIME -> animeFacts(state)
+                    kind == ShowKind.ANIME && !state.fromStremio -> animeFacts(state)
                     else -> tvFacts(state)
                 },
                 // A movie's ratings sit in the pills under the header.
@@ -287,11 +293,14 @@ fun ShowPage(
             )
         }
         if (movie) {
-            movieItems(state, actions, downloads, episodeActions)
+            movieItems(state, actions, downloads, downloadSource, episodeActions)
             // An anime film that is one of a franchise's extras switches back from here.
             animeSeasonItems(seasonRow, seasonActions)
         }
         item(key = "actions") { ShowActionRow(actionTiles(state, kind, trailer, actions)) }
+        if (state.offersMoveToAnime && actions.onMoveToAnime != null) {
+            item(key = "moveToAnime") { MoveToAnimeLine(actions.onMoveToAnime) }
+        }
         (detail?.description?.ifBlank { null } ?: anilist?.description)?.let { description ->
             item(key = "description") { ShowDescription(description) }
         }
@@ -304,7 +313,7 @@ fun ShowPage(
                 EpisodesTabModel(
                     rows = rows,
                     total = state.visibleEpisodes.size,
-                    seasons = state.seasons,
+                    seasons = SeasonCards.cards(state.episodes, info?.tmdb?.seasonPosters.orEmpty(), cover),
                     season = state.shownSeason,
                     dubAvailable = state.dubAvailable,
                     dub = state.category == "dub",
@@ -314,6 +323,7 @@ fun ShowPage(
                     searchOpen = searchOpen,
                     fallbackStill = backdrop ?: cover,
                     downloads = downloads,
+                    selection = selection,
                 ),
                 episodeActions,
             )
@@ -330,6 +340,7 @@ private fun LazyListScope.movieItems(
     state: MediaDetailViewModel.State,
     actions: ShowPageActions,
     downloads: Map<Long, MediaDownloadItem>,
+    downloadSource: String?,
     episodeActions: EpisodesTabActions,
 ) {
     val info = state.info
@@ -366,7 +377,9 @@ private fun LazyListScope.movieItems(
     item(key = "download") {
         MovieDownloadButton(
             item = movie.id?.let { downloads[it] },
+            source = downloadSource,
             onDownload = { episodeActions.onDownload(movie) },
+            onChooseSource = { episodeActions.onChooseDownload(movie) },
             onAction = { episodeActions.onDownloadAction(movie, it) },
         )
     }
@@ -515,7 +528,7 @@ private fun tvFacts(state: MediaDetailViewModel.State): List<ShowFact> {
     val meta = state.info?.cinemeta
     val tmdb = state.info?.tmdb
     val detail = state.detail
-    val seasons = state.seasons.size
+    val seasons = state.seasons.count { it > 0 }
     val episodes = state.episodes.size
     val years = listOfNotNull(meta?.releaseInfo ?: detail?.item?.year?.toString(), tmdb?.certification)
         .joinToString(" · ")

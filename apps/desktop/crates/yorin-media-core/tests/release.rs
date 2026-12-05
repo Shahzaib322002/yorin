@@ -143,7 +143,10 @@ fn iso_tags_and_subtitles() {
     assert_eq!(r.audio_langs, s(&["it", "en"]));
     assert_eq!(r.sub_langs, s(&["it"]));
 
-    let a = release::parse("[GroupA] Example Anime - 05 (1080p) [ESub] Multi Subs", Some("Example Anime"));
+    let a = release::parse(
+        "[GroupA] Example Anime - 05 (1080p) [ESub] Multi Subs",
+        Some("Example Anime"),
+    );
     assert_eq!(a.sub_langs, s(&["en", "multi"]));
     assert!(a.audio_langs.is_empty());
     assert!(!a.multi_audio);
@@ -241,19 +244,35 @@ fn ranking_puts_the_preferred_language_first() {
         ),
         (
             "unknown 1080p",
-            parse("[RD+] Example Streams\n1080p", "Example.Show.S01E01.1080p.WEB", "Example Show"),
+            parse(
+                "[RD+] Example Streams\n1080p",
+                "Example.Show.S01E01.1080p.WEB",
+                "Example Show",
+            ),
         ),
         (
             "multi 1080p",
-            parse("[RD+] Example Streams\n1080p", "Example.Show.S01E01.MULTi.1080p", "Example Show"),
+            parse(
+                "[RD+] Example Streams\n1080p",
+                "Example.Show.S01E01.MULTi.1080p",
+                "Example Show",
+            ),
         ),
         (
             "english 720p",
-            parse("[RD+] Example Streams\n720p", "Example Show S01E01 720p\n🇬🇧", "Example Show"),
+            parse(
+                "[RD+] Example Streams\n720p",
+                "Example Show S01E01 720p\n🇬🇧",
+                "Example Show",
+            ),
         ),
         (
             "uncached english",
-            parse("[RD download] Example Streams\n1080p", "Example Show S01E01\n🇬🇧", "Example Show"),
+            parse(
+                "[RD download] Example Streams\n1080p",
+                "Example Show S01E01\n🇬🇧",
+                "Example Show",
+            ),
         ),
     ];
     let mut order: Vec<_> = streams.iter().enumerate().collect();

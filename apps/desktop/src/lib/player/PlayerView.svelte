@@ -22,6 +22,7 @@
   import SeekBar from './SeekBar.svelte';
   import SubtitleOverlay from './SubtitleOverlay.svelte';
   import TracksPanel from './TracksPanel.svelte';
+  import type { SubtitleTools } from './subtitle-tools';
   import type { PlayerModel } from './model.svelte';
 
   /**
@@ -43,6 +44,7 @@
     actions,
     overlay,
     tracksExtra,
+    subtitleTools,
     marks = [],
     keepAwake = false,
     loading = false,
@@ -63,6 +65,8 @@
     overlay?: Snippet;
     /** Extra rows at the end of the Audio & Subtitles panel ("More subtitles…"). */
     tracksExtra?: Snippet;
+    /** Online subtitle searches and "Load subtitle file…" for the panel (the session's playback). */
+    subtitleTools?: SubtitleTools;
     /** Skip segments drawn as notches on the seek bar (seconds). */
     marks?: { start: number; end: number; label: string }[];
     /** Keep the chrome up (a panel of the page is open). */
@@ -348,7 +352,7 @@
     </dl>
   {/if}
 
-  <TracksPanel {model} bind:open={tracksOpen} extra={tracksExtra} />
+  <TracksPanel {model} bind:open={tracksOpen} extra={tracksExtra} tools={subtitleTools} />
 </div>
 
 <style>

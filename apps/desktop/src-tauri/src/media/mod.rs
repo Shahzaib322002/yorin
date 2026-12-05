@@ -4,8 +4,16 @@
 //! Commands are in `commands.rs`.
 
 pub mod anilist;
+pub mod anime_detect;
 pub mod commands;
+pub mod jellyfin;
+pub mod nuvio;
+pub mod people;
 pub mod quick;
+pub mod shares;
+pub mod subfiles;
+pub mod subtitlecat;
+pub mod torbox;
 
 use std::{
     collections::HashMap,
@@ -190,13 +198,41 @@ pub struct Resolved {
     pub raw: Option<String>,
     /// What that text says: quality, size, debrid, codec, audio and subtitle languages.
     pub info: yorin_media_core::release::ReleaseInfo,
-    /// A torrent stream (only listed when torrent streaming is on); `stream.url` is then a `magnet:` id.
-    pub torrent: Option<yorin_stremio::streams::TorrentRef>,
+    /// A stream that starts only when it plays (a torrent); `stream.url` is then a `magnet:` id.
+    pub offer: Option<Offer>,
+}
+
+/// A torrent the list offers and `media_play` starts: peer to peer on the torrent engine (only listed when torrent
+/// streaming is on), or cached on TorBox, whose HTTPS link is fetched when it plays (`docs/TORBOX.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    Torrent(yorin_stremio::streams::TorrentRef),
+    TorBox(yorin_stremio::streams::TorrentRef),
+}
+
+impl Offer {
+    /// The torrent behind it either way.
+    pub fn torrent(&self) -> &yorin_stremio::streams::TorrentRef {
+        match self {
+            Offer::Torrent(t) | Offer::TorBox(t) => t,
+        }
+    }
 }
 
 impl Resolved {
     pub fn is_p2p(&self) -> bool {
-        self.torrent.is_some()
+        matches!(self.offer, Some(Offer::Torrent(_)))
+    }
+
+    /// A Nuvio or SkyStream plugin's stream (`plugin:…`): plugins scrape by title and can return the wrong video,
+    /// so Play never picks one by itself while an add-on, source or server stream is there.
+    pub fn is_plugin(&self) -> bool {
+        self.provider_id.starts_with("plugin:")
+    }
+
+    /// The torrent behind a P2P or TorBox stream.
+    pub fn torrent(&self) -> Option<&yorin_stremio::streams::TorrentRef> {
+        self.offer.as_ref().map(Offer::torrent)
     }
 }
 
@@ -214,6 +250,8 @@ pub struct Session {
     pub seen: bool,
     /// The torrent this session plays (`TorrentService` id); closed with the session.
     pub torrent: Option<u64>,
+    /// A title on the user's own server: what playback reports to it.
+    pub jellyfin: Option<jellyfin::JellyfinPlay>,
 }
 
 pub struct MediaState {
@@ -222,14 +260,22 @@ pub struct MediaState {
     pub cache_dir: PathBuf,
     pub sources: Manager,
     pub stremio: StremioClient,
+    /// Nuvio-format plugins (Sources › Plugins).
+    pub plugins: nuvio::Plugins,
     pub secrets: Arc<dyn Secrets>,
     proxy: tokio::sync::OnceCell<yorin_net::proxy::Proxy>,
     pub resolved: Mutex<HashMap<String, Resolved>>,
+    /// The stream picked in "Download from…" for an episode: its download plans with it first.
+    pub download_picks: Mutex<HashMap<i64, Resolved>>,
     pub sessions: Mutex<HashMap<String, Session>>,
     /// The audio language preference the webview last sent (Settings › Anime, Movies & TV); downloads use it.
     pub audio: Mutex<yorin_media_core::audio::AudioPrefs>,
     /// Settings › Preferred quality, as the webview last sent it.
     pub quality: Mutex<quick::QualityPref>,
+    /// Media servers' play session ids by item id, from the last stream lookup.
+    pub jellyfin_sessions: Mutex<HashMap<String, String>>,
+    /// The TorBox client for the stored key: `None` until read from the keychain, `Some(None)` without a key.
+    pub torbox: Mutex<Option<Option<Arc<yorin_torbox::TorBoxClient>>>>,
 }
 
 const DEFAULT_ADDONS_SEEDED: &str = "stremio.defaultsSeeded";
@@ -251,18 +297,23 @@ impl MediaState {
         #[cfg(debug_assertions)]
         let fetch: Arc<dyn Fetch> = Arc::new(yorin_stremio::fixture::FixtureFetch(fetch));
         let stremio = StremioClient::new(fetch, Some(cache_dir.join("stremio")));
+        let plugins = nuvio::Plugins::new(net.clone(), tauri::async_runtime::handle().inner().clone());
         Self {
             db,
             net,
             cache_dir,
             sources,
             stremio,
+            plugins,
             secrets,
             proxy: tokio::sync::OnceCell::new(),
             resolved: Mutex::new(HashMap::new()),
+            download_picks: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             audio: Mutex::new(Default::default()),
             quality: Mutex::new(Default::default()),
+            jellyfin_sessions: Mutex::new(HashMap::new()),
+            torbox: Mutex::new(None),
         }
     }
 
@@ -275,6 +326,8 @@ impl MediaState {
         let _ = std::fs::create_dir_all(self.cache_dir.join("stremio"));
         self.seed_default_addons();
         self.sources.load_installed();
+        jellyfin::start(self);
+        shares::start(self);
     }
 
     fn seed_default_addons(&self) {

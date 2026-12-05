@@ -2,16 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { playerDefaults, qualityHeight, sanitizePlayerPrefs } from './prefs';
 
 describe('player prefs', () => {
-  it('plays with one click by default: the stream list only the first time per title', () => {
-    expect(playerDefaults.pickStream).toBe('first');
+  it('continues with the last source on Play by default', () => {
+    expect(playerDefaults.playPress).toBe('continue');
     expect(playerDefaults.quality).toBe('best');
-    expect(sanitizePlayerPrefs(undefined).pickStream).toBe('first');
+    expect(sanitizePlayerPrefs(undefined).playPress).toBe('continue');
+    expect(sanitizePlayerPrefs({ playPress: 'nope' }).playPress).toBe('continue');
+    for (const v of ['continue', 'ask', 'best'] as const)
+      expect(sanitizePlayerPrefs({ playPress: v }).playPress).toBe(v);
   });
 
-  it('moves settings saved before quick play to one-click Play, and keeps a later choice', () => {
-    expect(sanitizePlayerPrefs({ pickStream: 'always' }).pickStream).toBe('first');
-    expect(sanitizePlayerPrefs({ pickStream: 'never' }).pickStream).toBe('never');
-    expect(sanitizePlayerPrefs({ pickStream: 'always', quality: 'best' }).pickStream).toBe('always');
+  it('keeps only an explicit "Play the best stream" from older settings', () => {
+    // The old key was written back with its default, so "ask" can't be told from never touched.
+    expect(sanitizePlayerPrefs({ onPlay: 'best' }).playPress).toBe('best');
+    expect(sanitizePlayerPrefs({ onPlay: 'ask' }).playPress).toBe('continue');
+    expect(sanitizePlayerPrefs({ pickStream: 'never' }).playPress).toBe('best');
+    expect(sanitizePlayerPrefs({ pickStream: 'first' }).playPress).toBe('continue');
+    expect(sanitizePlayerPrefs({ pickStream: 'never', onPlay: 'ask' }).playPress).toBe('continue');
+    // The new key wins, so a later "Always ask" stays.
+    expect(sanitizePlayerPrefs({ onPlay: 'best', playPress: 'ask' }).playPress).toBe('ask');
+    expect('onPlay' in sanitizePlayerPrefs({ onPlay: 'best' })).toBe(false);
   });
 
   it('reads the preferred quality', () => {

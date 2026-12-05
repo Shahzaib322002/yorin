@@ -411,6 +411,12 @@ pub fn move_media(
     Ok(())
 }
 
+/// Changes a title's kind (a Stremio title found to be anime, `docs/stremio-anime-detect.md`).
+pub fn set_kind(conn: &Connection, id: i64, kind: MediaKind) -> Result<()> {
+    conn.execute("UPDATE media SET kind = ? WHERE _id = ?", params![kind.to_db(), id])?;
+    Ok(())
+}
+
 pub fn set_favorite(conn: &Connection, id: i64, favorite: bool, categories: &[i64]) -> Result<()> {
     conn.execute(
         "UPDATE media SET favorite = ?, date_added = CASE WHEN ? THEN ? ELSE date_added END WHERE _id = ?",
@@ -443,6 +449,21 @@ pub fn set_seen(conn: &Connection, ids: &[i64], seen: bool) -> Result<()> {
             params![seen as i64, seen, id],
         )?;
     }
+    Ok(())
+}
+
+/// Sets an episode's watch state as a media server reports it (no history entry: nothing was played here).
+pub fn set_watch_state(
+    conn: &Connection,
+    id: i64,
+    seen: bool,
+    position_ms: i64,
+    duration_ms: Option<i64>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE media_episode SET seen = ?, position_ms = ?, duration_ms = COALESCE(?, duration_ms) WHERE _id = ?",
+        params![seen as i64, if seen { 0 } else { position_ms }, duration_ms, id],
+    )?;
     Ok(())
 }
 
@@ -498,6 +519,8 @@ pub struct MediaLibraryEntry {
     pub thumbnail_url: Option<String>,
     pub year: Option<f64>,
     pub source_name: String,
+    /// The source's id as text (ids pass 2^53): the Library's source filter and server badges.
+    pub source_id: String,
     pub category_ids: Vec<u32>,
     pub total_episodes: u32,
     pub seen_episodes: u32,
@@ -559,6 +582,7 @@ pub fn library(
                     thumbnail_url: thumb,
                     year: year.map(|y| y as f64),
                     source_name: source_names(source),
+                    source_id: source.to_string(),
                     category_ids: category_ids(conn, id)?,
                     total_episodes: total as u32,
                     seen_episodes: seen as u32,
@@ -875,6 +899,18 @@ pub fn setting(conn: &Connection, source_id: i64, key: &str) -> Result<Option<St
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Every `(key, value_json)` under `source_id` whose key starts with `prefix`.
+pub fn settings_with_prefix(conn: &Connection, source_id: i64, prefix: &str) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn
+        .prepare("SELECT key, value_json FROM desktop_media_setting WHERE source_id = ? AND substr(key, 1, ?) = ?")?;
+    let rows = stmt
+        .query_map(params![source_id, prefix.chars().count() as i64, prefix], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
 }
 
 pub fn set_setting(conn: &Connection, source_id: i64, key: &str, json: Option<&str>) -> Result<()> {

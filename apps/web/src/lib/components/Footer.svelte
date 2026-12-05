@@ -10,6 +10,7 @@
         { href: '/#modes', label: 'Features' },
         { href: '/download', label: 'Download' },
         { href: '/changelog', label: 'Changelog' },
+        { href: '/guides/suwayomi', label: 'Suwayomi guide' },
         { href: '/#faq', label: 'FAQ' },
       ],
     },

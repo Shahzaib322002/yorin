@@ -15,6 +15,8 @@ struct PlaybackItem: Equatable, Sendable {
     var styledSubtitles = false
     /// The stream's own address before the proxy, for picking the engine by file type.
     var originalURL: URL?
+    /// A torrent: the first bytes come only after the magnet resolves and peers are found.
+    var waitsForPeers = false
 }
 
 /// An audio rendition of the current item.

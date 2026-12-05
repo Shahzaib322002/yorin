@@ -1,0 +1,205 @@
+{
+  "_comment": "What every platform's Jellyfin client must make of the fixtures in this folder (docs/MEDIA_SERVERS.md). Synthetic data only. base = the normalised server URL the fixtures are read against.",
+  "base": "https://media.example.invalid/jellyfin",
+  "serverId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "userId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "sourceId": {
+    "key": "jellyfin/0f1e2d3c4b5a69788796a5b4c3d2e1f0/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "value": 2479302628819742098
+  },
+  "normalizeServerUrl": [
+    { "input": "media.example.invalid", "output": "https://media.example.invalid" },
+    { "input": "192.168.1.20:8096", "output": "http://192.168.1.20:8096" },
+    { "input": "nas.local:8920", "output": "http://nas.local:8920" },
+    { "input": "localhost:8096/", "output": "http://localhost:8096" },
+    { "input": "http://media.example.invalid:8096/web/index.html#!/home.html", "output": "http://media.example.invalid:8096" },
+    { "input": " https://Media.Example.invalid/jellyfin/ ", "output": "https://media.example.invalid/jellyfin" },
+    { "input": "https://media.example.invalid/jellyfin/web/", "output": "https://media.example.invalid/jellyfin" },
+    { "input": "HTTP://media.example.invalid?x=1", "output": "http://media.example.invalid" },
+    { "input": "ftp://media.example.invalid", "output": null },
+    { "input": "   ", "output": null }
+  ],
+  "serverKind": [
+    { "file": "system_info_public.json", "kind": "jellyfin", "name": "Den Server", "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "version": "10.10.7" },
+    { "file": "system_info_public_emby.json", "kind": "emby", "name": "Attic Emby", "id": "1a2b3c4d5e6f708192a3b4c5d6e7f809", "version": "4.8.10.0" }
+  ],
+  "authHeaders": {
+    "client": { "client": "Yorin", "device": "Yorin Desktop", "deviceId": "test-device-0001", "version": "0.1.10" },
+    "token": "synthetic-access-token-0000",
+    "jellyfin": {
+      "Authorization": "MediaBrowser Client=\"Yorin\", Device=\"Yorin Desktop\", DeviceId=\"test-device-0001\", Version=\"0.1.10\", Token=\"synthetic-access-token-0000\""
+    },
+    "jellyfinNoToken": {
+      "Authorization": "MediaBrowser Client=\"Yorin\", Device=\"Yorin Desktop\", DeviceId=\"test-device-0001\", Version=\"0.1.10\""
+    },
+    "emby": {
+      "X-Emby-Authorization": "MediaBrowser Client=\"Yorin\", Device=\"Yorin Desktop\", DeviceId=\"test-device-0001\", Version=\"0.1.10\"",
+      "X-Emby-Token": "synthetic-access-token-0000"
+    },
+    "embyNoToken": {
+      "X-Emby-Authorization": "MediaBrowser Client=\"Yorin\", Device=\"Yorin Desktop\", DeviceId=\"test-device-0001\", Version=\"0.1.10\""
+    }
+  },
+  "authenticate": {
+    "path": "/Users/AuthenticateByName",
+    "body": { "Username": "sample-user", "Pw": "sample-password" },
+    "userId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "userName": "sample-user",
+    "serverId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    "token": "synthetic-access-token-0000"
+  },
+  "paths": {
+    "systemInfo": "/System/Info/Public",
+    "logout": "/Sessions/Logout",
+    "views": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Views",
+    "library": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Items?ParentId=f137a2dd21bbc1b99aa5c0f6bf02a805&IncludeItemTypes=Movie,Series,Video&Recursive=true&SortBy=SortName&SortOrder=Ascending&Fields=ProductionYear&StartIndex=60&Limit=60",
+    "latest": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Items?ParentId=f137a2dd21bbc1b99aa5c0f6bf02a805&IncludeItemTypes=Movie,Series,Video&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Fields=ProductionYear&StartIndex=0&Limit=20",
+    "resume": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Items/Resume?MediaTypes=Video&Fields=ProductionYear&Limit=20",
+    "nextUp": "/Shows/NextUp?UserId=a1b2c3d4e5f60718293a4b5c6d7e8f90&Fields=ProductionYear&Limit=20",
+    "search": { "query": "harbor lights", "path": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Items?SearchTerm=harbor%20lights&IncludeItemTypes=Movie,Series,Video&Recursive=true&Fields=ProductionYear&Limit=40" },
+    "item": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+    "episodes": "/Shows/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Episodes?UserId=a1b2c3d4e5f60718293a4b5c6d7e8f90&Fields=Overview,PremiereDate",
+    "playbackInfo": "/Items/aa000000000000000000000000000102/PlaybackInfo?UserId=a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "played": "/Users/a1b2c3d4e5f60718293a4b5c6d7e8f90/PlayedItems/aa000000000000000000000000000102",
+    "playing": "/Sessions/Playing",
+    "progress": "/Sessions/Playing/Progress",
+    "stopped": "/Sessions/Playing/Stopped"
+  },
+  "libraries": [
+    { "id": "f137a2dd21bbc1b99aa5c0f6bf02a805", "name": "Movies", "collectionType": "movies" },
+    { "id": "a656b907eb3a73532e40e44b968d0225", "name": "Shows", "collectionType": "tvshows" }
+  ],
+  "cards": {
+    "items_library_movies.json": [
+      { "url": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a", "title": "Paper Lanterns", "kind": "movie", "year": 2019, "posterUrl": "https://media.example.invalid/jellyfin/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Images/Primary?tag=p0ster5c2f&maxHeight=600&quality=90", "caption": null, "episodeId": null },
+      { "url": "6d3a1f5e8b2c4d4fa09b7c6e5d4f3a2b", "title": "Quiet Orbit", "kind": "movie", "year": 2023, "posterUrl": null, "caption": null, "episodeId": null }
+    ],
+    "items_resume.json": [
+      { "url": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c", "title": "Harbor Lights", "kind": "tv", "year": 2021, "posterUrl": "https://media.example.invalid/jellyfin/Items/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Images/Primary?tag=s3ries7e4b&maxHeight=600&quality=90", "caption": "S1 · E2", "episodeId": "aa000000000000000000000000000102" },
+      { "url": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a", "title": "Paper Lanterns", "kind": "movie", "year": 2019, "posterUrl": "https://media.example.invalid/jellyfin/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Images/Primary?tag=p0ster5c2f&maxHeight=600&quality=90", "caption": null, "episodeId": null }
+    ],
+    "shows_nextup.json": [
+      { "url": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c", "title": "Harbor Lights", "kind": "tv", "year": null, "posterUrl": "https://media.example.invalid/jellyfin/Items/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Images/Primary?tag=s3ries7e4b&maxHeight=600&quality=90", "caption": "S2 · E1", "episodeId": "aa000000000000000000000000000201" }
+    ],
+    "search_items.json": [
+      { "url": "7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c", "title": "Harbor Lights", "kind": "tv", "year": 2021, "posterUrl": "https://media.example.invalid/jellyfin/Items/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Images/Primary?tag=s3ries7e4b&maxHeight=600&quality=90", "caption": null, "episodeId": null },
+      { "url": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a", "title": "Paper Lanterns", "kind": "movie", "year": 2019, "posterUrl": "https://media.example.invalid/jellyfin/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Images/Primary?tag=p0ster5c2f&maxHeight=600&quality=90", "caption": null, "episodeId": null }
+    ]
+  },
+  "details": {
+    "item_movie.json": {
+      "title": "Paper Lanterns",
+      "kind": "movie",
+      "year": 2019,
+      "description": "A synthetic film about a town that lights its way home with paper lanterns.",
+      "genres": ["Drama", "Family"],
+      "rating": 7.4,
+      "certification": "PG-13",
+      "status": null,
+      "posterUrl": "https://media.example.invalid/jellyfin/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Images/Primary?tag=p0ster5c2f&maxHeight=600&quality=90",
+      "backdropUrl": "https://media.example.invalid/jellyfin/Items/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Images/Backdrop/0?tag=b4ckdr0p5c2f&maxWidth=1280&quality=85",
+      "externalIds": { "imdb": "tt0000001", "tmdb": "100001" },
+      "cast": [
+        { "name": "Avery Sample", "role": "Mara" },
+        { "name": "Jordan Example", "role": "Theo" }
+      ],
+      "director": "Casey Placeholder",
+      "studio": "Sample Pictures",
+      "runtimeMinutes": 102
+    },
+    "item_series.json": {
+      "title": "Harbor Lights",
+      "kind": "tv",
+      "year": 2021,
+      "description": "A synthetic series about the keepers of a small harbor's lights.",
+      "genres": ["Drama", "Mystery"],
+      "rating": 8.1,
+      "certification": "TV-14",
+      "status": "Ended",
+      "posterUrl": "https://media.example.invalid/jellyfin/Items/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Images/Primary?tag=s3ries7e4b&maxHeight=600&quality=90",
+      "backdropUrl": "https://media.example.invalid/jellyfin/Items/7e4b2a6f9c3d4e5fb1ac8d7f6e5a4b3c/Images/Backdrop/0?tag=s3riesb4ck&maxWidth=1280&quality=85",
+      "externalIds": { "imdb": "tt0000002", "tmdb": "200002", "tvdb": "300003" },
+      "cast": [{ "name": "Riley Fixture", "role": "Nell" }],
+      "director": null,
+      "studio": "Example Network",
+      "runtimeMinutes": null
+    }
+  },
+  "episodes": {
+    "shows_episodes.json": [
+      { "url": "aa000000000000000000000000000101", "season": 1, "number": 1, "title": "Arrival", "stillUrl": "https://media.example.invalid/jellyfin/Items/aa000000000000000000000000000101/Images/Primary?tag=ep101tag&maxWidth=640&quality=85", "summary": "The new keeper arrives on a stormy night.", "airDateMs": 1630627200000, "durationMs": 2580000, "positionMs": 0, "played": true },
+      { "url": "aa000000000000000000000000000102", "season": 1, "number": 2, "title": "The Lighthouse Keeper", "stillUrl": "https://media.example.invalid/jellyfin/Items/aa000000000000000000000000000102/Images/Primary?tag=ep102tag&maxWidth=640&quality=85", "summary": "Old logbooks turn up in the lamp room.", "airDateMs": 1631232000000, "durationMs": 2640000, "positionMs": 900000, "played": false },
+      { "url": "aa000000000000000000000000000201", "season": 2, "number": 1, "title": "First Light", "stillUrl": null, "summary": null, "airDateMs": null, "durationMs": 2700000, "positionMs": 0, "played": false }
+    ],
+    "item_movie.json": [
+      { "url": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a", "season": null, "number": 1, "title": "Paper Lanterns", "stillUrl": null, "summary": null, "airDateMs": 1555027200000, "durationMs": 6120000, "positionMs": 1800000, "played": false }
+    ]
+  },
+  "streams": {
+    "playback_info.json": {
+      "itemId": "aa000000000000000000000000000102",
+      "playSessionId": "5e55105e55105e55105e55105e551050",
+      "streams": [
+        {
+          "mediaSourceId": "aa000000000000000000000000000102",
+          "url": "https://media.example.invalid/jellyfin/Videos/aa000000000000000000000000000102/stream.mkv?static=true&mediaSourceId=aa000000000000000000000000000102",
+          "container": "mkv",
+          "quality": "1080p",
+          "label": "Harbor Lights S01E02",
+          "sizeBytes": 734003200,
+          "audioLangs": ["eng"],
+          "subtitles": [
+            { "label": "Signs - English - ASS - External", "lang": "eng", "url": "https://media.example.invalid/jellyfin/Videos/aa000000000000000000000000000102/aa000000000000000000000000000102/Subtitles/2/Stream.vtt", "isDefault": false },
+            { "label": "German - WEBVTT - External", "lang": "ger", "url": "https://media.example.invalid/jellyfin/Videos/aa000000000000000000000000000102/aa000000000000000000000000000102/Subtitles/3/Stream.vtt", "isDefault": true }
+          ]
+        }
+      ]
+    },
+    "item_movie.json": {
+      "itemId": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+      "playSessionId": null,
+      "streams": [
+        {
+          "mediaSourceId": "5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+          "url": "https://media.example.invalid/jellyfin/Videos/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/stream.mkv?static=true&mediaSourceId=5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a",
+          "container": "mkv",
+          "quality": "1080p",
+          "label": "Paper Lanterns - 1080p",
+          "sizeBytes": 4294967296,
+          "audioLangs": ["eng", "jpn"],
+          "subtitles": [
+            { "label": "Spanish - SRT - External", "lang": "spa", "url": "https://media.example.invalid/jellyfin/Videos/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/Subtitles/4/Stream.vtt", "isDefault": false }
+          ]
+        },
+        {
+          "mediaSourceId": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+          "url": "https://media.example.invalid/jellyfin/Videos/5c2f0e4d7a1b4c3e9f8a6b5d4c3e2f1a/stream.mp4?static=true&mediaSourceId=e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+          "container": "mp4",
+          "quality": "720p",
+          "label": "Paper Lanterns - 720p",
+          "sizeBytes": 1073741824,
+          "audioLangs": ["eng"],
+          "subtitles": []
+        }
+      ]
+    }
+  },
+  "ticks": [
+    { "ticks": 9000000000, "ms": 900000 },
+    { "ticks": 26400000000, "ms": 2640000 },
+    { "ticks": 12345, "ms": 1 }
+  ],
+  "reports": {
+    "input": { "itemId": "aa000000000000000000000000000102", "mediaSourceId": "aa000000000000000000000000000102", "playSessionId": "5e55105e55105e55105e55105e551050", "positionMs": 900000 },
+    "playing": { "ItemId": "aa000000000000000000000000000102", "MediaSourceId": "aa000000000000000000000000000102", "PlaySessionId": "5e55105e55105e55105e55105e551050", "PositionTicks": 9000000000, "IsPaused": false, "CanSeek": true, "PlayMethod": "DirectStream" },
+    "progress": { "ItemId": "aa000000000000000000000000000102", "MediaSourceId": "aa000000000000000000000000000102", "PlaySessionId": "5e55105e55105e55105e55105e551050", "PositionTicks": 9000000000, "IsPaused": false, "CanSeek": true, "PlayMethod": "DirectStream", "EventName": "TimeUpdate" },
+    "progressPaused": { "ItemId": "aa000000000000000000000000000102", "MediaSourceId": "aa000000000000000000000000000102", "PlaySessionId": "5e55105e55105e55105e55105e551050", "PositionTicks": 9000000000, "IsPaused": true, "CanSeek": true, "PlayMethod": "DirectStream", "EventName": "Pause" },
+    "stopped": { "ItemId": "aa000000000000000000000000000102", "MediaSourceId": "aa000000000000000000000000000102", "PlaySessionId": "5e55105e55105e55105e55105e551050", "PositionTicks": 9000000000 }
+  },
+  "userDataMerge": [
+    { "name": "server played wins", "local": { "seen": false, "positionMs": 0 }, "server": { "played": true, "positionMs": 0 }, "result": { "seen": true, "positionMs": 0 } },
+    { "name": "server position wins", "local": { "seen": false, "positionMs": 120000 }, "server": { "played": false, "positionMs": 900000 }, "result": { "seen": false, "positionMs": 900000 } },
+    { "name": "no server position keeps local", "local": { "seen": false, "positionMs": 600000 }, "server": { "played": false, "positionMs": 0 }, "result": { "seen": false, "positionMs": 600000 } },
+    { "name": "seen is never undone", "local": { "seen": true, "positionMs": 0 }, "server": { "played": false, "positionMs": 300000 }, "result": { "seen": true, "positionMs": 0 } }
+  ]
+}

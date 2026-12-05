@@ -573,7 +573,9 @@ class MainActivity : BaseActivity() {
             INTENT_OPEN_MEDIA -> {
                 val url = intent.getStringExtra(INTENT_MEDIA_URL)
                 val sourceId = intent.getLongExtra(INTENT_MEDIA_SOURCE, -1)
-                if (url != null && sourceId != -1L) {
+                // Already on that page (the player left for its Where to watch): it stays, no second copy.
+                val onPage = url != null && (navigator.lastItem as? MediaDetailScreen)?.shows(sourceId, url) == true
+                if (url != null && sourceId != -1L && !onPage) {
                     navigator.push(
                         MediaDetailScreen(
                             sourceId,

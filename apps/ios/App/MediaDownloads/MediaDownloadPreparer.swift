@@ -26,20 +26,29 @@ struct MediaDownloadPreparer {
 
     enum Failure: LocalizedError {
         case noStream(String?)
+        /// Nothing downloadable at all: only torrents, only MKV, or no stream.
+        case unavailable(DownloadSources.Unavailable)
 
         var errorDescription: String? {
             switch self {
             case let .noStream(reason): reason.map { "No stream that can be downloaded: \($0)" }
                 ?? "No stream that can be downloaded"
+            case let .unavailable(why): why.message
             }
         }
     }
 
-    /// The first candidate that checks out.
-    func plan(candidates: [MediaStream], quality: Int?, subtitles: Bool) async throws -> Plan {
+    /// The first candidate that checks out. `resolve` turns a debrid placeholder into its real link first.
+    func plan(
+        candidates: [MediaStream],
+        quality: Int?,
+        subtitles: Bool,
+        resolve: @Sendable (MediaStream) async throws -> MediaStream = { $0 }
+    ) async throws -> Plan {
         var lastReason: String?
-        for stream in candidates {
+        for candidate in candidates {
             do {
+                let stream = try await resolve(candidate)
                 var plan = try await plan(stream, quality: quality)
                 if subtitles {
                     addSubtitles(stream.subtitles, to: &plan)
@@ -48,11 +57,11 @@ struct MediaDownloadPreparer {
             } catch let error as HLSDownloadError {
                 lastReason = error.message
                 if error != .protected, error != .live {
-                    health.recordFailure(url: stream.url)
+                    health.recordFailure(url: candidate.url)
                 }
             } catch {
                 lastReason = error.localizedDescription
-                health.recordFailure(url: stream.url)
+                health.recordFailure(url: candidate.url)
             }
         }
         throw Failure.noStream(lastReason)

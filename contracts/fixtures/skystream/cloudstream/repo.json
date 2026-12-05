@@ -1,0 +1,6 @@
+{
+  "name": "Example CloudStream repository",
+  "description": "Synthetic: CloudStream extensions, which Yorin can't run",
+  "manifestVersion": 1,
+  "pluginLists": ["https://cs.example.test/cloudstream/plugins.json"]
+}

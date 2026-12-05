@@ -548,9 +548,7 @@ impl Transport for Recording {
     }
 }
 
-fn load_test_source(
-    runtime: &tokio::runtime::Runtime,
-) -> (Extension, Arc<std::sync::Mutex<Vec<Request>>>) {
+fn load_test_source(runtime: &tokio::runtime::Runtime) -> (Extension, Arc<std::sync::Mutex<Vec<Request>>>) {
     let dir = extensions_dir().join("en.testsource");
     let spec: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("tests.json")).unwrap()).unwrap();
     let seen = Arc::default();

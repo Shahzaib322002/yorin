@@ -47,8 +47,15 @@ Kitsu id when the source gave one (`kitsuId`; used as is, no lookup).
 2. **IMDb id, TVDB numbering and a Kitsu fallback — ani.zip** (`https://api.ani.zip/mappings?anilist_id=<id>`, or
    `mal_id=<id>`): `mappings.kitsu_id`, `mappings.imdb_id` (only `tt…`), `mappings.type`, and the `episodes` map the
    episode mapper already reads. The apps already fetch this body for episode numbering; reuse that fetch.
-3. Kitsu id = (1), else ani.zip's `kitsu_id`. IMDb = ani.zip's `imdb_id`. MAL = the entry's MAL id, else ani.zip's
+3. Kitsu id = (1), else ani.zip's `kitsu_id`. IMDb = ani.zip's `imdb_id` (desktop: else looked up from ani.zip's
+   `themoviedb_id` through TMDB with the user's key). MAL = the entry's MAL id, else ani.zip's
    `mal_id`.
+4. **No anime id at all** (a title opened from a source's search, e.g. an anime source): AniList identifies it from
+   the title first (`docs/anime-match.md`, accepted only on a confident match) and its AniList and MAL ids are saved on
+   the title, so later episodes skip the search; then (1)-(3). AniList unavailable or unsure: nothing is asked, as
+   before. When AniList knows it but neither Kitsu nor ani.zip give a Kitsu or IMDb id, Cinemeta's search
+   (`https://v3-cinemeta.strem.io/catalog/series/top/search=<title>.json`, English then romaji title) gives the IMDb
+   id, accepted only on the exact title and the AniList year, and it is saved too.
 
 Why: Kitsu is the authority for Kitsu ids (ani.zip and ARM copy them and lag on new seasons); ani.zip is the only one
 of the three that also gives per-episode TVDB season numbers, which the IMDb form needs, and every platform already
@@ -62,31 +69,38 @@ only when an episode's streams are asked and at least one add-on is on for anime
 flight per app (a mutex/serial queue), 10 s timeout, and a 429/5xx from Kitsu skips Kitsu for 10 minutes (ani.zip's
 `kitsu_id` is used meanwhile).
 
-## Which add-ons, and the "Use for anime" switch
+## Which add-ons
 
 An add-on is **anime-capable** when it is usable (enabled, not "needs setting up again") and its `stream` resource
 answers a `kitsu:` id for type `series`, `anime` or `movie` (resource `idPrefixes`, else the manifest's; no prefixes =
 answers anything). It is **IMDb-only** when it answers `tt` ids for those types but not `kitsu:`.
 
-- Anime mode › Sources shows an **Add-ons** section under the anime sources: every anime-capable or IMDb-only add-on
-  (logo, name, "Kitsu ids" or "IMDb ids only" + host) with a **Use for anime** switch. Default: **on** for
-  anime-capable add-ons, **off** for IMDb-only ones (Cinemeta-style ids miss most seasons). Footer: "Streams from
-  these add-ons are listed next to the anime sources." plus where the add-on manager is on that platform.
-- The switch is stored per **manifest id** (survives a reconfigured URL), only when the user changes it:
-  desktop flags `stremio.anime.on:<manifestId>` / `stremio.anime.off:<manifestId>`; iOS `UserDefaults`
-  `stremio.anime.<manifestId>` (Bool); Android preference `stremio_anime_<manifestId>` (Boolean).
-- The add-on's own Enabled switch still wins: a disabled add-on is never asked.
-- Movies & TV never reads these switches.
+- **Every** anime-capable or IMDb-only add-on is asked for anime. There is no per-add-on switch (owner's call,
+  2026-12-04: the "Use for anime" switch was removed on every platform; the stored switches are ignored). The
+  add-on's own Enabled switch still decides: a disabled add-on is never asked.
+- Anime mode › Sources lists these add-ons (logo, name, "Kitsu ids" or "IMDb ids only" + host) as information, with
+  the way to the add-on manager.
+- A title opened from the AniList catalog that isn't saved yet is looked up by its AniList id alone.
+
+## Plugins on an anime title
+
+Nuvio and SkyStream plugins (`docs/NUVIO_PLUGINS.md`) are asked for anime too, next to the add-ons. A plugin needs a
+TMDB id: ani.zip's `mappings.themoviedb_id` for the AniList entry (the season's own AniList id when the page knows it).
+A movie (see above) is asked as a movie. A series episode is asked as TV with ani.zip's TVDB `seasonNumber` and
+`episodeNumber` for that entry episode (TMDB's numbering mostly follows TVDB's for anime), else season 1 and the entry
+episode. Without a TMDB id each plugin's row says "This anime has no TMDB id on ani.zip". SkyStream plugins get the
+title to search for.
 
 ## Streams on an anime title
 
-- Asked in parallel with the anime source, every on-for-anime add-on with its own id (above), 15 s per add-on, a slow
-  or failing add-on adds nothing (its error shows on its provider row where the platform shows errors).
-- Nothing is asked (and no mapping is looked up) when no add-on is on for anime.
+- Asked in parallel with the anime source, every anime-capable add-on with its own id (above). Each add-on and plugin
+  is its own row in the live stream list (`docs/LIVE_STREAMS.md`): a spinner until it answers, about 10 s before
+  "Timed out" with Retry.
+- Nothing is asked (and no mapping is looked up) when no add-on answers anime ids and no plugin is installed.
 - Each add-on is its own provider (name = the add-on's name, its logo), listed after the title's anime source.
-- **Torrents**: desktop lists `infoHash`/`magnet:` streams only when torrent streaming is on (the Movies & TV gate,
-  VPN rule included), after HTTP/debrid streams, as for Movies & TV. iOS and Android never resolve torrents: they are
-  counted in the "N torrent streams hidden" line.
+- **Torrents**: every platform lists `infoHash`/`magnet:` streams when torrent streaming is on (on by default) and its
+  gate allows it (the one-time explanation, then a VPN unless that rule is off), after HTTP/debrid streams, as for
+  Movies & TV. Otherwise they are counted in the "N torrent streams hidden" line. A torrent plays only when picked.
 - Playback, progress, tracking, skip times and failover are the anime episode's: the add-on stream is just another
   stream of that episode (the player's failover moves on to the next stream in Play's order).
 
@@ -112,7 +126,7 @@ anime source streams: the asked kind first, then the remembered provider / binge
 - **iOS**: the anime source picker lists the add-ons after the anime source (same rows as the Movies & TV Stremio
   picker: add-on → streams, quality title, release line, Sub/Dub capsule); the hidden-torrents line at the bottom.
   Anime › Sources gets the Add-ons section.
-- **Android**: same as iOS in the anime source picker sheet and Anime › Sources (Extensions › Add-ons stays the
+- **Android**: same as iOS in the anime source picker sheet and Anime › Sources (Sources › Stremio add-ons stays the
   manager).
 
 ## Tests (each platform)
@@ -121,7 +135,7 @@ anime source streams: the asked kind first, then the remembered provider / binge
   season/episode; precedence (Kitsu over ani.zip `kitsu_id`; a source's `kitsuId` skips lookups). Fixtures in
   `contracts/fixtures/stremio-anime/`.
 - Capability: the an example torrent add-on manifest (resource-level `idPrefixes`) is anime-capable; Cinemeta-only manifests are not;
-  an IMDb-only stream add-on is IMDb-only; default switch values.
+  an IMDb-only stream add-on is IMDb-only; every capable add-on is used.
 - Request ids: `series/kitsu:46474:1`; an add-on with `anime` type only gets `anime/kitsu:…`; IMDb-only gets
   `series/tt22248376:1:1`; a movie gets `movie/kitsu:<id>`; no TVDB season = no IMDb form.
 - Sub/Dub: the release names in `contracts/fixtures/stremio-anime/release-kinds.json`.

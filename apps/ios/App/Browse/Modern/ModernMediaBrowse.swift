@@ -89,7 +89,7 @@ struct ModernMediaPage<Section: View>: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingExtensions = true } label: { Image(systemName: "shippingbox") }
-                    .accessibilityLabel("Extensions & Add-ons")
+                    .accessibilityLabel("Sources")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 BrowseOptionsMenu(mode: mode, customize: { customizing = true }, extra: {
@@ -101,9 +101,7 @@ struct ModernMediaPage<Section: View>: View {
                 })
             }
         }
-        .sheet(isPresented: $showingExtensions) {
-            NavigationStack { MediaExtensionsView(initialSegment: mode == .moviesTV ? .addons : .sources) }
-        }
+        .pushesSources($showingExtensions, route: .mediaSourcesHub)
         .sheet(isPresented: $customizing) {
             CustomizeBrowseSheet(mode: mode)
         }
@@ -117,7 +115,7 @@ struct ModernMediaSearchPage: View {
     let query: String
 
     var body: some View {
-        ScopedSearchView(mode: mode, query: query)
+        ScopedSearchView(mode: mode, query: query, section: true)
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .themedBackground()
@@ -223,8 +221,8 @@ struct ModernAnimeBrowseView: View {
                 searchQuery = query
             }
         case BrowseSection.continueReading:
-            if !model.continueWatching.isEmpty {
-                ModernContinueWatching(items: model.continueWatching, playback: $playback)
+            if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty {
+                ModernContinueWatching(items: ContinueWatchingStore.shared.visible(model.continueWatching), playback: $playback)
             }
         case BrowseSection.pinnedSources:
             if !sources.isEmpty {
@@ -237,6 +235,8 @@ struct ModernAnimeBrowseView: View {
                 )
             }
         case BrowseSection.allSources:
+            // Jellyfin / Emby servers and shared folders, each opening its library.
+            ModernServerGrids()
             if !sources.isEmpty {
                 SourcesGridSection(
                     title: "All sources",
@@ -377,9 +377,9 @@ struct ModernContinueWatching: View {
                         Button {
                             Task {
                                 do {
-                                    playback = try await MediaPlaybackBuilder.resume(
-                                        item, app: app, incognito: preferences.incognitoMode
-                                    )
+                                    try await CardPlay.resume(
+                                        item, app: app, incognito: preferences.incognitoMode, navigate: navigate
+                                    ) { playback = $0 }
                                 } catch {
                                     navigate(.mediaDetail(item.target))
                                 }
@@ -388,8 +388,10 @@ struct ModernContinueWatching: View {
                             ContinueWatchingCard(item: item)
                         }
                         .buttonStyle(.plain)
+                        .continueWatchingRemovable(item)
                         .contextMenu {
                             Button("Details", systemImage: "info.circle") { navigate(.mediaDetail(item.target)) }
+                            ContinueWatchingRemoveButton(item: item)
                         }
                     }
                 }

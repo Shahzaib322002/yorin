@@ -237,6 +237,33 @@ fun RatingPills(ratings: List<Pair<Double, String>>, modifier: Modifier = Modifi
 /** "8.6"; one decimal, the locale's separator. */
 fun formatRating(value: Double): String = String.format(Locale.getDefault(), "%.1f", value)
 
+/** "This is an anime · Move to Anime": a library title saved as TV or a movie that AniList knows as anime. */
+@Composable
+fun MoveToAnimeLine(onMove: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, top = 10.dp, end = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.card)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(MR.strings.media_is_anime),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(onClick = onMove) {
+            Text(
+                stringResource(MR.strings.media_move_to_anime),
+                color = IosColors.Pink,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 /** The manga page's action row: equal tiles, the accent fill marking what is on. */
 @Composable
 fun ShowActionRow(actions: List<ShowAction>, modifier: Modifier = Modifier) {

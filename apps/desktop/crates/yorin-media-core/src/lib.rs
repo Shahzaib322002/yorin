@@ -14,7 +14,11 @@
 //! - [`release`]: what an add-on's stream text says (quality, size, debrid, codec, audio and subtitle languages).
 //! - [`audio`]: the audio language preference: stream buckets, Play's language keys, the "no English" notice.
 //! - [`titles`]: the title similarity matcher (`TitleSimilarity`, kept identical to iOS/Android).
+//! - [`anime_detect`]: whether a Stremio title is anime (`docs/stremio-anime-detect.md`).
+//! - [`anime_match`]: picking a source's result for the title AniList identifies (`docs/anime-match.md`).
 
+pub mod anime_detect;
+pub mod anime_match;
 pub mod aniskip;
 pub mod audio;
 pub mod episodes;

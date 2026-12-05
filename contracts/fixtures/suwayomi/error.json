@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "No source with id 123",
+   "locations": [
+    {
+     "line": 1,
+     "column": 10
+    }
+   ],
+   "path": [
+    "fetchSourceManga"
+   ]
+  }
+ ],
+ "data": {
+  "fetchSourceManga": null
+ }
+}

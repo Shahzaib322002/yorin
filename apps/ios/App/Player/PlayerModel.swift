@@ -34,7 +34,7 @@ enum PlayerSheet: String, Identifiable {
         case .episodes: "Episodes"
         case .settings: "Player settings"
         case .subtitleStyle: "Subtitle style"
-        case .onlineSubtitles: "OpenSubtitles"
+        case .onlineSubtitles: "Online subtitles"
         case .sleepTimer: "Sleep timer"
         }
     }
@@ -117,6 +117,8 @@ final class PlayerModel {
     /// Something played this episode, so a failure no longer ends in the dead-end card.
     var everPlayed = false
     var streamStarted = false
+    /// The player asks its view to close (the locked source couldn't play, `sourceLockFailed`).
+    var closeRequested = false
 
     var qualities: [PlayerQuality] = []
     var quality: PlayerQuality = .auto
@@ -131,6 +133,16 @@ final class PlayerModel {
     var syncSession = SubtitleSyncSession()
     var onlineSubtitles: [SubtitleRef] = []
     var onlineState: OnlineSubtitlesState = .idle
+    /// Files loaded with "Load subtitle file…" for this episode, kept while the player is open.
+    var customSubtitles: [SubtitleRef] = []
+    /// SubtitleCat: the releases found for this episode, the languages of the ones opened, the tracks loaded.
+    var catState: OnlineSubtitlesState = .idle
+    var catReleases: [SubtitleCat.Release] = []
+    var catDownloads: [String: [SubtitleCat.Download]] = [:]
+    var catSubtitles: [SubtitleRef] = []
+    var catError: String?
+    /// Online results in every language instead of the subtitle languages only.
+    var showAllSubtitleLanguages = false
 
     /// 1 … 2, above the system volume (file-based streams only).
     var volumeBoost: Double = 1
@@ -141,6 +153,9 @@ final class PlayerModel {
     var cellularPrompt: CellularPrompt?
     /// The iPad's episode panel beside the video.
     var sidePanelVisible = true
+    /// Full screen asked for in a window that couldn't turn (an iPad in Split View or Stage Manager): the video
+    /// fills the portrait window instead.
+    var fillsWindow = false
 
     var skips: [SkipSegment] = []
     var skipPill: SkipSegment?
@@ -161,6 +176,33 @@ final class PlayerModel {
     var scrubbing = false
     var activeSheet: PlayerSheet?
     var toast: String?
+    /// A listed torrent waiting for the one-time explanation to be accepted.
+    var torrentConsent: TorrentConsent?
+    /// The listed torrent the active stream was started from (its Sources row shows as playing).
+    var activeOfferURL: String?
+    /// The torrent playing or opening, polled while it is the active stream (the loading line under the spinner).
+    var torrentStatus: TorrentStreamStatus?
+    @ObservationIgnored var torrentStatusTask: Task<Void, Never>?
+    /// A failover notice on screen ("P2P failed: … · trying X…"): plain flashes don't cover it until it has shown
+    /// `noticeSeconds` and the next stream started (or the dead end shows).
+    @ObservationIgnored var heldNotice: Date?
+    /// P2P gave up this episode (the add-on's retry and next torrents failed, or torrents can't start here):
+    /// failover doesn't start other P2P torrents on its own; they stay in Sources to pick.
+    @ObservationIgnored var p2pFailed = false
+    /// The last stream failure's reason this episode, for the dead end and the next "trying" notice.
+    @ObservationIgnored var lastFailure: String?
+    /// This episode's P2P torrents started and retried (`P2PRetryRule`).
+    @ObservationIgnored var p2pAttempts = P2PAttempts()
+    /// What the last stream that played was (provider, P2P or not, quality, size, group): the next episode prefers
+    /// the same (`SameSourceRule`).
+    @ObservationIgnored var lastPlayedTrait: StreamTrait?
+    /// The trait this episode's ranking follows: the last episode's, or the title's remembered one when Continue with
+    /// last source started the player on that provider.
+    @ObservationIgnored var carriedTrait: StreamTrait?
+    /// The start deadline the watchdog was last given (tests read it with the timers off).
+    @ObservationIgnored var lastStartDeadline: Double = 0
+    /// Starts a listed offer (a P2P torrent or a TorBox stream); tests replace it.
+    @ObservationIgnored var startOffer: @MainActor (String) async throws -> MediaStream = StreamOffers.start(offer:)
 
     // MARK: Bookkeeping
 
@@ -181,6 +223,10 @@ final class PlayerModel {
     @ObservationIgnored var stallTask: Task<Void, Never>?
     /// The once-per-load fallback lookup has been asked (or is running).
     @ObservationIgnored var fallbackAsked = false
+    /// Anime's add-on lookup started with the load (`addAnimeAddonStreams`), until it answered.
+    @ObservationIgnored var addonTask: Task<Void, Never>?
+    /// More streams are still being looked for (the Sources panel says so).
+    var searchingMore = false
     @ObservationIgnored var upNextTask: Task<Void, Never>?
     @ObservationIgnored var hideTask: Task<Void, Never>?
     @ObservationIgnored var toastTask: Task<Void, Never>?
@@ -200,6 +246,11 @@ final class PlayerModel {
     @ObservationIgnored var sleepTask: Task<Void, Never>?
     @ObservationIgnored var skipUndoTask: Task<Void, Never>?
     @ObservationIgnored var closed = false
+    /// The length the engine reported for the current stream (0 until it did); an end well before it is a dropped
+    /// stream, not the episode's end.
+    @ObservationIgnored var reportedDurationMs: Int64 = 0
+    /// Reloads after a stream ended early, per stream URL, this episode.
+    @ObservationIgnored var earlyEndReloads: [String: Int] = [:]
 
     init(session: PlaybackSession, engine: any PlaybackEngine, settings: PlayerSettings = .shared) {
         self.session = session
@@ -215,6 +266,11 @@ final class PlayerModel {
 
     /// Resolves and plays the start episode.
     func start() async {
+        // Continue with last source: the kind and quality the title last played on that provider.
+        if let locked = session.lockedSource, let trait = streamMemory.trait(mediaID: session.mediaID),
+           StreamProvider.matches(trait.provider, provider: locked) {
+            carriedTrait = trait
+        }
         await play(episode: episode, startMs: session.startPositionMs)
     }
 
@@ -229,8 +285,15 @@ final class PlayerModel {
 
     func togglePlay() {
         if phase == .ended {
-            seek(toMs: 0)
             playRequested = true
+            // mpv closes the file at its end (keep-open is off): seeking an empty player does nothing, so the
+            // stream opens again from the top.
+            if engine.kind == .mpv, let stream = activeStream {
+                cancelUpNext()
+                Task { await load(stream, atMs: 0) }
+                return
+            }
+            seek(toMs: 0)
             engine.play()
             return
         }
@@ -340,12 +403,15 @@ final class PlayerModel {
             resumePillTask,
             sleepTask,
             skipUndoTask,
+            torrentStatusTask,
         ] {
             task?.cancel()
         }
         session.callbacks.onEpisodeLeft?(episode, watchedFired)
         session.callbacks.onPlayback?(.close, episode, engine.positionMs, durationMs)
         engine.stop()
+        // Torrents end with the player: removed with their data, nothing seeded afterwards.
+        TorrentStreaming.shared.playerClosed()
         session.callbacks.onClose?()
     }
 
@@ -399,7 +465,9 @@ final class PlayerModel {
                 let next = try await sourceSwitch.switchTo(key, episode)
                 session = next
                 episodes = next.episodes
-                let same = next.episodes.first { $0.number == episode.number } ?? next.startEpisode ?? episode
+                // The same season and number (S2·E3 stays S2·E3), else the same number.
+                let same = next.episodes.first { $0.number == episode.number && $0.panelSeason == episode.panelSeason }
+                    ?? next.episodes.first { $0.number == episode.number } ?? next.startEpisode ?? episode
                 await play(episode: same, startMs: position)
             } catch {
                 flash(error.localizedDescription)
@@ -409,6 +477,7 @@ final class PlayerModel {
 
     /// A short message over the video for 2.5 s.
     func flash(_ message: String) {
+        guard heldNotice == nil else { return }
         toast = message
         toastTask?.cancel()
         guard autoTimers else { return }
@@ -421,14 +490,33 @@ final class PlayerModel {
 
     // MARK: Engine events
 
+    /// The engine gave up on the stream. For a torrent the engine's own reason ("Not enough free space…") says more
+    /// than the player's.
+    func engineFailed(_ message: String) {
+        playerLog.info("Engine failed (torrent \(self.isTorrentActive)): \(message, privacy: .public)")
+        guard isTorrentActive, let url = activeStream?.url else {
+            streamFailed(message)
+            return
+        }
+        let token = loadToken
+        Task {
+            let reason = await TorrentStreaming.shared.status(url: url)?.error
+            guard token == loadToken else { return }
+            streamFailed(reason ?? message)
+        }
+    }
+
     func handle(_ event: PlaybackEngineEvent) {
         switch event {
         case let .ready(duration): engineReady(durationMs: duration)
         case let .playing(playing): playingChanged(playing)
         case let .buffering(buffering): bufferingChanged(buffering)
         case let .time(position, buffered): tick(positionMs: position, bufferedMs: buffered)
-        case .ended: episodeEnded()
-        case let .failed(message): streamFailed(message)
+        case .ended:
+            if !reloadAfterEarlyEnd() {
+                episodeEnded()
+            }
+        case let .failed(message): engineFailed(message)
         case .tracksChanged: tracksChanged()
         case let .legible(lines, time): receiveLegible(lines, atMs: time)
         case let .engineChanged(kind): engineKind = kind
@@ -436,6 +524,7 @@ final class PlayerModel {
     }
 
     private func engineReady(durationMs duration: Int64) {
+        reportedDurationMs = max(0, duration)
         if duration > 0 {
             durationMs = duration
             clock.durationMs = duration
@@ -471,7 +560,10 @@ final class PlayerModel {
             }
             streamStarted = true
             everPlayed = true
+            // Continue with last source started: from here on (next episodes too) the player behaves as always.
+            session.lockedSource = nil
             watchdogTask?.cancel()
+            releaseNoticeIfDue()
             verifyResume()
             if !isDeadEnd {
                 phase = .playing

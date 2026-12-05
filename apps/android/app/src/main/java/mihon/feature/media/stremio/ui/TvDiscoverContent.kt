@@ -111,13 +111,12 @@ fun TvDiscoverContent(contentPadding: PaddingValues) {
                 }
                 TvDiscoverRows.CONTINUE -> if (state.continueWatching.isNotEmpty()) {
                     item(key = id) {
-                        DiscoverHeader(titles.getValue(id))
                         ContinueWatchingRow(
                             entries = state.continueWatching,
                             onPlay = { entry ->
                                 scope.launch {
                                     runCatching {
-                                        context.appGraph.mediaPlaybackLauncher.play(
+                                        context.appGraph.mediaPlaybackLauncher.pressPlay(
                                             context,
                                             entry.media,
                                             entry.resume?.id,
@@ -130,7 +129,7 @@ fun TvDiscoverContent(contentPadding: PaddingValues) {
                             onOpen = {
                                 navigator.push(MediaDetailScreen(it.media.sourceId, it.media.url, it.media.title))
                             },
-                            showHeader = false,
+                            header = { DiscoverHeader(titles.getValue(id)) },
                             horizontalPadding = 16.dp,
                         )
                     }
@@ -242,7 +241,7 @@ fun StremioPosterRow(items: List<StremioMetaPreview>, onOpen: (StremioMetaPrevie
             MediaCarouselPoster(
                 title = item.name,
                 cover = item.poster,
-                subtitle = posterFacts(item),
+                subtitle = posterFacts(item, anime = stremioAnimeLabel(item)),
                 onClick = { onOpen(item) },
             )
         }
@@ -269,7 +268,8 @@ private fun GenreCapsules(genres: List<String>, onPick: (String) -> Unit) {
 }
 
 /** At most two facts: "2010 · ★ 8.8"; the hero shows genres before the year. */
-fun posterFacts(item: StremioMetaPreview, genres: Boolean = false): String = listOfNotNull(
+fun posterFacts(item: StremioMetaPreview, genres: Boolean = false, anime: String? = null): String = listOfNotNull(
+    anime,
     item.genres.take(2).joinToString(" · ").ifBlank { null }.takeIf { genres },
     item.year?.toString(),
     item.imdbRating?.let { "★ %.1f".format(it) }.takeIf { !genres },

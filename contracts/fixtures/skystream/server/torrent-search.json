@@ -1,0 +1,12 @@
+[
+  {
+    "title": "Example Movie",
+    "year": 2003,
+    "hash": "ffffffffffffffffffffffffffffffffffffffff"
+  },
+  {
+    "title": "Example Movie",
+    "year": 2020,
+    "hash": "0123456789abcdef0123456789abcdef01234567"
+  }
+]

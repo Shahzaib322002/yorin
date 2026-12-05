@@ -4,6 +4,7 @@
 pub mod commands;
 pub mod local;
 pub mod protocol;
+pub mod suwayomi;
 
 use std::{
     collections::HashMap,
@@ -102,6 +103,8 @@ pub struct MangaState {
     /// Page lists of opened chapters, for the page protocol.
     pub pages: Mutex<HashMap<i64, Vec<yorin_js::models::Page>>>,
     pub update: Mutex<LibraryUpdateProgress>,
+    /// Suwayomi servers and their sources (`suwayomi.rs`).
+    pub suwayomi: suwayomi::Servers,
 }
 
 struct DbPrefs(Db);
@@ -136,6 +139,7 @@ impl MangaState {
         std::fs::create_dir_all(data_dir.join("extensions"))?;
         std::fs::create_dir_all(&cache_dir)?;
         let conn = yorin_db::open(data_dir.join("yorin.db"))?;
+        let suwayomi = suwayomi::Servers::load(&conn);
         let jar = Arc::new(Jar::load(data_dir.join("cookies.json")));
         let net = Arc::new(Net::new(jar)?);
         Ok(Self {
@@ -149,6 +153,7 @@ impl MangaState {
             indexes: RwLock::new(HashMap::new()),
             pages: Mutex::new(HashMap::new()),
             update: Mutex::new(LibraryUpdateProgress::default()),
+            suwayomi,
         })
     }
 
@@ -220,6 +225,28 @@ impl MangaState {
             .get(&id)
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("Source {id} is not installed")))
+    }
+
+    /// An installed extension's source or a Suwayomi server's source.
+    pub fn knows_source(&self, id: i64) -> bool {
+        self.source(id).is_ok() || self.suwayomi.is_source(id)
+    }
+
+    /// Every source's name by id (extensions and Suwayomi servers), for backups.
+    pub fn source_names(&self) -> Vec<(i64, String)> {
+        let mut names: Vec<(i64, String)> = self
+            .sources
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, (e, i))| (*id, e.ext.sources[*i].info.name.clone()))
+            .collect();
+        for r in self.suwayomi.records() {
+            for s in &r.sources {
+                names.push((yorin_suwayomi::source_id(r.server_id, &s.id), s.name.clone()));
+            }
+        }
+        names
     }
 
     pub async fn fetch_index(&self, url: &str) -> Result<Vec<IndexEntry>, AppError> {

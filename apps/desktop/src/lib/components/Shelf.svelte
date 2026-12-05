@@ -7,9 +7,17 @@
     title,
     subtitle,
     href,
+    linkLabel = 'See all',
     children,
     gap = 18,
-  }: { title: string; subtitle?: string; href?: string; children: Snippet; gap?: number } = $props();
+  }: {
+    title: string;
+    subtitle?: string;
+    href?: string;
+    linkLabel?: string;
+    children: Snippet;
+    gap?: number;
+  } = $props();
 
   let track = $state<HTMLDivElement>();
   let atStart = $state(true);
@@ -48,7 +56,7 @@
       {#if subtitle}<span class="t-footnote t-2">{subtitle}</span>{/if}
     </div>
     <div class="nav">
-      {#if href}<a class="all" {href}>See all</a>{/if}
+      {#if href}<a class="all" {href}>{linkLabel}</a>{/if}
       <IconButton
         icon="back"
         label="Scroll back"

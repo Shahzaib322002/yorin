@@ -100,6 +100,18 @@ data class MediaStream(
     val bingeGroup: String? = null,
     /** Set on a downloaded copy: the player reads it from the download cache instead of the network. */
     val downloadId: String? = null,
+    /**
+     * Set on a torrent stream. In a [StreamOffer] its [url] only identifies it ([TorrentMagnet.identity]); once
+     * started, [url] is the loopback address the torrent engine serves the file at.
+     */
+    val torrent: TorrentRef? = null,
+    /**
+     * Set on a torrent a debrid service (TorBox) has cached. In a [StreamOffer] its [url] is a `yorin-torbox://`
+     * placeholder; once its link was fetched, [url] is the service's HTTPS link. Never peer to peer.
+     */
+    val debrid: DebridRef? = null,
+    /** From a Nuvio or SkyStream plugin: never the automatic first pick while an add-on or source has a stream. */
+    val plugin: Boolean = false,
 )
 
 /** A stream's file name, size and OpenSubtitles hash, when its source knows them. */

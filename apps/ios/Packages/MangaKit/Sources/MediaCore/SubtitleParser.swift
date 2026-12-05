@@ -36,6 +36,10 @@ public enum SubtitleParser {
 
     public static func parse(text raw: String) -> SubtitleDocument {
         let text = normalizeNewlines(raw)
+        // MicroDVD `.sub` (frame based) is read as SRT cues.
+        if SubtitleFiles.isMicroDVD(text) {
+            return SubtitleDocument(format: .srt, cues: sortStable(SubtitleFiles.parseMicroDVD(text)))
+        }
         let format = detectFormat(text)
         let cues: [SubtitleCue] = switch format {
         case .ass: ASSParser.parse(text)

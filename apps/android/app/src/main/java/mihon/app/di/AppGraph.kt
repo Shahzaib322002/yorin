@@ -61,10 +61,17 @@ import mihon.feature.media.discover.DiscoverPreferences
 import mihon.feature.media.download.MediaCaches
 import mihon.feature.media.download.MediaDownloadPreferences
 import mihon.feature.media.download.MediaDownloads
+import mihon.feature.media.jellyfin.JellyfinServers
+import mihon.feature.media.nuvio.NuvioPlugins
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.shares.Shares
+import mihon.feature.media.stremio.AnimeDetector
 import mihon.feature.media.stremio.StremioAddonManager
 import mihon.feature.media.stremio.StremioPreferences
 import mihon.feature.media.stremio.StremioProvider
+import mihon.feature.media.torbox.TorBox
+import mihon.feature.media.torrent.TorrentPreferences
+import mihon.feature.media.torrent.TorrentStreaming
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.MediaTrackingPreferences
 import mihon.feature.media.tracking.tv.TvRecommendations
@@ -74,6 +81,7 @@ import mihon.feature.media.ui.detail.MediaPlaybackLauncher
 import mihon.feature.media.ui.detail.MediaSync
 import mihon.feature.sourcehealth.SourceHealthMonitor
 import mihon.feature.sourcehealth.SourceHealthPreferences
+import mihon.feature.suwayomi.SuwayomiServers
 import mihon.feature.titles.TitleAliases
 import mihon.feature.tracklibrary.TrackLibraryPreferences
 import nl.adaptivity.xmlutil.serialization.XML
@@ -164,8 +172,16 @@ interface AppGraph : ViewModelGraph {
     val browseStylePreferences: BrowseStylePreferences
     val modernScheduleStore: ModernScheduleStore
     val stremioPreferences: StremioPreferences
+    val torrentPreferences: TorrentPreferences
+    val torrentStreaming: TorrentStreaming
+    val torBox: TorBox
     val stremioAddonManager: StremioAddonManager
     val stremioProvider: StremioProvider
+    val animeDetector: AnimeDetector
+    val jellyfinServers: JellyfinServers
+    val shares: Shares
+    val suwayomiServers: SuwayomiServers
+    val nuvioPlugins: NuvioPlugins
     val catalogMatcher: CatalogMatcher
     val catalogLibrary: CatalogLibrary
     val aniListCatalogClient: AniListCatalogClient

@@ -1,0 +1,32 @@
+{
+ "data": {
+  "fetchChapters": {
+   "chapters": [
+    {
+     "id": 9001,
+     "name": "Chapter 1",
+     "chapterNumber": 1.0,
+     "scanlator": "Group A",
+     "uploadDate": "1609459200000",
+     "sourceOrder": 1
+    },
+    {
+     "id": 9003,
+     "name": "Chapter 2.5",
+     "chapterNumber": 2.5,
+     "scanlator": "",
+     "uploadDate": "0",
+     "sourceOrder": 3
+    },
+    {
+     "id": 9002,
+     "name": "Chapter 2",
+     "chapterNumber": 2.0,
+     "scanlator": null,
+     "uploadDate": "1612137600000",
+     "sourceOrder": 2
+    }
+   ]
+  }
+ }
+}

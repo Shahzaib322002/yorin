@@ -1,0 +1,311 @@
+{
+  "_comment": "What every platform's TorBox client must make of the fixtures in this folder (docs/TORBOX.md). Synthetic data only; nothing here is a real key, account or torrent. Hash lists under checkCached.cached are sorted.",
+  "apiKey": "synthetic-torbox-key-0000",
+  "base": "https://api.torbox.app/v1/api",
+  "normalizeHash": [
+    {
+      "input": "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678",
+      "output": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    },
+    {
+      "input": " a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 ",
+      "output": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    },
+    {
+      "input": "aerukz4jvpg66ajdivtytk6n54asgrlh",
+      "output": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "YD764AGA77XABQH75YAMB77OADAP73QA",
+      "output": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+    },
+    {
+      "input": "a1b2c3",
+      "output": null
+    },
+    {
+      "input": "z1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "output": null
+    },
+    {
+      "input": "",
+      "output": null
+    }
+  ],
+  "requests": {
+    "user": {
+      "method": "GET",
+      "url": "https://api.torbox.app/v1/api/user/me",
+      "authorization": "Bearer synthetic-torbox-key-0000"
+    },
+    "checkCached": {
+      "method": "POST",
+      "url": "https://api.torbox.app/v1/api/torrents/checkcached?format=list&list_files=false",
+      "authorization": "Bearer synthetic-torbox-key-0000",
+      "contentType": "application/json"
+    },
+    "myList": {
+      "method": "GET",
+      "url": "https://api.torbox.app/v1/api/torrents/mylist",
+      "authorization": "Bearer synthetic-torbox-key-0000"
+    },
+    "myListById": {
+      "method": "GET",
+      "url": "https://api.torbox.app/v1/api/torrents/mylist?id=5550003&bypass_cache=true",
+      "authorization": "Bearer synthetic-torbox-key-0000"
+    },
+    "createTorrent": {
+      "method": "POST",
+      "url": "https://api.torbox.app/v1/api/torrents/createtorrent",
+      "authorization": "Bearer synthetic-torbox-key-0000",
+      "form": {
+        "magnet": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+        "add_only_if_cached": "true"
+      }
+    },
+    "requestDl": {
+      "method": "GET",
+      "url": "https://api.torbox.app/v1/api/torrents/requestdl?token=synthetic-torbox-key-0000&torrent_id=5550001&file_id=1",
+      "authorization": null
+    }
+  },
+  "checkCached": {
+    "asked": [
+      "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678",
+      "aerukz4jvpg66ajdivtytk6n54asgrlh",
+      "fedcba9876543210fedcba9876543210fedcba98",
+      "YD764AGA77XABQH75YAMB77OADAP73QA",
+      "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "not-a-hash"
+    ],
+    "body": {
+      "hashes": [
+        "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "0123456789abcdef0123456789abcdef01234567",
+        "fedcba9876543210fedcba9876543210fedcba98",
+        "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+      ]
+    },
+    "cached": [
+      {
+        "file": "checkcached.json",
+        "hashes": [
+          "0123456789abcdef0123456789abcdef01234567",
+          "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        ]
+      },
+      {
+        "file": "checkcached_object.json",
+        "hashes": [
+          "0123456789abcdef0123456789abcdef01234567",
+          "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        ]
+      },
+      {
+        "file": "checkcached_empty.json",
+        "hashes": []
+      }
+    ]
+  },
+  "account": {
+    "file": "user_me.json",
+    "plan": 2,
+    "planName": "Pro",
+    "premiumExpiresAt": "2027-01-05T12:00:00Z"
+  },
+  "planNames": [
+    {
+      "plan": 0,
+      "name": "Free"
+    },
+    {
+      "plan": 1,
+      "name": "Essential"
+    },
+    {
+      "plan": 2,
+      "name": "Pro"
+    },
+    {
+      "plan": 3,
+      "name": "Standard"
+    },
+    {
+      "plan": 9,
+      "name": null
+    }
+  ],
+  "findInList": [
+    {
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "torrentId": 5550001,
+      "files": 6
+    },
+    {
+      "file": "mylist.json",
+      "hash": "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678",
+      "torrentId": 5550001,
+      "files": 6
+    },
+    {
+      "file": "mylist.json",
+      "hash": "0123456789abcdef0123456789abcdef01234567",
+      "torrentId": null,
+      "files": 0
+    }
+  ],
+  "torrentById": {
+    "file": "mylist_by_id.json",
+    "torrentId": 5550003,
+    "hash": "0123456789abcdef0123456789abcdef01234567",
+    "files": 3
+  },
+  "createTorrent": {
+    "file": "createtorrent.json",
+    "torrentId": 5550003
+  },
+  "pickFile": [
+    {
+      "_case": "fileIdx names a video",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": 1,
+      "filename": null,
+      "episode": null,
+      "fileId": 1
+    },
+    {
+      "_case": "fileIdx names a subtitle: the largest video",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": 3,
+      "filename": null,
+      "episode": null,
+      "fileId": 1
+    },
+    {
+      "_case": "the add-on's filename wins over fileIdx",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": 0,
+      "filename": "harbor.lights.s01e03.1080p.web-dl.mkv",
+      "episode": null,
+      "fileId": 2
+    },
+    {
+      "_case": "an unknown filename: fileIdx",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": 0,
+      "filename": "missing.mkv",
+      "episode": [
+        1,
+        3
+      ],
+      "fileId": 0
+    },
+    {
+      "_case": "the episode in a season pack",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": null,
+      "filename": null,
+      "episode": [
+        1,
+        1
+      ],
+      "fileId": 0
+    },
+    {
+      "_case": "the sample never counts",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": null,
+      "filename": null,
+      "episode": [
+        1,
+        3
+      ],
+      "fileId": 2
+    },
+    {
+      "_case": "no such episode: the largest video",
+      "file": "mylist.json",
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "fileIdx": null,
+      "filename": null,
+      "episode": [
+        1,
+        9
+      ],
+      "fileId": 1
+    },
+    {
+      "_case": "a movie: the largest video",
+      "file": "mylist_by_id.json",
+      "hash": "0123456789abcdef0123456789abcdef01234567",
+      "fileIdx": null,
+      "filename": null,
+      "episode": null,
+      "fileId": 0
+    },
+    {
+      "_case": "out of range fileIdx",
+      "file": "mylist_by_id.json",
+      "hash": "0123456789abcdef0123456789abcdef01234567",
+      "fileIdx": 7,
+      "filename": null,
+      "episode": null,
+      "fileId": 0
+    }
+  ],
+  "downloadUrl": {
+    "file": "requestdl.json",
+    "url": "https://cdn.example.invalid/dl/5550001/1/Harbor.Lights.S01E02.1080p.WEB-DL.mkv?sig=synthetic0000"
+  },
+  "errors": [
+    {
+      "status": 401,
+      "file": "error_bad_token.json",
+      "kind": "unauthorized"
+    },
+    {
+      "status": 401,
+      "file": null,
+      "kind": "unauthorized"
+    },
+    {
+      "status": 403,
+      "file": "error_plan.json",
+      "kind": "plan"
+    },
+    {
+      "status": 404,
+      "file": "createtorrent_not_cached.json",
+      "kind": "notCached"
+    },
+    {
+      "status": 200,
+      "file": "createtorrent_not_cached.json",
+      "kind": "notCached"
+    },
+    {
+      "status": 429,
+      "file": "error_rate_limit.json",
+      "kind": "rateLimited"
+    },
+    {
+      "status": 500,
+      "file": null,
+      "kind": "http"
+    }
+  ],
+  "stream": {
+    "addonName": "Example Torrents",
+    "label": "TorBox · Example Torrents",
+    "debrid": "TB",
+    "cached": true,
+    "placeholderScheme": "yorin-torbox"
+  }
+}

@@ -68,6 +68,10 @@ enum Route: Hashable {
     /// Movies & TV: an add-on catalog's See-all grid, and one installed Stremio add-on's page.
     case tvCatalog(TVCatalogQuery)
     case stremioAddon(key: String)
+    /// A personal media server (Jellyfin, Emby): its Home, libraries and search.
+    case mediaServer(sourceID: Int64)
+    /// A shared folder (WebDAV, SMB): one folder of it.
+    case mediaShare(sourceID: Int64, path: String)
     /// Settings → Watching.
     case watchingSettings
     /// Video downloads (`-uitest-video-downloads`).
@@ -77,6 +81,13 @@ enum Route: Hashable {
     case accountFriends
     /// Settings → About (screenshots: `-uitest-about`).
     case about
+    /// Sources (manga: repositories and installed sources, Suwayomi servers; media: the Sources hub and one of its
+    /// sections), pushed on the tab like any page so what they open stacks in front of them.
+    case mangaSources
+    case mediaSourcesHub
+    case mediaSourcesSection(MediaSourcesSectionPage.Segment)
+    /// A Suwayomi server's page (its sources and extensions).
+    case suwayomiServer(id: Int64)
 }
 
 private struct RouteDestination: View {
@@ -119,13 +130,17 @@ private struct RouteDestination: View {
         case .topLists: TopListsView()
         case let .topList(id): TopListView(listID: id)
         case .mediaDetail, .mediaSource, .mediaSourceRow, .mediaSourceSettings, .mediaAniList, .catalogInfo,
-             .discoverGrid, .schedule, .tvCatalog, .stremioAddon:
+             .discoverGrid, .schedule, .tvCatalog, .stremioAddon, .mediaServer, .mediaShare:
             MediaRouteDestination(route: route)
         case .watchingSettings: WatchingSettingsView()
         case .videoDownloads: MediaDownloadsView()
         case .accountSettings: AccountSettingsView()
         case .accountFriends: AccountFriendsView()
         case .about: AboutView()
+        case .mangaSources: ExtensionsView(showsDone: false)
+        case .mediaSourcesHub: MediaExtensionsView(showsDone: false)
+        case let .mediaSourcesSection(segment): MediaSourcesSectionPage(segment: segment)
+        case let .suwayomiServer(id): SuwayomiServerView(serverID: id)
         }
     }
 }
@@ -133,6 +148,43 @@ private struct RouteDestination: View {
 extension View {
     func appRoutes() -> some View {
         navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+    }
+}
+
+/// A sheet's own navigation stack: the app's routes, and `navigate` pushing inside the sheet. Without it a page in a
+/// sheet that calls `navigate` (a source opening a title) pushes onto the tab's stack behind the sheet.
+struct RoutedStack<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        let path = $path
+        NavigationStack(path: path) {
+            content().appRoutes()
+        }
+        .environment(\.navigate, NavigateAction { path.wrappedValue.append($0) })
+    }
+}
+
+/// Opens a Sources page by pushing it on the tab (`showing` is the old sheet flag the page's buttons set).
+struct PushesSources: ViewModifier {
+    @Binding var showing: Bool
+    let route: Route
+
+    @Environment(\.navigate) private var navigate
+
+    func body(content: Content) -> some View {
+        content.onChange(of: showing) { _, show in
+            guard show else { return }
+            showing = false
+            navigate(route)
+        }
+    }
+}
+
+extension View {
+    func pushesSources(_ showing: Binding<Bool>, route: Route) -> some View {
+        modifier(PushesSources(showing: showing, route: route))
     }
 }
 

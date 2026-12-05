@@ -7,7 +7,6 @@ import eu.kanade.tachiyomi.network.interceptor.CloudflareBypassException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
@@ -27,6 +26,8 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.write
 
 /** What the host needs from the app. Tests pass a client that answers from fixtures and in-memory settings. */
 class JsEnvironment(
@@ -91,6 +92,16 @@ class JsExtensionRuntime private constructor(
     private val nextId = AtomicInteger(1)
     private val failures = RecentFailures()
 
+    /**
+     * Read-held while the `evaluate` binding builds its isolated runtime. [close] waits for this runtime's evaluation
+     * under [JsNative]'s lock, which that binding needs, so close takes the write lock first and the binding refuses to
+     * start once closing began.
+     */
+    private val isolating = ReentrantReadWriteLock()
+
+    @Volatile
+    private var closed = false
+
     /** Requests of every source go through the app's client, with the script's cookie rules and rate limits added. */
     val client: OkHttpClient = JsHttp.clientFor(environment.client)
 
@@ -99,8 +110,7 @@ class JsExtensionRuntime private constructor(
         private set
 
     init {
-        JsNative.ensureLoaded()
-        quickJs = QuickJs.create(Dispatchers.Default)
+        quickJs = JsNative.create()
     }
 
     private suspend fun start(script: String) {
@@ -175,10 +185,22 @@ class JsExtensionRuntime private constructor(
     }
 
     override fun close() {
+        closed = true
         val pending = synchronized(lock) { calls.values.toList().also { calls.clear() } }
         pending.forEach { it.completeExceptionally(CancellationException("$name was unloaded")) }
         handles.clear()
-        quickJs.close()
+        isolating.write { JsNative.close(quickJs) }
+    }
+
+    private fun evaluateWhileOpen(script: String): String? {
+        val reading = isolating.readLock()
+        check(reading.tryLock()) { "$name was unloaded" }
+        try {
+            check(!closed) { "$name was unloaded" }
+            return evaluateIsolated(script)
+        } finally {
+            reading.unlock()
+        }
     }
 
     private fun complete(id: Int, error: String?, result: String?) {
@@ -212,7 +234,7 @@ class JsExtensionRuntime private constructor(
             function("html") { args -> handles.call(args.string(0), args.int(1), args[2] as String?) }
             function("prefGet") { args -> preferenceJson(args.int(0), args.string(1)) }
             function("prefSet") { args -> setPreference(args.int(0), args.string(1), args.string(2)) }
-            function("evaluate") { args -> evaluateIsolated(args.string(0)) }
+            function("evaluate") { args -> evaluateWhileOpen(args.string(0)) }
             function("md5") { args -> hex("MD5", args.string(0)) }
             function("sha256") { args -> hex("SHA-256", args.string(0)) }
             function("base64Encode") { args -> Base64.getEncoder().encodeToString(args.string(0).toByteArray()) }
@@ -311,8 +333,7 @@ class JsExtensionRuntime private constructor(
 
         /** Evaluates a site's script in a fresh, empty runtime, as upstream's `QuickJs.create().use { }`. */
         internal fun evaluateIsolated(script: String): String? = runBlocking {
-            JsNative.ensureLoaded()
-            val isolated = QuickJs.create(Dispatchers.Default)
+            val isolated = JsNative.create()
             try {
                 val code = "(function () { var v = (0, eval)(${literal(script)});" +
                     " return v === undefined || v === null ? null : String(v); })()"
@@ -320,7 +341,7 @@ class JsExtensionRuntime private constructor(
             } catch (e: QuickJsException) {
                 throw IllegalStateException("JavaScript error: ${e.message}")
             } finally {
-                isolated.close()
+                JsNative.close(isolated)
             }
         }
 

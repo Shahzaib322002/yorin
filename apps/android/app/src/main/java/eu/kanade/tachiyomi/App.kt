@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -74,6 +75,7 @@ import mihon.feature.jssources.JsExtensionManager
 import mihon.feature.media.tracking.MediaTrackingWorker
 import mihon.feature.media.update.MediaUpdateJob
 import mihon.feature.sourcehealth.SourceHealthWorker
+import mihon.feature.suwayomi.SuwayomiServers
 import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import tachiyomi.core.common.i18n.stringResource
@@ -113,6 +115,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @Inject private lateinit var extensionManager: Lazy<ExtensionManager>
 
     @Inject private lateinit var jsExtensionManager: Lazy<JsExtensionManager>
+
+    @Inject private lateinit var suwayomiServers: Lazy<SuwayomiServers>
 
     @Inject private lateinit var widgetManager: WidgetManager
 
@@ -157,11 +161,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         setupNotificationChannels()
-        SourceHealthWorker.setupTask(this)
-        MediaTrackingWorker.setupTask(this)
-        ReadChapterCleanupWorker.setupTask(this)
+        // The crash screen runs in its own process, where WorkManager isn't initialized: scheduling work (here or
+        // in onStart) there crashed the crash screen itself.
+        if (isMainProcess()) {
+            SourceHealthWorker.setupTask(this)
+            MediaTrackingWorker.setupTask(this)
+            ReadChapterCleanupWorker.setupTask(this)
 
-        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+            ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        }
 
         // Show notification to disable Incognito Mode when it's enabled
         basePreferences.incognitoMode.changes()
@@ -193,6 +201,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             .launchIn(scope)
 
         scope.launch { graph.mediaCaches.trim() }
+        graph.torrentStreaming.clearAtLaunch()
         // Picks up the download queue again after the process was gone
         graph.mediaDownloads.start()
         graph.titleAliases.start()
@@ -255,7 +264,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(MangaCoverFetcher.MangaCoverFactory(callFactoryLazy, coverCache, sourceManager))
                 add(MangaCoverFetcher.MangaFactory(callFactoryLazy, coverCache, sourceManager))
                 add(ExtensionIconFetcher.ExtensionFactory(context))
-                add(ExtensionIconFetcher.SourceFactory(context, extensionManager, jsExtensionManager))
+                add(
+                    ExtensionIconFetcher.SourceFactory(context, extensionManager, jsExtensionManager, suwayomiServers),
+                )
                 // Keyer
                 add(MangaCoverKeyer(coverCache))
                 add(MangaKeyer(coverCache))
@@ -297,6 +308,17 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         if (friends.account.value.configured && friends.myId != null) ArenaAlertsWorker.setupTask(this)
         SourceHealthWorker.runIfDue(this)
         scope.launch(Dispatchers.IO) { yorinAccount.value.onForeground() }
+    }
+
+    private fun isMainProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getProcessName()
+        } else {
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses
+                ?.firstOrNull { it.pid == android.os.Process.myPid() }
+                ?.processName
+        }
+        return name == null || name == packageName
     }
 
     override fun onStop(owner: LifecycleOwner) {

@@ -15,6 +15,13 @@ struct PlayerEpisode: Identifiable, Hashable, Sendable {
     var positionMs: Int64 = 0
     var durationMs: Int64 = 0
     var seen = false
+    /// Season 0 (Specials). `season` stays nil for them, as streams, subtitles and trackers have always asked.
+    var isSpecial = false
+
+    /// The episodes panel's season: 1, 2, 3…, 0 for Specials, -1 for none (`EpisodePanelSeasons`).
+    var panelSeason: Int {
+        isSpecial ? 0 : season ?? EpisodePanelSeasons.noSeason
+    }
 
     /// "E5", "E12.5".
     var numberLabel: String {
@@ -34,7 +41,7 @@ struct PlayerEpisode: Identifiable, Hashable, Sendable {
     }
 
     var candidate: EpisodeCandidate {
-        EpisodeCandidate(id: String(id), number: number, filler: filler)
+        EpisodeCandidate(id: String(id), number: number, filler: filler, season: panelSeason)
     }
 }
 
@@ -69,6 +76,9 @@ struct PlaybackCallbacks {
     /// The player moved on from an episode (another one started, or it closed), with whether it was watched. Delete
     /// after watching hooks in here.
     var onEpisodeLeft: (@MainActor (PlayerEpisode, Bool) -> Void)?
+    /// `lockedSource` couldn't play the episode: the player closes itself, and the presenter opens Where to watch
+    /// ("Seeder couldn't play it").
+    var onSourceFailed: (@MainActor (PlayerEpisode, String) -> Void)?
 }
 
 /// The playback events trackers scrobble.
@@ -122,8 +132,16 @@ struct PlaybackSession {
     /// More streams once everything listed failed, asked once per load: other add-ons that have the episode (anime:
     /// the Stremio add-ons by Kitsu, MAL or IMDb id).
     var fallback: Resolver?
+    /// `fallback` is asked as soon as the first stream starts, not only when every stream failed: the providers a live
+    /// lookup was still waiting for when Play started (`StreamLookup`).
+    var fallbackJoinsAtStart = false
     /// "Switch source for this show" in the Sources panel (anime); nil when the title can't switch.
     var sourceSwitch: PlayerSourceSwitch?
+    /// The stream picked in the source picker: it plays first, the rest of the list stays in Sources.
+    var pinnedStreamURL: String?
+    /// "Continue with last source": until something plays, only this source's streams are tried (failover never
+    /// moves to another source); when none of them starts, the player closes and `onSourceFailed` is told.
+    var lockedSource: String?
 
     /// Movies (and anime films) have no episode list, episode label, previous / next or up-next in the player.
     var showsEpisodes: Bool {
@@ -162,4 +180,14 @@ struct PlayerSourceSwitch {
     let choices: [PlayerSourceChoice]
     let current: String?
     let switchTo: @MainActor (_ key: String, _ episode: PlayerEpisode) async throws -> PlaybackSession
+}
+
+/// A listed torrent waiting for the one-time explanation (P2P, your IP address) before it starts.
+struct TorrentConsent: Identifiable, Equatable {
+    var stream: MediaStream
+    var atMs: Int64
+
+    var id: String {
+        stream.url
+    }
 }

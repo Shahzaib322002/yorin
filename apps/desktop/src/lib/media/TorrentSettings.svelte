@@ -1,18 +1,17 @@
 <script lang="ts">
-  import Button from '$lib/ds/components/Button.svelte';
   import Group from '$lib/ds/components/Group.svelte';
   import ListRow from '$lib/ds/components/ListRow.svelte';
   import Segmented from '$lib/ds/components/Segmented.svelte';
-  import Sheet from '$lib/ds/components/Sheet.svelte';
   import Toggle from '$lib/ds/components/Toggle.svelte';
   import { downloads } from '$lib/downloads/store.svelte';
   import { commands, type VpnStatus } from '$lib/ipc/bindings';
   import { isTauri } from '$lib/platform';
+  import TorrentExplainSheet from './TorrentExplainSheet.svelte';
 
   /**
-   * Settings › Anime, Movies & TV › Torrent streaming. Off by default; turning it on first shows a plain explanation
-   * (once) with "Turn on" / "Cancel". "Only when a VPN is connected" starts on, upload is off, nothing is seeded after
-   * playback, and the data is deleted when playback ends.
+   * Settings › Anime, Movies & TV › Torrent streaming. On by default, but no torrent starts before the plain
+   * explanation was accepted once (here, or from the stream list on the first torrent picked). "Only when a VPN is
+   * connected" starts off, upload is off, nothing is seeded after playback, and the data is deleted when it ends.
    */
   const t = $derived(downloads.prefs.torrent);
   let explain = $state(false);
@@ -48,7 +47,6 @@
     void downloads.setPrefs((p) => {
       p.torrent.acknowledged = true;
       p.torrent.enabled = true;
-      p.torrent.requireVpn = true;
     });
   }
 
@@ -68,7 +66,12 @@
   header="Torrent streaming"
   footer="Plays the torrent streams your Stremio add-ons already return (no torrent search, never automatic downloads). Debrid and other web streams always come first."
 >
-  <ListRow title="Torrent streaming" subtitle="Peer-to-peer, off by default" icon="share" color="orange">
+  <ListRow
+    title="Torrent streaming"
+    subtitle="Peer-to-peer, plays your add-ons' torrent streams"
+    icon="share"
+    color="orange"
+  >
     {#snippet trailing()}<Toggle label="Torrent streaming" checked={t.enabled} onchange={toggle} />{/snippet}
   </ListRow>
   {#if t.enabled}
@@ -134,55 +137,11 @@
   </p>
 {/if}
 
-<Sheet bind:open={explain} label="Torrent streaming" width={460}>
-  <div class="explain">
-    <h2 class="t-title3">Before you turn on torrent streaming</h2>
-    <ul>
-      <li>The video is downloaded from other people while you watch.</li>
-      <li>
-        BitTorrent shares pieces back, and <strong>
-          your IP address is visible to everyone else in the swarm
-        </strong>.
-      </li>
-      <li>
-        Depending on where you live, this can get you notices from your internet provider or fines for
-        copyrighted content.
-      </li>
-      <li>
-        A debrid service or a VPN avoids that. Yorin starts torrents only while a VPN is connected unless you
-        change it.
-      </li>
-    </ul>
-    <div class="actions">
-      <Button variant="secondary" onclick={() => (explain = false)}>Cancel</Button>
-      <Button variant="primary" onclick={accept}>Turn on</Button>
-    </div>
-  </div>
-</Sheet>
+<TorrentExplainSheet bind:open={explain} onaccept={accept} />
 
 <style>
   .note {
     margin: -8px 4px 0;
     max-width: 62ch;
-  }
-  .explain {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  ul {
-    margin: 0;
-    padding-left: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 14px;
-    line-height: 1.45;
-    color: var(--color-text);
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
   }
 </style>

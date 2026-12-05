@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <plurals name="library_server_movies">
+        <item quantity="one">%1$s movie</item>
+        <item quantity="other">%1$s movies</item>
+    </plurals>
+
+    <plurals name="library_server_shows">
+        <item quantity="one">%1$s show</item>
+        <item quantity="other">%1$s shows</item>
+    </plurals>
+
     <plurals name="lock_after_mins">
         <item quantity="one">After %1$s minute</item>
         <item quantity="other">After %1$s minutes</item>
@@ -196,6 +206,38 @@
         <item quantity="one">You haven\'t read it in 1 day</item>
         <item quantity="other">You haven\'t read it in %d days</item>
     </plurals>
+    <plurals name="hub_installed">
+        <item quantity="one">%1$d installed</item>
+        <item quantity="other">%1$d installed</item>
+    </plurals>
+    <plurals name="hub_updates">
+        <item quantity="one">%1$d update</item>
+        <item quantity="other">%1$d updates</item>
+    </plurals>
+    <plurals name="hub_addons">
+        <item quantity="one">%1$d add-on</item>
+        <item quantity="other">%1$d add-ons</item>
+    </plurals>
+    <plurals name="hub_repositories">
+        <item quantity="one">%1$d repository</item>
+        <item quantity="other">%1$d repositories</item>
+    </plurals>
+    <plurals name="hub_providers">
+        <item quantity="one">%1$d provider</item>
+        <item quantity="other">%1$d providers</item>
+    </plurals>
+    <plurals name="hub_folders">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="nuvio_add_repos">
+        <item quantity="one">Add %1$d repository</item>
+        <item quantity="other">Add %1$d repositories</item>
+    </plurals>
+    <plurals name="media_stream_count">
+        <item quantity="one">%1$d stream</item>
+        <item quantity="other">%1$d streams</item>
+    </plurals>
     <plurals name="media_episode_count">
         <item quantity="one">%1$d episode</item>
         <item quantity="other">%1$d episodes</item>
@@ -212,6 +254,14 @@
         <item quantity="one">%d new episode</item>
         <item quantity="other">%d new episodes</item>
     </plurals>
+    <plurals name="player_subtitle_languages">
+        <item quantity="one">%d language</item>
+        <item quantity="other">%d languages</item>
+    </plurals>
+    <plurals name="player_subtitles_hidden_languages">
+        <item quantity="one">%d more in another language</item>
+        <item quantity="other">%d more in other languages</item>
+    </plurals>
     <plurals name="stremio_torrents_hidden">
         <item quantity="one">%d torrent stream hidden</item>
         <item quantity="other">%d torrent streams hidden</item>
@@ -219,5 +269,9 @@
     <plurals name="browse_installed">
         <item quantity="one">%d installed</item>
         <item quantity="other">%d installed</item>
+    </plurals>
+    <plurals name="smart_category_matches">
+        <item quantity="one">1 series matches</item>
+        <item quantity="other">%d series match</item>
     </plurals>
 </resources>

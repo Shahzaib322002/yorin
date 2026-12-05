@@ -232,6 +232,25 @@ function sourceList(): SourceInfo[] {
       });
     }
   }
+  // The sample Suwayomi server's sources (`createMockSuwayomiApi`): listed under the server, browsable like any.
+  for (const [id, name, lang, nsfw] of [
+    ['1442498500541954510', 'Archive Scans', 'fr', true],
+    ['1442498500541954511', 'Sample Comics', 'en', false],
+  ] as const) {
+    out.push({
+      id,
+      name,
+      lang,
+      baseUrl: 'http://192.168.1.20:4567',
+      supportsLatest: true,
+      pkg: `suwayomi:${id}`,
+      iconUrl: null,
+      nsfw,
+      isLocal: false,
+      serverId: '1205204917553230240',
+      serverName: 'Home server',
+    });
+  }
   return out;
 }
 
@@ -668,6 +687,13 @@ function entryOf(rec: Rec): LibraryEntry {
     dateAdded: rec.d.dateAdded ?? 0,
     lastUpdate: rec.d.lastUpdate ?? 0,
     categoryIds: [...rec.d.categoryIds],
+    genres: [...rec.d.genres],
+    // AniList numbering (2 completed, 1 reading): finished titles are completed on a tracker, a few being read too.
+    tracks: rec.d.categoryIds.includes(4)
+      ? [{ syncId: 2, status: 2 }]
+      : rec.d.categoryIds.includes(1) && rec.seed % 2 === 0
+        ? [{ syncId: 2, status: 1 }]
+        : [],
   };
 }
 

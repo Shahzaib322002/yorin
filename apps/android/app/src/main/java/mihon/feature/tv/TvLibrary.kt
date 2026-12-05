@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,10 +26,23 @@ import androidx.tv.material3.FilterChip
 import androidx.tv.material3.FilterChipDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import mihon.app.di.appGraph
+import mihon.feature.media.jellyfin.ui.AddServerSheet
 import mihon.feature.media.ui.MediaLibrarySort
 import mihon.feature.media.ui.MediaMode
+import mihon.feature.media.ui.TvFilter
+import mihon.feature.media.ui.library.LibraryServers
 import mihon.feature.media.ui.library.MediaLibraryGrouping
+import mihon.feature.media.ui.library.ServerLibrary
+import mihon.feature.media.ui.library.ServerLibraryStatus
+import mihon.feature.media.ui.library.SourceFilter
+import mihon.feature.media.ui.library.openServer
+import mihon.feature.media.ui.library.rememberContinueHidden
+import mihon.feature.media.ui.library.rememberLibraryServers
+import mihon.feature.media.ui.library.rememberServerLibrary
+import mihon.feature.media.ui.library.screen
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -51,6 +65,23 @@ fun TvLibraryPage() {
         ?: modes.firstOrNull { it.isMedia && library.ofMode(it).isNotEmpty() }
         ?: modes.firstOrNull()
     var categoryId by rememberSaveable(mode) { mutableStateOf<Long?>(null) }
+    val navigator = LocalNavigator.currentOrThrow
+    val servers = rememberLibraryServers()
+    val serverIds = remember(servers) { servers.map { it.sourceId }.toSet() }
+    val sourcePreference = remember(mode) { context.appGraph.mediaPreferences.librarySource(mode ?: MediaMode.ANIME) }
+    val sourceRaw by sourcePreference.collectAsState()
+    val sourceFilter = remember(sourceRaw, serverIds) { LibraryServers.parse(sourceRaw, serverIds) }
+    var addingServer by rememberSaveable { mutableStateOf(false) }
+    // A server chip shows that server's own library, as on the phone.
+    val shownServer = (sourceFilter as? SourceFilter.Server)
+        ?.let { filter -> servers.firstOrNull { it.sourceId == filter.sourceId } }
+        ?.takeIf { mode?.isMedia == true }
+    val serverLibrary = if (shownServer != null && mode != null) {
+        key(shownServer.sourceId) { rememberServerLibrary(shownServer, mode, TvFilter.ALL) }
+    } else {
+        null
+    }
+    val inLibrary = stringResource(MR.strings.in_library)
     var manga by remember { mutableStateOf<List<Manga>?>(null) }
     LaunchedEffect(mode) {
         if (mode == MediaMode.MANGA && manga == null) {
@@ -67,8 +98,22 @@ fun TvLibraryPage() {
         categories = emptyList()
         titles = manga.orEmpty().map(items::manga)
         continuing = emptyList()
+    } else if (shownServer != null && serverLibrary != null) {
+        val saved = ServerLibrary.saved(library.ofMode(mode), shownServer.sourceId)
+        categories = emptyList()
+        titles = serverLibrary.titles.map { title ->
+            TvItem(
+                key = "server:${title.url}",
+                title = title.title,
+                image = title.posterUrl,
+                meta = listOfNotNull(title.caption, inLibrary.takeIf { title.url in saved })
+                    .joinToString(" · ").ifEmpty { null },
+                onClick = { navigator.push(title.screen(shownServer.sourceId)) },
+            )
+        }
+        continuing = emptyList()
     } else {
-        val entries = library.ofMode(mode)
+        val entries = LibraryServers.filter(library.ofMode(mode), sourceFilter, serverIds)
         val tabs = MediaLibraryGrouping.tabs(
             entries = entries,
             categories = library.categories,
@@ -82,7 +127,7 @@ fun TvLibraryPage() {
             ?: MediaLibraryGrouping.tabs(entries, emptyList(), emptyMap(), allLabel, MediaLibrarySort.LAST_WATCHED)
                 .first().entries
         titles = shown.map { items.library(it) }
-        continuing = library.continuing(mode).map(items::continuing)
+        continuing = library.continuing(mode, rememberContinueHidden()).map(items::continuing)
     }
 
     var focused by remember { mutableStateOf<TvItem?>(null) }
@@ -113,6 +158,24 @@ fun TvLibraryPage() {
                     },
                 )
             }
+            if (mode?.isMedia == true && servers.isNotEmpty()) {
+                item(key = "servers") {
+                    TvServersRow(servers, onOpen = { navigator.openServer(it) }, onAdd = { addingServer = true })
+                }
+                item(key = "sources:${mode.name}") {
+                    TvChips(
+                        options = listOf(
+                            SourceFilter.All to stringResource(MR.strings.library_source_all),
+                            SourceFilter.SourcesAndAddons to stringResource(MR.strings.library_source_addons),
+                        ) + servers.map { SourceFilter.Server(it.sourceId) to it.name },
+                        selected = sourceFilter,
+                        onSelect = {
+                            sourcePreference.set(LibraryServers.format(it))
+                            categoryId = null
+                        },
+                    )
+                }
+            }
             if (categories.size > 1) {
                 item(key = "categories:${mode?.name}") {
                     TvChips(options = categories, selected = categoryId, onSelect = { categoryId = it })
@@ -123,7 +186,13 @@ fun TvLibraryPage() {
                     TvRow(TvRowData("continue", continueLabel, continuing, wide = true), onFocus = { focused = it })
                 }
             }
-            if (titles.isEmpty() && (mode != MediaMode.MANGA || manga != null)) {
+            if (shownServer != null && serverLibrary != null &&
+                (titles.isEmpty() || serverLibrary.loading || serverLibrary.error != null)
+            ) {
+                item(key = "serverStatus") {
+                    ServerLibraryStatus(serverLibrary, shownServer, onOpen = { navigator.openServer(shownServer) })
+                }
+            } else if (titles.isEmpty() && (mode != MediaMode.MANGA || manga != null)) {
                 item(key = "empty") {
                     Text(
                         stringResource(MR.strings.tvui_library_empty),
@@ -133,8 +202,10 @@ fun TvLibraryPage() {
                     )
                 }
             }
-            titles.chunked(columns).forEachIndexed { index, row ->
+            val rows = titles.chunked(columns)
+            rows.forEachIndexed { index, row ->
                 item(key = "row:${mode?.name}:$categoryId:$index") {
+                    if (index == rows.lastIndex) LaunchedEffect(titles.size) { serverLibrary?.more() }
                     Row(
                         Modifier.padding(start = start, top = if (index == 0) 24.dp else 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(gap),
@@ -147,6 +218,7 @@ fun TvLibraryPage() {
             }
         }
     }
+    if (addingServer) AddServerSheet(onDismissRequest = { addingServer = false })
 }
 
 private val MediaMode.label

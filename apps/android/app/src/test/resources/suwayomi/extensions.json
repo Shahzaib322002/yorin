@@ -1,0 +1,41 @@
+{
+ "data": {
+  "extensions": {
+   "nodes": [
+    {
+     "pkgName": "eu.kanade.tachiyomi.extension.fr.archivescans",
+     "name": "Archive Scans",
+     "lang": "fr",
+     "versionName": "1.4.2",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.fr.archivescans",
+     "isInstalled": true,
+     "hasUpdate": true,
+     "isObsolete": false,
+     "isNsfw": true
+    },
+    {
+     "pkgName": "eu.kanade.tachiyomi.extension.en.samplecomics",
+     "name": "Sample Comics",
+     "lang": "en",
+     "versionName": "1.4.10",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.en.samplecomics",
+     "isInstalled": true,
+     "hasUpdate": false,
+     "isObsolete": false,
+     "isNsfw": false
+    },
+    {
+     "pkgName": "eu.kanade.tachiyomi.extension.all.newsource",
+     "name": "New Source",
+     "lang": "all",
+     "versionName": "1.4.1",
+     "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.all.newsource",
+     "isInstalled": false,
+     "hasUpdate": false,
+     "isObsolete": false,
+     "isNsfw": false
+    }
+   ]
+  }
+ }
+}

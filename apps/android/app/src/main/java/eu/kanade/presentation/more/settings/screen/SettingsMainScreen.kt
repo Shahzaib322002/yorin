@@ -129,6 +129,8 @@ object SettingsMainScreen : Screen() {
                     items.indexOfFirst { it.screen::class == navigator.items.first()::class }
                         .also {
                             LaunchedEffect(Unit) {
+                                // The right pane can show a screen the list doesn't have (e.g. after signing in): -1.
+                                if (it < 0) return@LaunchedEffect
                                 state.animateScrollToItem(it)
                                 if (it > 0) {
                                     // Lift scroll

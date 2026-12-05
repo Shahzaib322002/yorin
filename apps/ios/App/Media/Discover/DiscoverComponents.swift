@@ -125,20 +125,25 @@ struct PosterRowSkeleton: View {
     }
 }
 
-/// A grey shape that pulses (still with Reduce Motion).
+/// A grey shape that pulses (still with Reduce Motion). The pulse animates only the shape's own opacity: a
+/// `withAnimation(.repeatForever)` started in `onAppear` also caught the layout settling around it (the search field,
+/// the rows above), so whole screens bounced up and down for as long as a skeleton was on screen.
 struct SkeletonShape: View {
     var cornerRadius: CGFloat = 8
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.primary.opacity(dim ? 0.05 : 0.1))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(Color.primary.opacity(0.1))
+        if reduceMotion {
+            shape
+        } else {
+            shape.phaseAnimator([false, true]) { content, dim in
+                content.opacity(dim ? 0.5 : 1)
+            } animation: { _ in
+                .easeInOut(duration: 0.9)
             }
+        }
     }
 }
 

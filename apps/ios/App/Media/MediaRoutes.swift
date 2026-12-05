@@ -43,6 +43,8 @@ struct MediaRouteDestination: View {
         case .schedule: ScheduleView()
         case let .tvCatalog(query): TVCatalogGridView(query: query)
         case let .stremioAddon(key): StremioAddonPage(key: key)
+        case let .mediaServer(sourceID): MediaServerView(sourceID: sourceID)
+        case let .mediaShare(sourceID, path): ShareFolderView(sourceID: sourceID, path: path)
         default: EmptyView()
         }
     }

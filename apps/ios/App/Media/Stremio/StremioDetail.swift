@@ -17,7 +17,7 @@ extension MediaDetailModel {
             if media == nil || episodes.isEmpty {
                 error = hub.addons.contains { $0.ref.isUsable && $0.manifest.serves(resource: "meta") }
                     ? "None of your add-ons has this title."
-                    : "No add-on gives show info. Add Cinemeta back in Extensions & Add-ons."
+                    : "No add-on gives show info. Add Cinemeta back in Sources."
             }
             return
         }
@@ -36,6 +36,7 @@ extension MediaDetailModel {
             self.error = error.localizedDescription
         }
         await loadInfo(app: app)
+        Task { await detectAnime(app: app) }
     }
 
     /// Streams for one Stremio episode url, merged across add-ons; the remembered add-on's first.
@@ -48,6 +49,114 @@ extension MediaDetailModel {
             guard let remembered else { return streams }
             return streams.filter { $0.label == remembered } + streams.filter { $0.label != remembered }
         }
+    }
+
+    /// The player's loader, on the same live lookup as Where to watch (`StreamLookup`: every add-on, then every
+    /// plugin): Play starts as soon as a web/debrid stream is there (after a short grace for the others) instead of
+    /// waiting for the slowest provider. Web streams first (the remembered add-on's first), then the torrents
+    /// (`StreamOffers`: TorBox streams for the ones TorBox has cached, else P2P; started only when one plays). `rest`
+    /// waits for the providers still searching and gives every stream, for the player's list (`fallbackJoinsAtStart`).
+    /// Downloads keep using `stremioLoader`.
+    static func stremioPlay(
+        app: AppModel,
+        entryURL: String,
+        mediaID: Int64?,
+        title: String,
+        cinemetaTMDB: Int? = nil,
+        prefersRemembered: Bool = true
+    ) -> (loader: MediaPlaybackBuilder.StreamLoader, rest: @Sendable (String) async -> [MediaStream]) {
+        let loader: MediaPlaybackBuilder.StreamLoader = { url, _ in
+            guard let ref = StremioRef.parse(url) else { return [] }
+            return await Task { @MainActor in
+                let live = await playLookup(app: app, entryURL: entryURL, mediaID: mediaID, title: title,
+                                            tmdb: cinemetaTMDB, ref: ref)
+                await live.firstPlayable()
+                return await playStreams(
+                    app: app,
+                    entryURL: entryURL,
+                    live,
+                    ref: ref,
+                    prefersRemembered: prefersRemembered
+                )
+            }.value
+        }
+        let rest: @Sendable (String) async -> [MediaStream] = { url in
+            guard let ref = StremioRef.parse(url) else { return [] }
+            return await Task { @MainActor in
+                let live = await playLookup(app: app, entryURL: entryURL, mediaID: mediaID, title: title,
+                                            tmdb: cinemetaTMDB, ref: ref)
+                await live.finished()
+                return await playStreams(
+                    app: app,
+                    entryURL: entryURL,
+                    live,
+                    ref: ref,
+                    prefersRemembered: prefersRemembered
+                )
+            }.value
+        }
+        return (loader, rest)
+    }
+
+    /// What a title's episode is remembered under in `StreamLookup` (Where to watch and Play share it).
+    static func stremioLookupKey(entryURL: String, ref: StremioRef?) -> String {
+        "\(entryURL)|\(ref.map { "\($0.type)/\($0.id)" } ?? "")"
+    }
+
+    /// The episode's shared live lookup (Play and the player's late streams use the same one).
+    private static func playLookup(
+        app: AppModel,
+        entryURL: String,
+        mediaID: Int64?,
+        title: String,
+        tmdb: Int?,
+        ref: StremioRef
+    ) async -> StreamLookup {
+        await StreamLookup.shared(key: stremioLookupKey(entryURL: entryURL, ref: ref)) {
+            await StreamJobs.stremio(
+                app: app,
+                ref: ref,
+                mediaID: mediaID,
+                cinemetaTMDB: tmdb,
+                season: nil,
+                number: 1
+            ) { tmdbID in
+                let imdb = ref.id.split(separator: ":").first.map(String.init)
+                return SkyStreamTitle(
+                    title: title,
+                    originalTitle: nil,
+                    year: nil,
+                    tmdbId: tmdbID,
+                    imdbId: imdb.flatMap { $0.hasPrefix("tt") ? $0 : nil }
+                )
+            }
+        }
+    }
+
+    /// Web streams (the remembered add-on's first, unless Play best match was asked for; the plugins' after the
+    /// add-ons'), then the torrents as offers.
+    private static func playStreams(
+        app: AppModel,
+        entryURL: String,
+        _ live: StreamLookup,
+        ref: StremioRef,
+        prefersRemembered: Bool
+    ) async -> [MediaStream] {
+        let result = live.result
+        var list = PluginStreamOrder.pluginsLast(result.streams, plugins: live.pluginNames)
+        if prefersRemembered, let remembered = app.media.stremio.rememberedAddon(for: entryURL) {
+            list = list.filter { $0.label == remembered } + list.filter { $0.label != remembered }
+        }
+        return await list + StreamOffers.offers(result.torrents, episode: Self.episode(of: ref))
+    }
+
+    /// Season and episode of an IMDb series id (`tt…:1:5`), for season packs; nil otherwise.
+    static func episode(of ref: StremioRef) -> (season: Int, number: Int)? {
+        let parts = ref.id.split(separator: ":")
+        guard ref.type == "series", parts.count >= 3, parts[0].hasPrefix("tt"),
+              let season = Int(parts[parts.count - 2]), let number = Int(parts[parts.count - 1]), number >= 1
+        else { return nil }
+        return (season, number)
     }
 }
 
@@ -64,7 +173,8 @@ enum StremioEntryStore {
         var record = MediaRecord(kind: kind, sourceID: MediaRecord.stremioSourceID, url: target.url, title: meta.name)
         record.thumbnailURL = meta.poster ?? target.coverURL
         var saved = try await database.networkToLocalMedia(record)
-        saved.kind = kind
+        // A title moved to Anime (`docs/stremio-anime-detect.md`) stays anime.
+        saved.kind = saved.kind == .anime ? .anime : kind
         saved.title = meta.name.isEmpty ? saved.title : meta.name
         saved.description = meta.description ?? saved.description
         saved.genre = meta.genres.isEmpty ? saved.genre : meta.genres.joined(separator: ", ")

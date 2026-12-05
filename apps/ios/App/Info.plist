@@ -71,7 +71,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on your TV to send your library to it, or on another device to approve its Yorin sign-in.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Send your library to Yorin on a TV on this network.</string>
+	<string>Watch from your media server or shared folders and send your library to Yorin on a TV on this network.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save screenshots and share cards to your photo library.</string>
 	<!-- Handoff between devices (and between the two builds): see `Handoff`. -->

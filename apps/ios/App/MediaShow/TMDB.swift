@@ -29,6 +29,8 @@ struct TMDBDetails: Hashable, Sendable {
     var certification: String?
     var networks: [String] = []
     var seasons: Int?
+    /// A show's own season names and posters by season number (0 = Specials), for the season cards.
+    var seasonArt: [Int: TMDBSeasonArt] = [:]
     var episodes: Int?
     var firstYear: Int?
     var lastYear: Int?
@@ -47,6 +49,13 @@ struct TMDBDetails: Hashable, Sendable {
     var webURL: String {
         "https://www.themoviedb.org/\(isTV ? "tv" : "movie")/\(id)"
     }
+}
+
+/// One season's own name and poster from a show's details.
+struct TMDBSeasonArt: Hashable, Sendable {
+    /// Nil when it's only the generic "Season 2" / "Specials".
+    var name: String?
+    var posterURL: String?
 }
 
 /// TMDB's v3 API with the build's read token (`TMDB_READ_TOKEN` in Secrets.xcconfig, reaching Info.plist as
@@ -106,6 +115,7 @@ enum TMDBClient {
         details.voteCount = root["vote_count"] as? Int ?? 0
         details.networks = (root["networks"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         details.seasons = root["number_of_seasons"] as? Int
+        details.seasonArt = seasonArt(root["seasons"])
         details.episodes = root["number_of_episodes"] as? Int
         details.firstYear = year(root["first_air_date"] ?? root["release_date"])
         details.lastYear = isTV ? year(root["last_air_date"]) : nil
@@ -171,6 +181,20 @@ enum TMDBClient {
             year: year(item["release_date"] ?? item["first_air_date"]),
             posterURL: image(item["poster_path"], size: "w342")
         )
+    }
+
+    /// `seasons` of a TV details call: each season's poster, and its name unless it's the generic one.
+    static func seasonArt(_ value: Any?) -> [Int: TMDBSeasonArt] {
+        let seasons = value as? [[String: Any]] ?? []
+        return seasons.reduce(into: [:]) { result, season in
+            guard let number = season["season_number"] as? Int else { return }
+            let name = (season["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let generic = name.isEmpty || name == "Specials" || name == "Season \(number)"
+            let art = TMDBSeasonArt(name: generic ? nil : name, posterURL: image(season["poster_path"], size: "w342"))
+            if art.name != nil || art.posterURL != nil {
+                result[number] = art
+            }
+        }
     }
 
     static func image(_ path: Any?, size: String) -> String? {

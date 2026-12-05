@@ -1,5 +1,6 @@
 package mihon.feature.media.ui.detail
 
+import eu.kanade.tachiyomi.ui.player.LiveSources
 import eu.kanade.tachiyomi.ui.player.PlaybackEvent
 import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubDubChoice
+import mihon.feature.media.torrent.TorrentStatus
 import mihon.feature.media.ui.library.MediaLibraryGrouping
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
@@ -70,6 +72,8 @@ object MediaPlayback {
      * @param onStreamChosen remembers the label and kind the user ends up on for this title.
      * @param onEpisodeWatched runs after the episode is stored as watched (tracker updates).
      * @param onPlayback play / pause / close of a stored episode, for scrobbling trackers.
+     * @param onProgressWritten after each progress write (media servers report it back).
+     * @param live the providers still answering after [resolve] returned (see [PlaybackSession.live]).
      */
     fun session(
         media: Media,
@@ -87,6 +91,7 @@ object MediaPlayback {
         memory: TrackMemory = TrackMemory(),
         onEpisodeWatched: suspend (MediaEpisode) -> Unit = {},
         onPlayback: (MediaEpisode, PlaybackEvent, Long, Long) -> Unit = { _, _, _, _ -> },
+        onProgressWritten: (MediaEpisode, Long) -> Unit = { _, _ -> },
         notices: Flow<PlayerNotice?> = flowOf(null),
         onNoticeAction: suspend (PlayerNotice) -> Unit = {},
         onNoticeDismiss: (PlayerNotice) -> Unit = {},
@@ -96,6 +101,17 @@ object MediaPlayback {
         offersSubAndDub: Boolean = false,
         onKindChosen: (StreamKind) -> Unit = {},
         sourceSwitch: SourceSwitch? = null,
+        onStreamClosed: (MediaStream) -> Unit = {},
+        torrentStatus: (MediaStream) -> Flow<TorrentStatus?> = { flowOf(null) },
+        torrentFreeSpace: () -> Long? = { null },
+        onClose: () -> Unit = {},
+        startOffer: (suspend (PlayerEpisode, MediaStream) -> MediaStream)? = null,
+        torrentWarningSeen: () -> Boolean = { true },
+        acceptTorrentWarning: () -> Unit = {},
+        live: ((episodeUrl: String, category: String?) -> Flow<LiveSources>)? = null,
+        onlySource: String? = null,
+        onSourceUnavailable: (episodeId: Long, source: String, missing: Boolean) -> Unit = { _, _, _ -> },
+        logoUrl: String? = null,
     ): PlaybackSession {
         val ordered = MediaLibraryGrouping.ordered(episodes)
         val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
@@ -115,7 +131,12 @@ object MediaPlayback {
             val local = downloaded(episode.id.toLong())
             val url = SubDubChoice.episodeUrl(urls.getValue(episode.id), kind)
             val streams = if (local != null) listOf(local) else resolve(url, SubDubChoice.category(kind))
-            return if (first == null) streams else listOf(first) + streams.filterNot { it.url == first.url }
+            // A picked torrent isn't listed a second time as one to start.
+            return if (first == null) {
+                streams
+            } else {
+                listOf(first) + streams.filterNot { it.url == first.url || it.sameTorrent(first) }
+            }
         }
         return PlaybackSession(
             mediaId = media.id.toString(),
@@ -141,6 +162,7 @@ object MediaPlayback {
             onProgress = { episode, position, duration ->
                 positions[episode.id] = position to duration
                 repository.updateProgress(episode.id.toLong(), episode.id in watched, position, duration)
+                byId[episode.id]?.let { onProgressWritten(it, position) }
             },
             onWatched = { episode ->
                 watched += episode.id
@@ -165,11 +187,28 @@ object MediaPlayback {
             incognito = incognito,
             posterUrl = media.thumbnailUrl,
             backdropUrl = media.backgroundUrl,
+            logoUrl = logoUrl,
             description = media.description,
             notices = notices,
             onNoticeAction = onNoticeAction,
             onNoticeDismiss = onNoticeDismiss,
             sourceSwitch = sourceSwitch,
+            onStreamClosed = onStreamClosed,
+            torrentStatus = torrentStatus,
+            torrentFreeSpace = torrentFreeSpace,
+            onClose = onClose,
+            startOffer = startOffer,
+            torrentWarningSeen = torrentWarningSeen,
+            acceptTorrentWarning = acceptTorrentWarning,
+            live = live?.let { follow ->
+                { episode, kind ->
+                    follow(SubDubChoice.episodeUrl(urls.getValue(episode.id), kind), SubDubChoice.category(kind))
+                }
+            },
+            onlySource = onlySource,
+            onSourceUnavailable = { episode, source, missing ->
+                onSourceUnavailable(episode.id.toLong(), source, missing)
+            },
         )
     }
 
@@ -181,4 +220,10 @@ object MediaPlayback {
     } catch (_: Exception) {
         emptyList()
     }
+}
+
+private fun MediaStream.sameTorrent(other: MediaStream): Boolean {
+    val mine = torrent ?: return false
+    val theirs = other.torrent ?: return false
+    return mine.infoHash == theirs.infoHash && mine.fileIdx == theirs.fileIdx
 }

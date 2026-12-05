@@ -171,6 +171,10 @@ number. The in-app updater compares build numbers and works either way.
    just build-ios        # = apps/ios/scripts/build-ipas.sh [YorinFriends Yorin]
    ```
 
+   The script first builds the torrent library (`apps/ios/scripts/build-torrent-core.sh ios`: Rust, the
+   `aarch64-apple-ios` target, `cargo build --locked --release`), so the Mac needs rustup with that target
+   (`apps/ios/README.md`, "Torrent streaming").
+
 3. Publish to the public releases repo as one release with all four files (`Yorin.ipa`, `app.yorin.ios.ipa`,
    `Yorin-Friends.ipa`, `app.yorin.ios.friends.ipa`):
 
@@ -207,7 +211,8 @@ missing.
 the tag `ios-v<MARKETING_VERSION>-<CURRENT_PROJECT_VERSION>` (or Run workflow on `main`), after the owner approves the
 `release` environment, a GitHub-hosted `xcode-27` runner (macOS 27, Xcode 27.x; the `release` environment's variable
 `YORIN_XCODE` pins a version) does steps 2–4 above: it writes the git-ignored `Config/Friends.local.xcconfig`, `Config/Account.local.xcconfig`
-and `Secrets.xcconfig` from the environment's secrets and variables, runs `apps/ios/scripts/build-ipas.sh` (xcodegen,
+and `Secrets.xcconfig` from the environment's secrets and variables, installs Rust with the `aarch64-apple-ios` target (Cargo registry and
+`apps/ios/TorrentCore/target` cached by `Cargo.lock`), runs `apps/ios/scripts/build-ipas.sh` (the torrent library, xcodegen,
 unsigned builds, the leak guard on `Yorin.ipa`), publishes the four IPAs with the notes in
 `release-notes/ios-<build>.md`, and commits the regenerated SideStore sources to `yorinapp/yorin-ios` `main` as
 `Yorin <yorinapp@users.noreply.github.com>`.

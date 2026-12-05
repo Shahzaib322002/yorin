@@ -281,6 +281,10 @@ extension MediaPlaybackBuilder {
         let records = try await database.episodes(mediaID: item.mediaID)
         let streams: StreamLoader = if media.sourceID == MediaRecord.stremioSourceID {
             MediaDetailModel.stremioLoader(hub: app.media.stremio, entryURL: media.url)
+        } else if let client = try? app.media.jellyfin.client(media.sourceID) {
+            JellyfinHub.loader(client: client, reporter: nil)
+        } else if let browser = try? app.media.shares.browser(media.sourceID) {
+            ShareHub.loader(browser)
         } else if let host = await app.media.host(for: media.sourceID) {
             loader(host: host, sourceID: media.sourceID)
         } else {

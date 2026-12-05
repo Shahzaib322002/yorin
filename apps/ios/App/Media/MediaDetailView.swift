@@ -45,6 +45,14 @@ struct MediaDetailPage: View {
     @State private var model: MediaDetailModel
     @State private var playback: PresentedPlayback?
     @State private var picking: PlayerEpisode?
+    /// The episode "Download from…" is open for.
+    @State private var choosingDownload: PlayerEpisode?
+    /// Play pressed with "Ask where to watch": Where to watch is open for this episode.
+    @State private var askingPlay: AskedPlay?
+    /// Continue with last source is checking that the source has the episode.
+    @State private var startingFromSource = false
+    /// The rest of a bulk download waiting for "Download from…" (asked once, for the first episode).
+    @State private var pendingBulk: [PlayerEpisode] = []
     @State private var tab: ShowTab?
     @State private var resolving: Int64?
     @State private var resolvingSimilar: String?
@@ -118,7 +126,11 @@ struct MediaDetailPage: View {
                         .glassBackground(.regularMaterial, in: Capsule())
                         .toastTransition()
                 }
-                if currentTab == .episodes, !kind.usesMovieLayout {
+                if currentTab == .episodes, !kind.usesMovieLayout, model.selectingEpisodes {
+                    selectionBar
+                        .padding(.bottom, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if currentTab == .episodes, !kind.usesMovieLayout {
                     if model.media != nil, !model.watchChoices.isEmpty {
                         WatchingFromMenu(
                             choices: model.watchChoices,
@@ -145,6 +157,12 @@ struct MediaDetailPage: View {
         .showKind(kind, base: basePalette)
         .task {
             await model.load(app: app)
+            // A Continue watching card asked: Where to watch for its episode, with the note.
+            if let pending = PendingPlayAsk.shared.take(sourceID: model.target.sourceID, url: model.target.url),
+               let episode = MediaPlaybackBuilder.playerEpisodes(model.episodes)
+                   .first(where: { $0.id == pending.episodeID }) ?? model.resumeEpisode {
+                askingPlay = AskedPlay(episode: episode, note: pending.note)
+            }
             await model.loadWatchChoices(app: app)
             await refreshTrackedCount()
             if let id = model.media?.id {
@@ -152,7 +170,7 @@ struct MediaDetailPage: View {
             }
             #if DEBUG
                 if MediaDebugSeed.autoPlay {
-                    play(nil)
+                    play(nil, asked: true)
                 }
                 if let debugTab = TVDebugSeed.tab {
                     tab = debugTab
@@ -164,7 +182,7 @@ struct MediaDetailPage: View {
                     showingTracking = true
                 }
                 if MediaDownloadDebug.playsOnOpen {
-                    play(kind.usesMovieLayout ? model.movieEpisode : nil)
+                    play(kind.usesMovieLayout ? model.movieEpisode : nil, asked: true)
                 }
                 if MediaDownloadDebug.downloadsOnOpen {
                     let targets = kind.usesMovieLayout ? [model.movieEpisode].compactMap(\.self)
@@ -188,6 +206,49 @@ struct MediaDetailPage: View {
             MediaSourcePicker(model: model, episode: episode) { streams in
                 picking = nil
                 play(episode, streams: streams)
+            }
+            .presentationDetents([.medium, .large])
+            .formSheetSizing()
+            .showKind(kind, base: basePalette)
+        }
+        .sheet(item: $askingPlay) { asked in
+            MediaSourcePicker(
+                model: model,
+                episode: asked.episode,
+                quickStart: PlayQuickStart(
+                    remembered: rememberedSource,
+                    note: asked.note,
+                    continueWithRemembered: {
+                        askingPlay = nil
+                        if let source = rememberedSource {
+                            playFrom(source, asked.episode, startOver: asked.startOver)
+                        }
+                    },
+                    playBest: {
+                        askingPlay = nil
+                        play(asked.episode, startOver: asked.startOver, asked: true, prefersRemembered: false)
+                    }
+                )
+            ) { streams in
+                askingPlay = nil
+                play(asked.episode, startOver: asked.startOver, streams: streams)
+            }
+            .presentationDetents([.medium, .large])
+            .formSheetSizing()
+            .showKind(kind, base: basePalette)
+        }
+        .sheet(item: $choosingDownload, onDismiss: { pendingBulk = [] }) { episode in
+            MediaSourcePicker(model: model, episode: episode, purpose: .download) { streams in
+                choosingDownload = nil
+                guard let stream = streams.first else { return }
+                DownloadSourceMemory.shared.remember(stream.label, mediaID: model.media?.id)
+                enqueueDownload(episode, from: stream)
+                // A bulk download asked once: the rest follow from the remembered source, in order.
+                let rest = pendingBulk
+                pendingBulk = []
+                for next in rest {
+                    enqueueDownload(next, from: nil)
+                }
             }
             .presentationDetents([.medium, .large])
             .formSheetSizing()
@@ -282,8 +343,14 @@ struct MediaDetailPage: View {
                     )
                     .padding(.top, 16)
                     if let movie = model.movieEpisode {
-                        MediaMovieDownloadButton(episodeID: movie.id) { startDownload(movie) }
-                            .padding(.top, 10)
+                        MediaMovieDownloadButton(
+                            episodeID: movie.id,
+                            source: model.choosesDownloadSource
+                                ? DownloadSourceMemory.shared.label(mediaID: model.media?.id) : nil,
+                            start: { startDownload(movie) },
+                            chooseSource: model.choosesDownloadSource ? { chooseDownloadSource(movie) } : nil
+                        )
+                        .padding(.top, 10)
                     }
                 }
                 AnimeSeasonSection(model: model, switchSeason: switchSeason)
@@ -300,6 +367,7 @@ struct MediaDetailPage: View {
             }
             actions.padding(.top, 16)
             continueHintButton
+            moveToAnimeButton
             if let text = model.longDescription {
                 ShowDescription(text: text)
             }
@@ -393,6 +461,18 @@ struct MediaDetailPage: View {
                 Button("Mark all as unwatched", systemImage: "circle") {
                     Task { await model.markAll(seen: false, database: app.database) }
                 }
+                Menu("Download", systemImage: "arrow.down.circle") {
+                    ForEach(EpisodeBulkDownload.allCases, id: \.self) { choice in
+                        Button(choice.title) { bulkDownload(model.bulkDownloadEpisodes(choice)) }
+                    }
+                    Button("Select episodes", systemImage: "checkmark.circle") {
+                        tab = .episodes
+                        Motion.animate(.snappy) {
+                            model.selectedEpisodes = []
+                            model.selectingEpisodes = true
+                        }
+                    }
+                }
             }
         }
         if model.inLibrary {
@@ -417,7 +497,10 @@ struct MediaDetailPage: View {
     private func recommend(_ media: MediaRecord) {
         Task {
             let ids = await (try? app.database.externalIDs(mediaID: media.id ?? 0)) ?? [:]
-            recommending = RecommendTarget(item: SharedTitle(media: media, externalIDs: ids), kind: CloudKeys.kind(media.kind))
+            recommending = RecommendTarget(
+                item: SharedTitle(media: media, externalIDs: ids),
+                kind: CloudKeys.kind(media.kind)
+            )
         }
     }
 
@@ -440,6 +523,8 @@ struct MediaDetailPage: View {
                 playFromStart: { play($0, startOver: true) },
                 chooseSource: { picking = $0 },
                 download: { startDownload($0) },
+                chooseDownloadSource: model.choosesDownloadSource ? { chooseDownloadSource($0) } : nil,
+                bulkDownload: { bulkDownload(model.bulkDownloadEpisodes($0)) },
                 switchSeason: switchSeason
             )
         case .moreLikeThis:
@@ -500,7 +585,39 @@ struct MediaDetailPage: View {
         }
     }
 
-    private func play(_ episode: PlayerEpisode?, startOver: Bool = false, streams: [MediaStream]? = nil) {
+    /// The source this title last played on.
+    private var rememberedSource: String? {
+        LastSourcePlay.remembered(
+            app: app,
+            mediaID: model.media?.id,
+            entryURL: model.target.url,
+            isStremio: model.isStremio
+        )
+    }
+
+    /// Play, as Settings → Watching → When I press Play says (`PlayPress.decide`): Continue with last source (the
+    /// default) starts the remembered source at once, or opens Where to watch without one; Always ask opens Where to
+    /// watch, with Continue with … and Play best match on top; `asked` (those rows, a picked stream) plays at once.
+    private func play(
+        _ episode: PlayerEpisode?,
+        startOver: Bool = false,
+        streams: [MediaStream]? = nil,
+        asked: Bool = false,
+        prefersRemembered: Bool = true
+    ) {
+        if streams == nil, !asked, let target = episode ?? model.resumeEpisode {
+            switch PlayPress.decide(PlayerSettings.shared.playPress, remembered: rememberedSource) {
+            case let .ask(note):
+                Haptics.play(.press)
+                askingPlay = AskedPlay(episode: target, startOver: startOver, note: note)
+                return
+            case let .playFrom(source):
+                playFrom(source, target, startOver: startOver)
+                return
+            case .playBest:
+                break
+            }
+        }
         Haptics.play(.press)
         Task {
             do {
@@ -509,8 +626,44 @@ struct MediaDetailPage: View {
                     episode: episode ?? model.resumeEpisode,
                     startOver: startOver,
                     incognito: preferences.incognitoMode,
-                    streams: streams
+                    streams: streams,
+                    prefersRemembered: prefersRemembered
                 )
+            } catch {
+                model.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// Continue with last source: `source`'s best stream for the episode, no sheet. Where to watch opens with a note
+    /// when the source doesn't have the episode or none of its streams starts, never another source.
+    private func playFrom(_ source: String, _ episode: PlayerEpisode, startOver: Bool) {
+        guard !startingFromSource else { return }
+        Haptics.play(.press)
+        startingFromSource = true
+        Task {
+            defer { startingFromSource = false }
+            do {
+                let presented = try await model.session(
+                    app: app,
+                    episode: episode,
+                    startOver: startOver,
+                    incognito: preferences.incognitoMode
+                )
+                switch await LastSourcePlay.lock(presented.session, to: source) {
+                case let .ask(note):
+                    askingPlay = AskedPlay(episode: episode, startOver: startOver, note: note)
+                case var .play(session):
+                    session.callbacks.onSourceFailed = { failed, source in
+                        playback = nil
+                        Task {
+                            // After the player's cover is gone.
+                            try? await Task.sleep(for: .milliseconds(700))
+                            askingPlay = AskedPlay(episode: failed, note: PlayPress.failedNote(source))
+                        }
+                    }
+                    playback = PresentedPlayback(session: session)
+                }
             } catch {
                 model.error = error.localizedDescription
             }
@@ -524,21 +677,29 @@ extension MediaDetailPage {
     @ViewBuilder
     private var playCapsule: some View {
         if model.media != nil, !model.episodes.isEmpty {
-            Label(model.playLabel, systemImage: "play.fill")
-                .font(.headline)
-                .foregroundStyle(kind.onAccent)
-                .padding(.horizontal, 26)
-                .padding(.vertical, 14)
-                .background(kind.accent, in: Capsule())
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
-                .contentShape(Capsule())
-                .onTapGesture { play(nil) }
-                .onLongPressGesture {
-                    Haptics.play(.press)
-                    picking = model.resumeEpisode
+            Label {
+                Text(model.playLabel)
+            } icon: {
+                if startingFromSource {
+                    ProgressView().tint(kind.onAccent)
+                } else {
+                    Image(systemName: "play.fill")
                 }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction(named: "Choose source") { picking = model.resumeEpisode }
+            }
+            .font(.headline)
+            .foregroundStyle(kind.onAccent)
+            .padding(.horizontal, 26)
+            .padding(.vertical, 14)
+            .background(kind.accent, in: Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+            .contentShape(Capsule())
+            .onTapGesture { play(nil) }
+            .onLongPressGesture {
+                Haptics.play(.press)
+                picking = model.resumeEpisode
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Choose source") { picking = model.resumeEpisode }
         }
     }
 
@@ -552,6 +713,30 @@ extension MediaDetailPage {
 // MARK: Navigation and sheets
 
 extension MediaDetailPage {
+    /// "This is an anime · Move to Anime": a Stremio title the library keeps as TV or a movie that AniList knows
+    /// (`docs/stremio-anime-detect.md`).
+    @ViewBuilder
+    private var moveToAnimeButton: some View {
+        if model.animeSuggestion != nil {
+            Button {
+                Task { await model.moveToAnime(database: app.database) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("This is an anime").foregroundStyle(.secondary)
+                    Text("Move to Anime").foregroundStyle(ShowKind.anime.accent)
+                }
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(ShowKind.anime.accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .accessibilityIdentifier("media.moveToAnime")
+        }
+    }
+
     /// "Continue at 12:31 · iPad": another device's position, which Resume continues from.
     @ViewBuilder
     private var continueHintButton: some View {
@@ -572,9 +757,93 @@ extension MediaDetailPage {
         }
     }
 
+    /// Download: a Stremio title asks "Download from…" the first time (playing never starts from here); later
+    /// episodes use the remembered source.
     private func startDownload(_ episode: PlayerEpisode) {
+        if model.needsDownloadSourceChoice {
+            choosingDownload = episode
+            return
+        }
+        enqueueDownload(episode, from: nil)
+    }
+
+    /// "Download…" and "Download selected": the episodes are queued in watching order (the queue's limits decide
+    /// how many run at once). A title without a remembered "Download from…" source asks once, for the first.
+    private func bulkDownload(_ episodes: [PlayerEpisode]) {
+        guard let first = episodes.first else {
+            show("Nothing new to download")
+            return
+        }
+        if model.needsDownloadSourceChoice {
+            pendingBulk = Array(episodes.dropFirst())
+            choosingDownload = first
+            return
+        }
+        for episode in episodes {
+            enqueueDownload(episode, from: nil)
+        }
+        if !(MediaDownloadSettings.shared.wifiOnly && MediaDownloadCenter.shared.network.expensive) {
+            show(episodes.count == 1 ? "Downloading 1 episode" : "Downloading \(episodes.count) episodes")
+        }
+    }
+
+    /// Selecting episodes: Done, the count, All and Download selected, where Play sits otherwise.
+    private var selectionBar: some View {
+        let count = model.selectedEpisodes.count
+        return HStack(spacing: 6) {
+            Button("Done") {
+                Motion.animate(.snappy) { model.endSelecting() }
+            }
+            .font(.headline)
+            .padding(.horizontal, 12)
+            Text("\(count) selected")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 84)
+            Button {
+                Haptics.play(.selection)
+                let all = Set(model.shownEpisodes.map(\.id))
+                model.selectedEpisodes = model.selectedEpisodes.isSuperset(of: all) ? [] : all
+            } label: {
+                Image(systemName: "checklist")
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 40, height: 40)
+            }
+            .accessibilityLabel("Select all")
+            Button {
+                let chosen = model.selectedDownloadEpisodes
+                Motion.animate(.snappy) { model.endSelecting() }
+                bulkDownload(chosen)
+            } label: {
+                Label("Download", systemImage: "arrow.down.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(kind.onAccent)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(kind.accent, in: Capsule())
+            }
+            .disabled(count == 0)
+            .opacity(count == 0 ? 0.5 : 1)
+            .accessibilityLabel("Download selected")
+            .accessibilityIdentifier("episodes.downloadSelected")
+        }
+        .buttonStyle(.plain)
+        .padding(4)
+        .glassBackground(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.15), radius: 10, y: 5)
+    }
+
+    /// "Change download source…": the chooser again; the pick becomes the title's source.
+    private func chooseDownloadSource(_ episode: PlayerEpisode) {
+        if let item = MediaDownloadCenter.shared.item(episodeID: episode.id), item.phase == .failed {
+            MediaDownloadCenter.shared.delete(item.id)
+        }
+        choosingDownload = episode
+    }
+
+    private func enqueueDownload(_ episode: PlayerEpisode, from stream: MediaStream?) {
         guard let item = model.downloadItem(for: episode) else { return }
-        MediaDownloadCenter.shared.download(item)
+        MediaDownloadCenter.shared.download(item, from: stream)
         let center = MediaDownloadCenter.shared
         if MediaDownloadSettings.shared.wifiOnly, center.network.expensive {
             show("Downloads when you're on Wi-Fi")

@@ -6,7 +6,6 @@ import com.dokar.quickjs.binding.define
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,8 +62,7 @@ internal class MediaJsContext private constructor(
     private var closed = false
 
     init {
-        JsNative.ensureLoaded()
-        quickJs = QuickJs.create(Dispatchers.Default)
+        quickJs = JsNative.create()
     }
 
     private suspend fun start(prelude: String, script: String, settings: JsonObject): MediaDescription {
@@ -135,7 +133,7 @@ internal class MediaJsContext private constructor(
         timers.values.forEach { it.cancel() }
         timers.clear()
         handles.clear()
-        quickJs.close()
+        JsNative.close(quickJs)
     }
 
     private fun complete(id: Int, error: String?, result: String?) {

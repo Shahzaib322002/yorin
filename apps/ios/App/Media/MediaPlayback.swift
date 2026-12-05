@@ -24,7 +24,7 @@ enum MediaPlaybackError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .sourceMissing(name): "\(name) isn't installed. Install it from Extensions & Add-ons to watch."
+        case let .sourceMissing(name): "\(name) isn't installed. Install it from Sources to watch."
         case .noEpisodes: "This title has no episodes yet."
         }
     }
@@ -48,7 +48,8 @@ enum MediaPlaybackBuilder {
                 filler: record.filler,
                 positionMs: record.positionMs,
                 durationMs: record.durationMs,
-                seen: record.seen
+                seen: record.seen,
+                isSpecial: record.seasonNumber == 0
             )
         }
         .sorted { ($0.season ?? 0, $0.number) < ($1.season ?? 0, $1.number) }
@@ -126,6 +127,23 @@ enum MediaPlaybackBuilder {
         return session
     }
 
+    /// A live lookup's late answers (`StreamLookup`): the providers still searching when Play started join the
+    /// player's list as soon as the first stream starts.
+    static func withRest(
+        _ session: PlaybackSession,
+        records: [MediaEpisodeRecord],
+        rest: @escaping @Sendable (String) async -> [MediaStream]
+    ) -> PlaybackSession {
+        var session = session
+        let urls = Dictionary(records.compactMap { record in record.id.map { ($0, record.url) } }) { first, _ in first }
+        session.fallback = { episode in
+            guard let url = urls[episode.id] else { return [] }
+            return await rest(url)
+        }
+        session.fallbackJoinsAtStart = true
+        return session
+    }
+
     /// The source category for a kind: "sub", "dub" or nil.
     static func category(_ kind: StreamKind?) -> String? {
         kind.flatMap { $0 == .dub ? "dub" : $0 == .sub ? "sub" : nil }
@@ -170,8 +188,27 @@ enum MediaPlaybackBuilder {
         let database = app.database
         let records = try await database.episodes(mediaID: item.media.id ?? 0)
         let streams: StreamLoader
-        if item.media.sourceID == MediaRecord.stremioSourceID {
-            streams = MediaDetailModel.stremioLoader(hub: app.media.stremio, entryURL: item.media.url)
+        var reporter: JellyfinReporter?
+        let stremio = item.media.sourceID == MediaRecord.stremioSourceID
+            ? MediaDetailModel.stremioPlay(
+                app: app,
+                entryURL: item.media.url,
+                mediaID: item.media.id,
+                title: item.media.title
+            ) : nil
+        if let stremio {
+            streams = stremio.loader
+        } else if app.media.jellyfin.isServer(item.media.sourceID) {
+            let playback = try JellyfinEntryStore.playback(
+                app: app,
+                sourceID: item.media.sourceID,
+                records: records,
+                incognito: incognito
+            )
+            streams = playback.loader
+            reporter = playback.reporter
+        } else if app.media.shares.isShare(item.media.sourceID) {
+            streams = try ShareHub.loader(app.media.shares.browser(item.media.sourceID))
         } else {
             guard let host = await app.media.host(for: item.media.sourceID) else {
                 throw MediaPlaybackError.sourceMissing(app.media.sourceName(id: item.media.sourceID))
@@ -192,8 +229,12 @@ enum MediaPlaybackBuilder {
             store: MediaPlaybackStore(database: database),
             loader: streams
         )
-        if item.media.sourceID == MediaRecord.stremioSourceID {
+        if let stremio {
             session.imdbID = ids[MediaExternalProvider.imdb] ?? StremioLibrary.imdbID(fromURL: item.media.url)
+            session = withRest(session, records: records, rest: stremio.rest)
+        } else if reporter != nil || app.media.jellyfin.isServer(item.media.sourceID) {
+            session.imdbID = ids[MediaExternalProvider.imdb]
+            session = JellyfinEntryStore.withReports(session, reporter: reporter)
         }
         session = withOffline(session, app: app)
         return PresentedPlayback(session: withTracking(withLibraryRefresh(session), app: app))

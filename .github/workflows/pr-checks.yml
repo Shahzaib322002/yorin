@@ -93,6 +93,40 @@ jobs:
       - name: bindings.ts is up to date
         run: git diff --exit-code -- src/lib/ipc/bindings.ts
 
+  android-torrent-core:
+    name: Android torrent engine (fmt, clippy, tests, NDK build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/android/torrent-core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: aarch64-linux-android, armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/android/torrent-core -> target
+          key: pr-checks
+      # The NDK version the app declares (gradle/mihon.versions.toml), as the Gradle build uses it.
+      - name: Android NDK
+        run: |
+          ver=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' ../gradle/mihon.versions.toml)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ver" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ver" >> "$GITHUB_ENV"
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      # What the app's buildTorrentCore task runs for the release APKs' two ABIs.
+      - run: ./build-android.sh "$RUNNER_TEMP/jni" arm64-v8a armeabi-v7a
+      - name: Library sizes
+        run: ls -l "$RUNNER_TEMP"/jni/*/libyorin_torrent_jni.so | tee -a "$GITHUB_STEP_SUMMARY"
+
   web:
     name: Website (just web-check)
     runs-on: ubuntu-24.04
@@ -123,6 +157,34 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+
+  ios-torrent-core:
+    name: iOS torrent library (Rust fmt, clippy, tests, iOS build)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/ios/TorrentCore
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/ios/TorrentCore -> target
+          key: pr-checks
+      # The same steps as `just test-torrent-core-ios` and `just torrent-core-ios`, with --locked. fmt without --all:
+      # --all would take in the path dependencies (the desktop crates, checked by desktop-rust, and vendor/).
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      # Device and simulator slices into TorrentCore/build/YorinTorrent.xcframework, as the app links it.
+      - run: ../scripts/build-torrent-core.sh
 
   mangakit:
     name: iOS MangaKit (swift build and test)

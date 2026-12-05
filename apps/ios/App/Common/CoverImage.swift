@@ -89,6 +89,10 @@ extension ImageLoader {
         if let referer {
             request.setValue(referer, forHTTPHeaderField: "Referer")
         }
+        // Covers on the user's Suwayomi server carry its Basic auth header.
+        if let authorization = SuwayomiImageAuth.shared.header(for: url.absoluteString) {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
         // The browser's User-Agent goes with the clearance cookie copied from it.
         if let userAgent = browser.userAgents?.userAgent(forHost: host) {
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")

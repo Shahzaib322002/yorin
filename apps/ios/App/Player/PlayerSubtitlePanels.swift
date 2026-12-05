@@ -129,45 +129,163 @@ struct PlayerSubtitleStylePanel: View {
     }
 }
 
-/// OpenSubtitles results for this episode, wanted languages first; fetched when the sheet opens.
+/// Online subtitles for this episode: OpenSubtitles (fetched when the sheet opens, wanted languages first) and
+/// SubtitleCat (searched on request; a release's languages load when it is opened). Both show only the subtitle
+/// languages from Settings unless "Show all languages" is on.
 struct PlayerOnlineSubtitlesPanel: View {
     let model: PlayerModel
 
+    @State private var openRelease: String?
+
     var body: some View {
         VStack(spacing: 8) {
-            switch model.onlineState {
-            case .idle, .loading:
-                ProgressView("Searching OpenSubtitles…")
-                    .tint(.white)
-                    .padding(.top, 30)
-            case .unavailable:
-                message(
-                    "No IMDb id for this title",
-                    "OpenSubtitles finds subtitles by IMDb id. Titles from Stremio add-ons and Cinemeta have one."
-                )
-            case .loaded where model.onlineSubtitles.isEmpty:
-                message("Nothing found", "OpenSubtitles has no subtitles for \(model.episode.shortLabel).")
-            case .loaded:
-                ForEach(model.onlineSubtitles, id: \.url) { ref in
-                    PlayerChoiceRow(
-                        title: ref.label,
-                        detail: ref.lang.map { "OpenSubtitles · \($0)" },
-                        selected: model.selectedSubtitle == ref
-                    ) { model.chooseSubtitle(ref) }
+            Toggle(isOn: Binding { model.showAllSubtitleLanguages } set: { model.showAllSubtitleLanguages = $0 }) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show all languages").font(.subheadline.weight(.semibold))
+                    Text(languagesLine).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                 }
             }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+
+            PlayerSectionHeader(title: "OpenSubtitles")
+            openSubtitles
+            PlayerSectionHeader(title: "SubtitleCat")
+            subtitleCat
         }
         .padding(.top, 8)
         .task { await model.loadOnlineSubtitles() }
     }
 
+    private var languagesLine: String {
+        let names = model.settings.subtitleLanguages.map { MediaLanguage.displayName($0) }
+        return names.isEmpty ? "Every language" : "Otherwise only " + names.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private var openSubtitles: some View {
+        switch model.onlineState {
+        case .idle, .loading:
+            ProgressView("Searching OpenSubtitles…").tint(.white).padding(.vertical, 16)
+        case .unavailable:
+            message(
+                "No IMDb id for this title",
+                "OpenSubtitles finds subtitles by IMDb id. Titles from Stremio add-ons and Cinemeta have one."
+            )
+        case .loaded:
+            let shown = model.shownOnlineSubtitles
+            if shown.isEmpty {
+                message(
+                    "Nothing in your languages",
+                    model.onlineSubtitles.isEmpty
+                        ? "OpenSubtitles has no subtitles for \(model.episode.shortLabel)."
+                        : "\(model.onlineSubtitles.count) in other languages. Turn on Show all languages."
+                )
+            }
+            ForEach(shown, id: \.url) { ref in
+                PlayerSubtitleRow(ref: ref, origin: "OpenSubtitles", selected: model.selectedSubtitle == ref) {
+                    model.chooseSubtitle(ref)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var subtitleCat: some View {
+        switch model.catState {
+        case .idle:
+            Button {
+                Task { await model.searchSubtitleCat() }
+            } label: {
+                Label("Search SubtitleCat for “\(model.subtitleCatQuery)”", systemImage: "magnifyingglass")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(.white.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        case .loading:
+            ProgressView("Searching SubtitleCat…").tint(.white).padding(.vertical, 16)
+        case .loaded, .unavailable:
+            if let error = model.catError {
+                message("SubtitleCat didn't answer", error)
+                Button("Try again") { Task { await model.searchSubtitleCat() } }
+                    .font(.subheadline.weight(.semibold))
+            } else if model.catReleases.isEmpty {
+                message("Nothing found", "SubtitleCat has nothing for “\(model.subtitleCatQuery)”.")
+            }
+            ForEach(model.catReleases) { release in
+                releaseRow(release)
+            }
+        }
+    }
+
+    private func releaseRow(_ release: SubtitleCat.Release) -> some View {
+        let open = openRelease == release.pageURL
+        return VStack(spacing: 6) {
+            Button {
+                Haptics.play(.selection)
+                openRelease = open ? nil : release.pageURL
+                if !open {
+                    Task { await model.openCatRelease(release) }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(release.title).font(.subheadline.weight(.medium)).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(releaseFacts(release)).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                if let downloads = model.shownCatDownloads(release) {
+                    if downloads.isEmpty {
+                        Text(model.catDownloads[release.pageURL]?.isEmpty == false
+                            ? "None in your languages. Turn on Show all languages."
+                            : "No ready subtitles in this release.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    ForEach(downloads, id: \.url) { download in
+                        let ref = SubtitleCat.ref(download, release: release)
+                        PlayerSubtitleRow(ref: ref, origin: "SubtitleCat", selected: model.selectedSubtitle == ref) {
+                            model.chooseCat(download, release: release)
+                        }
+                        .padding(.leading, 12)
+                    }
+                } else {
+                    ProgressView().tint(.white).padding(.vertical, 6)
+                }
+            }
+        }
+    }
+
+    private func releaseFacts(_ release: SubtitleCat.Release) -> String {
+        [
+            release.originalLanguage.map { "From \($0)" },
+            release.languageCount.map { "\($0) language\($0 == 1 ? "" : "s")" },
+            release.size,
+        ].compactMap(\.self).joined(separator: " · ")
+    }
+
     private func message(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Image(systemName: "captions.bubble").font(.title)
+            Image(systemName: "captions.bubble").font(.title2)
             Text(title).font(.headline)
             Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
         }
-        .padding(.top, 30)
+        .padding(.vertical, 14)
     }
 }
 

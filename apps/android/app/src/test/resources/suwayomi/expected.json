@@ -1,0 +1,220 @@
+{
+ "_comment": "What every platform's Suwayomi code must make of the fixtures in this folder (docs/SUWAYOMI.md). Synthetic data only: no real host, user or password. Parsed answers use `base`.",
+ "base": "http://192.168.1.20:4567",
+ "normalizeUrl": [
+  {
+   "input": "192.168.1.20:4567",
+   "output": "http://192.168.1.20:4567"
+  },
+  {
+   "input": " 192.168.1.20:4567/ ",
+   "output": "http://192.168.1.20:4567"
+  },
+  {
+   "input": "localhost:4567",
+   "output": "http://localhost:4567"
+  },
+  {
+   "input": "100.101.102.103:8080",
+   "output": "http://100.101.102.103:8080"
+  },
+  {
+   "input": "nas.local/suwayomi/",
+   "output": "http://nas.local/suwayomi"
+  },
+  {
+   "input": "manga.example.invalid",
+   "output": "https://manga.example.invalid"
+  },
+  {
+   "input": "my-pc.tailnet.ts.net",
+   "output": "https://my-pc.tailnet.ts.net"
+  },
+  {
+   "input": "my-pc.tailnet.ts.net:4567",
+   "output": "http://my-pc.tailnet.ts.net:4567"
+  },
+  {
+   "input": "HTTPS://Manga.Example.invalid/Suwayomi/api/graphql",
+   "output": "https://manga.example.invalid/Suwayomi"
+  },
+  {
+   "input": "http://192.168.1.20:4567/api/v1/manga/1?x=1#top",
+   "output": "http://192.168.1.20:4567"
+  },
+  {
+   "input": "https://sample-user:not-a-real-pass@manga.example.invalid/",
+   "output": "https://manga.example.invalid"
+  },
+  {
+   "input": "ftp://manga.example.invalid",
+   "output": null
+  },
+  {
+   "input": "   ",
+   "output": null
+  }
+ ],
+ "serverId": [
+  {
+   "url": "http://192.168.1.20:4567",
+   "user": "sample-user",
+   "key": "suwayomi/http://192.168.1.20:4567/sample-user",
+   "value": 1205204917553230240
+  },
+  {
+   "url": "http://192.168.1.20:4567",
+   "user": "",
+   "key": "suwayomi/http://192.168.1.20:4567/",
+   "value": 4503960792683071620
+  }
+ ],
+ "sourceId": [
+  {
+   "serverId": 1205204917553230240,
+   "remoteSourceId": "7000000000000000001",
+   "key": "suwayomi/1205204917553230240/7000000000000000001",
+   "value": 1442498500541954515
+  }
+ ],
+ "authHeader": [
+  {
+   "user": "sample-user",
+   "password": "not-a-real-pass",
+   "value": "Basic c2FtcGxlLXVzZXI6bm90LWEtcmVhbC1wYXNz"
+  },
+  {
+   "user": "",
+   "password": "",
+   "value": null
+  },
+  {
+   "user": "ユーザー",
+   "password": "pä",
+   "value": "Basic 44Om44O844K244O8OnDDpA=="
+  }
+ ],
+ "graphqlPath": "/api/graphql",
+ "about": {
+  "name": "Suwayomi-Server",
+  "version": "v2.4.2373"
+ },
+ "_sourcesComment": "The local source (id \"0\") is dropped. Sorted by lower-cased name, then lang.",
+ "sources": [
+  {
+   "id": "7000000000000000003",
+   "name": "Archive Scans",
+   "lang": "en",
+   "displayName": "Archive Scans (EN)",
+   "iconUrl": null,
+   "isNsfw": false,
+   "supportsLatest": true
+  },
+  {
+   "id": "7000000000000000002",
+   "name": "Archive Scans",
+   "lang": "fr",
+   "displayName": "Archive Scans (FR)",
+   "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.fr.archivescans",
+   "isNsfw": true,
+   "supportsLatest": false
+  },
+  {
+   "id": "7000000000000000001",
+   "name": "Sample Comics",
+   "lang": "en",
+   "displayName": "Sample Comics (EN)",
+   "iconUrl": "/api/v1/extension/icon/eu.kanade.tachiyomi.extension.en.samplecomics",
+   "isNsfw": false,
+   "supportsLatest": true
+  }
+ ],
+ "browse": {
+  "hasNextPage": true,
+  "mangas": [
+   {
+    "url": "412",
+    "title": "Moon Garden",
+    "thumbnailUrl": "http://192.168.1.20:4567/api/v1/manga/412/thumbnail",
+    "status": 0,
+    "genre": null,
+    "initialized": false
+   },
+   {
+    "url": "413",
+    "title": "Paper Lanterns",
+    "thumbnailUrl": null,
+    "status": 1,
+    "genre": null,
+    "initialized": false
+   }
+  ]
+ },
+ "_statusComment": "Status names to Tachiyomi numbers: UNKNOWN 0, ONGOING 1, COMPLETED 2, LICENSED 3, PUBLISHING_FINISHED 4, CANCELLED 5, ON_HIATUS 6. Genres joined with ', ', empties dropped, none → null.",
+ "manga": {
+  "url": "412",
+  "title": "Moon Garden",
+  "thumbnailUrl": "http://192.168.1.20:4567/api/v1/manga/412/thumbnail",
+  "author": "A. Sample",
+  "artist": "B. Sample",
+  "description": "A synthetic description.",
+  "genre": "Drama, Slice of Life",
+  "status": 4,
+  "initialized": true
+ },
+ "_chaptersComment": "Newest first: sourceOrder descending (the server numbers 1 = oldest). url = the chapter id as text. Empty scanlator → null. uploadDate (epoch ms as a string) → dateUpload.",
+ "chapters": [
+  {
+   "url": "9003",
+   "name": "Chapter 2.5",
+   "chapterNumber": 2.5,
+   "scanlator": null,
+   "dateUpload": 0
+  },
+  {
+   "url": "9002",
+   "name": "Chapter 2",
+   "chapterNumber": 2.0,
+   "scanlator": null,
+   "dateUpload": 1612137600000
+  },
+  {
+   "url": "9001",
+   "name": "Chapter 1",
+   "chapterNumber": 1.0,
+   "scanlator": "Group A",
+   "dateUpload": 1609459200000
+  }
+ ],
+ "pages": [
+  "http://192.168.1.20:4567/api/v1/manga/412/chapter/2/page/0",
+  "http://192.168.1.20:4567/api/v1/manga/412/chapter/2/page/1",
+  "http://192.168.1.20:4567/api/v1/manga/412/chapter/2/page/2"
+ ],
+ "_extensionsComment": "Sorted by name (case-insensitive); icons made absolute.",
+ "extensions": [
+  {
+   "pkgName": "eu.kanade.tachiyomi.extension.fr.archivescans",
+   "name": "Archive Scans",
+   "isInstalled": true,
+   "hasUpdate": true,
+   "iconUrl": "http://192.168.1.20:4567/api/v1/extension/icon/eu.kanade.tachiyomi.extension.fr.archivescans"
+  },
+  {
+   "pkgName": "eu.kanade.tachiyomi.extension.all.newsource",
+   "name": "New Source",
+   "isInstalled": false,
+   "hasUpdate": false,
+   "iconUrl": "http://192.168.1.20:4567/api/v1/extension/icon/eu.kanade.tachiyomi.extension.all.newsource"
+  },
+  {
+   "pkgName": "eu.kanade.tachiyomi.extension.en.samplecomics",
+   "name": "Sample Comics",
+   "isInstalled": true,
+   "hasUpdate": false,
+   "iconUrl": "http://192.168.1.20:4567/api/v1/extension/icon/eu.kanade.tachiyomi.extension.en.samplecomics"
+  }
+ ],
+ "_errorsComment": "HTTP 401 → unauthorized (wrong or missing Basic auth). A body with errors and no non-null data (error.json) → the first error's message. A non-JSON body → not a Suwayomi server.",
+ "errorMessage": "No source with id 123"
+}

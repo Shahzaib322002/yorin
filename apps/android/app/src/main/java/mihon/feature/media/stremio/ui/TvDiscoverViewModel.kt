@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.feature.media.discover.Loadable
+import mihon.feature.media.stremio.AnimeDetect
+import mihon.feature.media.stremio.AnimeDetector
 import mihon.feature.media.stremio.StremioAddonManager
 import mihon.feature.media.stremio.StremioMetaPreview
 import mihon.feature.media.stremio.StremioPreferences
@@ -26,6 +28,8 @@ import mihon.feature.media.stremio.TvRow
 import mihon.feature.media.ui.detail.MediaSync
 import mihon.feature.media.ui.library.MediaLibraryEntry
 import mihon.feature.media.ui.library.MediaLibraryGrouping
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaExternalId
 import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaEpisodeRepository
@@ -43,6 +47,7 @@ class TvDiscoverViewModel(
     private val mediaRepository: MediaRepository,
     private val episodeRepository: MediaEpisodeRepository,
     private val sync: MediaSync,
+    private val animeDetector: AnimeDetector,
 ) : ViewModel() {
 
     data class State(
@@ -146,12 +151,40 @@ class TvDiscoverViewModel(
             true
         } else {
             val detail = provider.getDetail(url)
-            sync.store(MediaSources.STREMIO_ID, url, detail, provider.info, detail.episodes, favorite = true)
+            // An anime title goes to the Anime library (docs/stremio-anime-detect.md); a slow check moves it after.
+            val title = AnimeDetect.title(item)
+            var stored: Media? = null
+            val detection = animeDetector.detectForAdd(title, viewModelScope) { late ->
+                val ids = (late as? AnimeDetect.Detection.Anime)?.ids ?: return@detectForAdd
+                val media = stored ?: mediaRepository.getByUrlAndSourceId(url, MediaSources.STREMIO_ID)
+                    ?: return@detectForAdd
+                if (media.kind == MediaKind.ANIME) return@detectForAdd
+                mediaRepository.update(media.copy(kind = MediaKind.ANIME))
+                writeAnimeIds(media, ids, title.imdbId)
+            }
+            val anime = (detection as? AnimeDetect.Detection.Anime)?.ids
+            val media = sync.store(
+                MediaSources.STREMIO_ID,
+                url,
+                detail,
+                provider.info,
+                detail.episodes,
+                favorite = true,
+                kind = anime?.let { MediaKind.ANIME },
+            )
+            stored = media
+            anime?.let { writeAnimeIds(media, it, title.imdbId) }
             true
         }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         false
+    }
+
+    private suspend fun writeAnimeIds(media: Media, ids: AnimeDetect.Ids, imdbId: String) {
+        AnimeDetect.externalIds(ids, imdbId).forEach { (provider, id) ->
+            mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, id))
+        }
     }
 }

@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import mihon.feature.media.core.SharedStep
+import mihon.feature.media.core.StreamLane
 import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.discover.AniListCatalogClient
 import mihon.feature.media.discover.CatalogMatch
@@ -91,6 +93,26 @@ class AniListAnimeProvider(
                     } ?: StreamOffer.EMPTY
                 }
             }.awaitAll().fold(StreamOffer.EMPTY) { all, next -> all + next }
+        }
+    }
+
+    /**
+     * One lane per installed anime source: each answers once the title is matched (once, for all of them); a source
+     * without the title answers nothing.
+     */
+    suspend fun lanes(episodeUrl: String, options: MediaOptions): List<StreamLane> {
+        val (id, number) = episodeOf(episodeUrl) ?: return emptyList()
+        if (mediaPreferences.addonsOnly(mediaKey(id)).get()) return emptyList()
+        val found = SharedStep { sourceMatches(id) }
+        return matcher.animeSources().map { source ->
+            StreamLane(
+                key = "anilist:$id:$number:${source.id}:${options.category}",
+                name = source.entry.name,
+                timeoutMs = SOURCE_TIMEOUT_MS,
+            ) {
+                found.get().firstOrNull { it.sourceId == source.id }?.let { sourceOffer(it, number, options) }
+                    ?: StreamOffer.EMPTY
+            }
         }
     }
 

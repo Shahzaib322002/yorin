@@ -1,0 +1,6 @@
+{
+  "name": "yorin-api",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/proxy.test.js" }
+}

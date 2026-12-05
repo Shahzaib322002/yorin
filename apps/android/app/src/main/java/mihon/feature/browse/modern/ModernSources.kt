@@ -236,7 +236,8 @@ fun LazyListScope.sourcesGrid(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 10.dp),
                 ) {
-                    item(key = "all") {
+                    // A source language can itself be "all" (multi-language sources), so the chip keys are prefixed.
+                    item(key = "chip:any") {
                         FilterChip(
                             selected = selectedLanguage == null,
                             onClick = { onLanguage(null) },
@@ -246,7 +247,7 @@ fun LazyListScope.sourcesGrid(
                             colors = iosChipColors(),
                         )
                     }
-                    items(languages, key = { it }) { lang ->
+                    items(languages, key = { "chip:lang:$it" }) { lang ->
                         FilterChip(
                             selected = selectedLanguage == lang,
                             onClick = { onLanguage(lang) },

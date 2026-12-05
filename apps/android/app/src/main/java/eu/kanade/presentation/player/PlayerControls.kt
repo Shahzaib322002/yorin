@@ -1,5 +1,6 @@
 package eu.kanade.presentation.player
 
+import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
@@ -65,6 +68,7 @@ import eu.kanade.tachiyomi.ui.player.PlayerPhase
 import eu.kanade.tachiyomi.ui.player.PlayerPosition
 import eu.kanade.tachiyomi.ui.player.PlayerState
 import mihon.feature.media.core.SkipSegment
+import mihon.feature.media.torrent.TorrentStatus
 import mihon.feature.titles.displayTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.AspectRatio
@@ -164,6 +168,37 @@ fun ControlLabel(
     }
 }
 
+/** Desktop's P2P chip for a playing torrent: peers, speed and how much of the file is here. */
+@Composable
+fun TorrentChip(status: TorrentStatus, fontSize: TextUnit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val text = when (status.phase) {
+        TorrentStatus.Phase.FINDING_PEERS -> stringResource(MR.strings.torrent_chip_finding)
+        TorrentStatus.Phase.STREAMING -> stringResource(
+            MR.strings.torrent_chip_streaming,
+            status.peers,
+            Formatter.formatShortFileSize(context, status.downBps),
+            (status.downloaded * 100).toInt(),
+        )
+        TorrentStatus.Phase.COMPLETE -> stringResource(MR.strings.torrent_chip_complete)
+        TorrentStatus.Phase.PAUSED -> stringResource(MR.strings.torrent_chip_paused)
+        TorrentStatus.Phase.VPN_LOST -> stringResource(MR.strings.torrent_chip_vpn_lost)
+        TorrentStatus.Phase.FAILED, TorrentStatus.Phase.CLOSED -> stringResource(MR.strings.torrent_chip_failed)
+    }
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = fontSize,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .padding(top = 2.dp)
+            .clip(RoundedCornerShape(50))
+            .background(ControlFill)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
 /** The controls' single soft scrim: darker at the top and bottom, a light wash in the middle. */
 val ControlsScrim = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.65f),
@@ -215,6 +250,7 @@ fun PlayerTopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            state.torrent?.let { TorrentChip(it, fontSize = 11.sp) }
         }
         if (state.sleepTimer != null) {
             Row(

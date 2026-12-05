@@ -20,8 +20,21 @@
   import SourceIcon from '$lib/manga/SourceIcon.svelte';
   import { sources as sourcesStore } from '$lib/manga/stores.svelte';
   import { ui } from '$lib/stores/ui.svelte';
+  import AddServerSheet from '$lib/media/AddServerSheet.svelte';
+  import {
+    openLink,
+    SUWAYOMI_GUIDE,
+    SUWAYOMI_WHY,
+    suwayomiApi,
+    suwayomiHref,
+    suwayomiLine,
+    type SuwayomiServer,
+  } from '$lib/media/suwayomi';
 
-  /** Sources · Extensions · Repos (plan §1.2: under Library). */
+  /**
+   * Sources · Extensions · Repos (plan §1.2: under Library). Sources on a Suwayomi server (Android extensions,
+   * docs/SUWAYOMI.md) are listed per server as "Suwayomi · <server>", with the servers and Add server below.
+   */
   type Tab = 'sources' | 'extensions' | 'repos';
   const initial = page.url.searchParams.get('tab');
   let tab = $state<Tab>(initial === 'extensions' || initial === 'repos' ? initial : 'sources');
@@ -54,10 +67,15 @@
     repos = await api.repos();
   }
 
+  let suwayomi = $state<SuwayomiServer[] | null>(null);
+  let addServerOpen = $state(false);
+  const loadSuwayomi = async () => (suwayomi = await suwayomiApi.list().catch(() => []));
+
   $effect(() => {
     void loadSources();
     void loadExts();
     void loadRepos();
+    void loadSuwayomi();
   });
 
   // The palette can navigate here with another ?tab= while the page is open.
@@ -81,7 +99,7 @@
 
   // Sources grouped by language; Local first.
   const groups = $derived.by(() => {
-    const list = (srcs ?? []).filter((s) => !s.isLocal);
+    const list = (srcs ?? []).filter((s) => !s.isLocal && !s.serverId);
     const by: Record<string, SourceInfo[]> = {};
     for (const s of list) (by[s.lang] ??= []).push(s);
     return Object.entries(by)
@@ -91,6 +109,15 @@
       );
   });
   const local = $derived((srcs ?? []).find((s) => s.isLocal));
+  // Suwayomi sources, one group per server.
+  const serverGroups = $derived.by(() => {
+    const by: Record<string, { name: string; items: SourceInfo[] }> = {};
+    for (const s of srcs ?? []) {
+      if (!s.serverId) continue;
+      (by[s.serverId] ??= { name: s.serverName ?? 'Suwayomi', items: [] }).items.push(s);
+    }
+    return Object.entries(by).map(([id, g]) => ({ id, ...g }));
+  });
 
   const shownExts = $derived(
     (exts ?? []).filter(
@@ -284,6 +311,40 @@
             </div>
           </section>
         {/if}
+        <!-- Sources on your Suwayomi servers, one group per server, browsed and searched like any other. -->
+        {#each serverGroups as g (g.id)}
+          <section>
+            <h2 class="t-overline">{g.name} · Suwayomi</h2>
+            <div class="list">
+              {#each g.items as s (s.id)}
+                <a class="row link" href="/sources/{s.id}">
+                  <SourceIcon src={s.iconUrl} name={s.name} />
+                  <span class="main">
+                    <span class="name">
+                      {s.name}
+                      {#if s.nsfw}<span class="tag nsfw">18+</span>{/if}
+                      <span class="tag srv">{g.name}</span>
+                    </span>
+                    <span class="sub">{langName(s.lang)} · on your Suwayomi server</span>
+                  </span>
+                  {#if s.supportsLatest}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onclick={(e) => {
+                        e.preventDefault();
+                        void goto(`/sources/${s.id}?list=latest`);
+                      }}
+                    >
+                      Latest
+                    </Button>
+                  {/if}
+                  <Icon name="forward" size={16} class="chev" />
+                </a>
+              {/each}
+            </div>
+          </section>
+        {/each}
         {#each groups as g (g.lang)}
           <section>
             <h2 class="t-overline">{langName(g.lang)}</h2>
@@ -316,18 +377,49 @@
             </div>
           </section>
         {:else}
-          <EmptyState
-            icon="puzzle"
-            title="No sources yet"
-            message="Sources come from extensions. Add a repo, then install the ones you want."
-          >
-            {#snippet actions()}
-              <Button variant="primary" icon="plus" onclick={() => (tab = 'extensions')}>
-                Get extensions
-              </Button>
-            {/snippet}
-          </EmptyState>
+          {#if !serverGroups.length}
+            <EmptyState
+              icon="puzzle"
+              title="No sources yet"
+              message="Sources come from extensions. Add a repo, then install the ones you want."
+            >
+              {#snippet actions()}
+                <Button variant="primary" icon="plus" onclick={() => (tab = 'extensions')}>
+                  Get extensions
+                </Button>
+              {/snippet}
+            </EmptyState>
+          {/if}
         {/each}
+        <section>
+          <h2 class="t-overline">Suwayomi servers</h2>
+          <div class="list">
+            {#each suwayomi ?? [] as sv (sv.serverId)}
+              <a class="row link" href={suwayomiHref(sv)}>
+                <SourceIcon src={null} name={sv.name} />
+                <span class="main">
+                  <span class="name">{sv.name}</span>
+                  <span class="sub">{suwayomiLine(sv)}</span>
+                </span>
+                <Icon name="forward" size={16} class="chev" />
+              </a>
+            {/each}
+            <button type="button" class="row link addrow" onclick={() => (addServerOpen = true)}>
+              <span class="repo-ic"><Icon name="plus" size={18} /></span>
+              <span class="main">
+                <span class="name">Connect a Suwayomi server</span>
+                <span class="sub">Use Android extensions: their sources show up here like any other</span>
+              </span>
+              <Icon name="forward" size={16} class="chev" />
+            </button>
+          </div>
+          <p class="note">
+            {SUWAYOMI_WHY}
+            <button type="button" class="guide" onclick={() => void openLink(SUWAYOMI_GUIDE)}>
+              How to set it up
+            </button>
+          </p>
+        </section>
       </div>
     {/if}
   {:else if tab === 'extensions'}
@@ -359,6 +451,26 @@
       </div>
     {:else}
       <div class="groups">
+        {#if suwayomi?.length && !extQuery.trim()}
+          <section>
+            <h2 class="t-overline">On your Suwayomi servers</h2>
+            <div class="list">
+              {#each suwayomi as sv (sv.serverId)}
+                <a class="row link" href={suwayomiHref(sv)}>
+                  <SourceIcon src={null} name={sv.name} />
+                  <span class="main">
+                    <span class="name">{sv.name} <span class="tag srv">Suwayomi</span></span>
+                    <span class="sub">
+                      {sv.sources.length}
+                      {sv.sources.length === 1 ? 'source' : 'sources'} · install and update its Android extensions
+                    </span>
+                  </span>
+                  <Icon name="forward" size={16} class="chev" />
+                </a>
+              {/each}
+            </div>
+          </section>
+        {/if}
         {#if updatable.length}
           <section>
             <h2 class="t-overline">Updates</h2>
@@ -460,7 +572,30 @@
   {/if}
 </Page>
 
+<AddServerSheet
+  bind:open={addServerOpen}
+  kind="suwayomi"
+  onadded={() => void Promise.all([loadSuwayomi(), loadSources()])}
+/>
+
 <style>
+  .note {
+    font-size: 12.5px;
+    color: var(--color-text-2);
+    margin: 8px 0;
+  }
+  .guide {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--mode-accent, var(--color-accent));
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .guide:hover {
+    text-decoration: underline;
+  }
   .groups {
     display: flex;
     flex-direction: column;
@@ -542,6 +677,22 @@
   .warn {
     background: color-mix(in srgb, var(--sys-orange) 18%, transparent);
     color: var(--sys-orange);
+  }
+  .srv {
+    background: var(--color-fill);
+    color: var(--color-text-2);
+  }
+  .addrow {
+    width: 100%;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .addrow .repo-ic {
+    color: var(--mode-accent, var(--color-accent));
   }
   .toolbar {
     display: flex;

@@ -165,6 +165,7 @@ struct PlayerBingeTests {
         await model.start()
         harness.engine.emit(.ready(durationMs: 1_440_000))
         model.setSleepTimer(.endOfEpisode)
+        harness.engine.positionMs = 1_440_000
         harness.engine.emit(.ended)
         #expect(model.upNextCountdown == nil)
         #expect(model.phase == .ended)
@@ -278,7 +279,7 @@ struct PlayerBingeTests {
         #expect(settings.cellularPolicy == .ask)
         #expect(settings.autoPiP)
         #expect(settings.volumeBoost)
-        #expect(settings.subtitleLanguages == ["en"])
+        #expect(settings.subtitleLanguages == SubtitleLanguages.defaults(preferred: Locale.preferredLanguages))
         #expect(settings.audioPreference == .original)
         #expect(settings.subtitleStyle == SubtitleStyle())
         #expect(settings.defaultQuality(cellular: true) == nil)

@@ -162,7 +162,7 @@ class StremioCatalogScreen(
                             MediaPosterCell(
                                 title = item.name,
                                 cover = item.poster,
-                                subtitle = posterFacts(item),
+                                subtitle = posterFacts(item, anime = stremioAnimeLabel(item)),
                                 onClick = {
                                     navigator.push(
                                         MediaDetailScreen(
