@@ -15,6 +15,9 @@ enum class MediaRepoFormat(val kind: String) {
 
     /** Zangetsu's `{name, sources: [...]}` with relative `file` paths; scripts are trusted on first use. */
     ZANGETSU("zangetsu"),
+
+    /** An Aniyomi extension repository: apks signed with the key its index names, installed through the system. */
+    ANIYOMI("aniyomi"),
     ;
 
     companion object {
@@ -45,12 +48,14 @@ data class MediaRepoEntry(
     val mediaApi: Int = MEDIA_API_LEVEL,
     val pkg: String? = null,
     val format: MediaRepoFormat,
+    /** An Aniyomi source's own id, which its titles (and Aniyomi backups) are keyed by. */
+    val id: Long? = null,
 ) {
     /** The stable app-wide id: `md5(repoURL|id)`, as the iOS app computes it. */
-    val sourceId: Long get() = mediaSourceId(repoUrl, key)
+    val sourceId: Long get() = id ?: mediaSourceId(repoUrl, key)
 
-    /** Only our format pins scripts; Zangetsu sources are shown as unverified. */
-    val verified: Boolean get() = format == MediaRepoFormat.SHIORI
+    /** Our format pins scripts and Aniyomi apks are signature-checked; Zangetsu sources are shown as unverified. */
+    val verified: Boolean get() = format != MediaRepoFormat.ZANGETSU
 
     /** True when this entry is newer than [installed] (same source). */
     fun isNewerThan(installed: MediaRepoEntry): Boolean {
@@ -66,6 +71,8 @@ data class MediaRepoIndex(
     val format: MediaRepoFormat,
     val name: String,
     val entries: List<MediaRepoEntry>,
+    /** What the repository offers: [entries], or the extensions of an Aniyomi repository (which has no entries). */
+    val count: Int = entries.size,
 )
 
 class MediaRepoFormatException(message: String) : Exception(message)

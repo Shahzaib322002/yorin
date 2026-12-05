@@ -11,6 +11,8 @@ struct LibraryCategoryHeader: View {
     let count: Int
     let showCount: Bool
     let collapsed: Bool
+    /// Off in the one-category-at-a-time layouts: no chevron, and the count always shows.
+    var collapsible = true
     let sort: LibraryLogic.SortMode
     let toggle: () -> Void
     let setSort: (LibrarySort) -> Void
@@ -19,6 +21,8 @@ struct LibraryCategoryHeader: View {
     var editSmart: (() -> Void)?
     /// Starts a new smart category.
     var newSmart: (() -> Void)?
+    /// Moves to the next (+1) or previous (-1) category, for VoiceOver's swipe up and down.
+    var page: ((Int) -> Void)?
 
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var colorScheme
@@ -28,16 +32,18 @@ struct LibraryCategoryHeader: View {
         HStack(spacing: 10) {
             Button(action: toggle) {
                 HStack(spacing: 8) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.secondary)
-                        .rotationEffect(.degrees(collapsed ? -90 : 0))
-                        .frame(width: 16)
+                    if collapsible {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.secondary)
+                            .rotationEffect(.degrees(collapsed ? -90 : 0))
+                            .frame(width: 16)
+                    }
                     Text(category.name)
                         .font(.title3.weight(.bold))
                         .foregroundStyle(Color.primary)
                         .adaptiveLineLimit(1)
-                    if showCount {
+                    if showCount || !collapsible {
                         Text("\(count)")
                             .numericTransition(count)
                             .font(.caption.weight(.bold).monospacedDigit())
@@ -52,9 +58,15 @@ struct LibraryCategoryHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(category.name)
-            .accessibilityValue("\(count) series, \(collapsed ? "collapsed" : "expanded")")
-            .accessibilityHint(collapsed ? "Expands the category" : "Collapses the category")
+            .accessibilityValue(collapsible ? "\(count) series, \(collapsed ? "collapsed" : "expanded")" : "\(count) series")
+            .accessibilityHint(!collapsible ? "" : collapsed ? "Expands the category" : "Collapses the category")
             .accessibilityAddTraits(.isHeader)
+            .accessibilityActions {
+                if let page {
+                    Button("Next category") { page(1) }
+                    Button("Previous category") { page(-1) }
+                }
+            }
             .accessibilityAction(named: editSmart == nil ? "Update category" : "Edit smart category") {
                 (editSmart ?? update)()
             }
@@ -127,43 +139,54 @@ struct LibraryCategoryTabs: View {
     @Namespace private var namespace
 
     var body: some View {
-        let card = palette.card(dark: colorScheme == .dark)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(groups) { group in
-                    let active = group.id == selected
-                    Button {
-                        Haptics.play(.selection)
-                        Motion.animate { select(group.id) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(group.category.name).font(.subheadline.weight(.semibold))
-                            if showCounts {
-                                Text("\(group.items.count)")
-                                    .numericTransition(group.items.count)
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .opacity(0.75)
-                            }
-                        }
-                        .foregroundStyle(active ? palette.onPrimary : Color.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background {
-                            if active {
-                                Capsule().fill(palette.primary).matchedGeometryEffect(id: "tab", in: namespace)
-                            } else {
-                                Capsule().fill(card)
-                            }
-                        }
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                pills(card: palette.card(dark: colorScheme == .dark))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            // A swipe on the series below can pick a pill that is out of view.
+            .onChange(of: selected) { _, id in
+                guard let id else { return }
+                Motion.animate { proxy.scrollTo(id, anchor: .center) }
+            }
         }
+    }
+
+    private func pills(card: Color) -> some View {
+        HStack(spacing: 8) {
+            ForEach(groups) { group in
+                let active = group.id == selected
+                // `select` plays the haptic and animates the switch.
+                Button {
+                    select(group.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(group.category.name).font(.subheadline.weight(.semibold))
+                        if showCounts {
+                            Text("\(group.items.count)")
+                                .numericTransition(group.items.count)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .opacity(0.75)
+                        }
+                    }
+                    .foregroundStyle(active ? palette.onPrimary : Color.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background {
+                        if active {
+                            Capsule().fill(palette.primary).matchedGeometryEffect(id: "tab", in: namespace)
+                        } else {
+                            Capsule().fill(card)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .id(group.id)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 }
 

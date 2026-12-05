@@ -22,6 +22,15 @@ export type LibraryPrefs = {
   coverSize: number;
   unreadBadge: boolean;
   sourceBadge: boolean;
+  /** A download mark on titles with downloaded chapters. */
+  downloadedBadge: boolean;
+  /** The source's language on the cover. */
+  languageBadge: boolean;
+  /** Sort and filters per category instead of one for the library (`views`, by category key). */
+  perCategory: boolean;
+  views: Record<string, Partial<MangaView>>;
+  /** Collapsed sections in the Sections layout, by category key. */
+  collapsed: string[];
   sort: LibrarySort;
   ascending: boolean;
   filters: LibraryFilters;
@@ -36,6 +45,9 @@ export type LibraryPrefs = {
   hideCoveredDefault: boolean;
 };
 
+/** What each category can remember for itself. */
+export type MangaView = { sort: LibrarySort; ascending: boolean; filters: LibraryFilters };
+
 export const COVER_MIN = 104;
 export const COVER_MAX = 220;
 
@@ -44,6 +56,11 @@ export const libraryDefaults: LibraryPrefs = {
   coverSize: 150,
   unreadBadge: true,
   sourceBadge: false,
+  downloadedBadge: false,
+  languageBadge: false,
+  perCategory: false,
+  views: {},
+  collapsed: [],
   sort: 'lastRead',
   ascending: false,
   filters: { unread: 0, started: 0, completed: 0, bookmarked: 0, hiddenSources: [] },
@@ -80,20 +97,41 @@ export function sanitizeLibraryPrefs(raw: unknown): LibraryPrefs {
   }
   if (typeof v.unreadBadge === 'boolean') out.unreadBadge = v.unreadBadge;
   if (typeof v.sourceBadge === 'boolean') out.sourceBadge = v.sourceBadge;
+  if (typeof v.downloadedBadge === 'boolean') out.downloadedBadge = v.downloadedBadge;
+  if (typeof v.languageBadge === 'boolean') out.languageBadge = v.languageBadge;
+  if (typeof v.perCategory === 'boolean') out.perCategory = v.perCategory;
+  if (typeof v.views === 'object' && v.views !== null) {
+    for (const [k, view] of Object.entries(v.views as Record<string, unknown>)) {
+      if (typeof view !== 'object' || view === null) continue;
+      const w = view as Record<string, unknown>;
+      const own: Partial<MangaView> = {};
+      if (isSort(w.sort)) own.sort = w.sort;
+      if (typeof w.ascending === 'boolean') own.ascending = w.ascending;
+      if (typeof w.filters === 'object' && w.filters !== null) {
+        own.filters = sanitizeFilters(w.filters as Record<string, unknown>);
+      }
+      out.views[k] = own;
+    }
+  }
+  if (Array.isArray(v.collapsed))
+    out.collapsed = v.collapsed.filter((k): k is string => typeof k === 'string');
   if (isSort(v.sort)) out.sort = v.sort;
   if (typeof v.ascending === 'boolean') out.ascending = v.ascending;
   if (typeof v.category === 'number' && Number.isInteger(v.category)) out.category = v.category;
   out.smartCategories = decodeSmartCategories(v.smartCategories);
   if (typeof v.hideCoveredDefault === 'boolean') out.hideCoveredDefault = v.hideCoveredDefault;
   const f = v.filters;
-  if (typeof f === 'object' && f !== null) {
-    const fv = f as Record<string, unknown>;
-    for (const k of ['unread', 'started', 'completed', 'bookmarked'] as const) {
-      if (isTri(fv[k])) out.filters[k] = fv[k];
-    }
-    if (Array.isArray(fv.hiddenSources)) {
-      out.filters.hiddenSources = fv.hiddenSources.filter((s): s is string => typeof s === 'string');
-    }
+  if (typeof f === 'object' && f !== null) out.filters = sanitizeFilters(f as Record<string, unknown>);
+  return out;
+}
+
+function sanitizeFilters(fv: Record<string, unknown>): LibraryFilters {
+  const out = structuredClone(libraryDefaults.filters);
+  for (const k of ['unread', 'started', 'completed', 'bookmarked'] as const) {
+    if (isTri(fv[k])) out[k] = fv[k];
+  }
+  if (Array.isArray(fv.hiddenSources)) {
+    out.hiddenSources = fv.hiddenSources.filter((s): s is string => typeof s === 'string');
   }
   return out;
 }

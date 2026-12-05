@@ -32,6 +32,7 @@ import mihon.core.metro.metroGraph
 import mihon.domain.extension.repository.ExtensionStoreRepository
 import mihon.feature.jssources.JsExtensionManager
 import mihon.feature.media.runtime.AndroidKeystoreSecretCipher
+import mihon.feature.media.runtime.MediaRepoFormat
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.AddonPreview
 import mihon.feature.media.stremio.StremioAddonManager
@@ -145,7 +146,8 @@ class TransferSender(private val context: Context) {
                 emptyList()
             },
             mediaSources = if (choices.mediaSources) {
-                media.installed.value.orEmpty().values.map {
+                // Aniyomi extensions are apks the other device installs itself
+                media.installed.value.orEmpty().values.filter { it.entry.format != MediaRepoFormat.ANIYOMI }.map {
                     TransferMediaSource(
                         it.id,
                         it.entry.key,

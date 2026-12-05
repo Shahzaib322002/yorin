@@ -4,6 +4,12 @@ import type { ModeId } from '$lib/ds/tokens/tokens.ts';
 import { readerDefaults, sanitizeReaderPrefs, type ReaderPrefs } from '$lib/reader/prefs.ts';
 import { libraryDefaults, sanitizeLibraryPrefs, type LibraryPrefs } from '$lib/manga/library.ts';
 import { playerDefaults, sanitizePlayerPrefs, type PlayerPrefs } from '$lib/player/prefs.ts';
+import { isCategoryLayout, type CategoryLayout } from '$lib/library/layout.ts';
+import {
+  sanitizeVideoLibrary,
+  videoLibraryDefaults,
+  type VideoLibraryPrefs,
+} from '$lib/media/library-view.ts';
 
 /** Every persisted setting, with its default. Add a key here and it is typed, validated and persisted. */
 export type Settings = {
@@ -43,6 +49,15 @@ export type Settings = {
    * server's or shared folder's source id. Shown only while servers exist; a removed server reads as `all`.
    */
   librarySource: { anime: string; movies: string };
+  /** The Anime and Movies & TV libraries' display, sort, smart categories (`$lib/media/library-view.ts`). */
+  videoLibrary: { anime: VideoLibraryPrefs; movies: VideoLibraryPrefs };
+  /** Settings › Library › Category layout, for all three libraries (`$lib/library/layout.ts`). */
+  categoryLayout: CategoryLayout;
+  /**
+   * Categories switched off with "Show in library", per library, by key (`0` Default, `all` All, a category id).
+   * Smart categories keep their own `hidden`.
+   */
+  hiddenCategories: { manga: string[]; anime: string[]; movies: string[] };
   /** Player: autoplay, auto-skip, incognito (`$lib/player/prefs.ts`). */
   player: PlayerPrefs;
   /** A series' seasons as poster cards (Nuvio) or plain text tabs; the toggle beside them remembers it. */
@@ -71,6 +86,9 @@ export const defaults: Settings = {
   reader: readerDefaults,
   library: libraryDefaults,
   librarySource: { anime: 'all', movies: 'all' },
+  videoLibrary: { anime: videoLibraryDefaults, movies: videoLibraryDefaults },
+  categoryLayout: 'tabs',
+  hiddenCategories: { manga: [], anime: [], movies: [] },
   player: playerDefaults,
   seasonStyle: 'cards',
 };
@@ -115,6 +133,9 @@ const validators: { [K in keyof Settings]: (v: unknown) => boolean } = {
     v !== null &&
     typeof (v as Record<string, unknown>).anime === 'string' &&
     typeof (v as Record<string, unknown>).movies === 'string',
+  videoLibrary: (v) => typeof v === 'object' && v !== null,
+  categoryLayout: isCategoryLayout,
+  hiddenCategories: (v) => typeof v === 'object' && v !== null,
   player: (v) => typeof v === 'object' && v !== null,
   seasonStyle: oneOf('cards', 'tabs'),
 };
@@ -132,6 +153,18 @@ export function sanitize(raw: unknown): Settings {
   out.reader = sanitizeReaderPrefs(input.reader);
   out.library = sanitizeLibraryPrefs(input.library);
   out.player = sanitizePlayerPrefs(input.player);
+  const video = (input.videoLibrary ?? {}) as Record<string, unknown>;
+  out.videoLibrary = {
+    anime: sanitizeVideoLibrary(video.anime),
+    movies: sanitizeVideoLibrary(video.movies),
+  };
+  const hidden = (input.hiddenCategories ?? {}) as Record<string, unknown>;
+  const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []);
+  out.hiddenCategories = {
+    manga: keys(hidden.manga),
+    anime: keys(hidden.anime),
+    movies: keys(hidden.movies),
+  };
   if (!out.enabledModes[out.mode]) {
     out.mode = (Object.keys(out.enabledModes) as ModeId[]).find((m) => out.enabledModes[m]) ?? 'manga';
   }

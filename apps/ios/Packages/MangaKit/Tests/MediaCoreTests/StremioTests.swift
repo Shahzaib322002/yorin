@@ -97,6 +97,20 @@ struct StremioManifestTests {
         #expect(!catalog.isDiscoverable)
     }
 
+    @Test func sortExtraOptionsAreParsed() throws {
+        let manifest = try StremioTestData.manifest(StremioTestData.manifestJSON(
+            resources: #"["catalog"]"#,
+            extra: #","catalogs":[{"type":"movie","id":"x","name":"X","extra":[{"name":"search"},{"name":"skip"},#
+                + #"{"name":"sort","options":["Latest","Most viewed","Top rated","Longest"]}]},#
+                + #"{"type":"movie","id":"y","name":"Y","extra":[{"name":"search"}]}]"#
+        ))
+        let sorted = try #require(manifest.catalogs.first { $0.id == "x" })
+        #expect(sorted.sortOptions == ["Latest", "Most viewed", "Top rated", "Longest"])
+        #expect(sorted.supportsSearch)
+        let plain = try #require(manifest.catalogs.first { $0.id == "y" })
+        #expect(plain.sortOptions.isEmpty)
+    }
+
     @Test func behaviourHints() throws {
         let manifest = try StremioTestData.manifest(StremioTestData.manifestJSON(
             extra: #","behaviorHints":{"configurable":true,"configurationRequired":true}"#

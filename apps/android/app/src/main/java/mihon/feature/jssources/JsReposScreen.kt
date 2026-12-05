@@ -1,5 +1,6 @@
 package mihon.feature.jssources
 
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import mihon.feature.browse.repos.RepositoryLinkError
 import mihon.feature.media.ui.extensions.MediaSourceGroups
 import mihon.feature.media.ui.library.TextInputDialog
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -55,7 +57,10 @@ import tachiyomi.presentation.core.theme.IosColors
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
-class JsReposViewModel(private val manager: JsExtensionManager) : ViewModel() {
+class JsReposViewModel(
+    private val context: Context,
+    private val manager: JsExtensionManager,
+) : ViewModel() {
     val snackbar = SnackbarHostState()
     val repositories = manager.repositories
 
@@ -67,7 +72,7 @@ class JsReposViewModel(private val manager: JsExtensionManager) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                snackbar.showSnackbar(e.message ?: e.toString())
+                snackbar.showSnackbar(RepositoryLinkError.message(context, e, MR.strings.repo_link_hint_js))
                 onDone(false)
             }
         }

@@ -28,7 +28,11 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import mihon.feature.jssources.FindRepositoriesButton
+import mihon.feature.media.aniyomi.AniyomiExtensionActions
+import mihon.feature.media.aniyomi.AniyomiSourcePreferencesScreen
+import mihon.feature.media.aniyomi.aniyomiExtensionItems
 import mihon.feature.media.jellyfin.ui.MediaServersContent
 import mihon.feature.media.nuvio.ui.NuvioPluginsContent
 import mihon.feature.media.runtime.MediaRepoEntry
@@ -120,7 +124,7 @@ class MediaExtensionsScreen(
                 )
                 when {
                     !state.loaded -> LoadingScreen()
-                    state.sections.isEmpty && state.query.isBlank() -> EmptyScreen(
+                    state.sections.isEmpty && state.anime.isEmpty && state.query.isBlank() -> EmptyScreen(
                         message = stringResource(MR.strings.media_extensions_empty),
                         icon = MaterialSymbols.Rounded.Storage,
                         actions = listOfNotNull(
@@ -151,6 +155,16 @@ class MediaExtensionsScreen(
                         onUpdate = viewModel::update,
                         onUpdateAll = { viewModel.updateAll(state.sections.updates) },
                         onOpen = { navigator.push(MediaSourceSettingsScreen(it.sourceId)) },
+                        animeActions = AniyomiExtensionActions(
+                            install = viewModel::installAnime,
+                            updateAll = viewModel::updateAllAnime,
+                            uninstall = viewModel::uninstallAnime,
+                            trust = viewModel::trustAnime,
+                            open = { extension ->
+                                extension.sources.firstOrNull { it is ConfigurableAnimeSource }
+                                    ?.let { navigator.push(AniyomiSourcePreferencesScreen(it.id)) }
+                            },
+                        ),
                     )
                 }
             }
@@ -178,6 +192,7 @@ private fun SourcesList(
     onUpdate: (MediaRepoEntry) -> Unit,
     onUpdateAll: () -> Unit,
     onOpen: (MediaRepoEntry) -> Unit,
+    animeActions: AniyomiExtensionActions,
 ) {
     val sections = state.sections
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -248,6 +263,7 @@ private fun SourcesList(
                 }
             }
         }
+        aniyomiExtensionItems(state.anime, state.animeSteps, animeActions)
     }
 }
 

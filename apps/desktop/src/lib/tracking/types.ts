@@ -122,6 +122,42 @@ export interface ImportReport {
   listOnly: number;
 }
 
+/** One title of "Import from trackers", merged over the trackers that list it (`yorin_track::import`). */
+export interface ImportItem {
+  key: string;
+  kind: TrackKind;
+  /** The library status it lands in ("Reading", "Plan to watch", …). */
+  bucket: string;
+  title: string;
+  names: string[];
+  coverUrl: string | null;
+  progress: number;
+  ids: [string, string][];
+  links: TrackEntry[];
+}
+
+export interface ImportPreview {
+  items: ImportItem[];
+  failed: string[];
+}
+
+export type ImportOutcome = 'added' | 'linked' | 'notFound';
+
+export interface ImportResult {
+  key: string;
+  title: string;
+  kind: TrackKind;
+  outcome: ImportOutcome;
+  owner: Owner | null;
+  localId: number | null;
+}
+
+export interface ImportProgress {
+  done: number;
+  total: number;
+  title: string;
+}
+
 export interface DashboardItem {
   owner: string;
   localId: number;

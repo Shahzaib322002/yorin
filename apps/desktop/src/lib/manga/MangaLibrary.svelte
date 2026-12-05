@@ -10,11 +10,15 @@
   import ProgressBar from '$lib/ds/components/ProgressBar.svelte';
   import SearchField from '$lib/ds/components/SearchField.svelte';
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
-  import Tabs from '$lib/ds/components/Tabs.svelte';
   import { contextMenu, menuState, type MenuItem } from '$lib/ds/components/contextmenu.svelte';
   import { gridNav } from '$lib/ds/components/gridnav';
   import Page from '$lib/components/Page.svelte';
   import { keys } from '$lib/keys/scopes.svelte';
+  import CategoryView from '$lib/library/CategoryView.svelte';
+  import { toggled, viewFor, visibleCategories as shownCategories } from '$lib/library/layout';
+  import { hiddenCategories } from '$lib/media/library-prefs.svelte';
+  import { settings } from '$lib/settings/settings.svelte';
+  import { downloads } from '$lib/downloads/store.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import { englishMatches, libraryTitle } from '$lib/tracking/titles';
   import CategoriesSheet from './CategoriesSheet.svelte';
@@ -45,6 +49,7 @@
     readerHref,
     setLibraryPrefs,
     smartContext,
+    sources as installedSources,
     updateJob,
   } from './stores.svelte';
 
@@ -55,19 +60,24 @@
   const prefs = $derived(libraryPrefs());
   const filtered = $derived(filterEntries(library.entries, prefs.filters));
   const ctx = $derived(smartContext());
-  // Smart tabs hold the filtered titles; their counts, like the stored tabs', are of the whole library.
-  const smart = $derived(smartTabs(filtered, prefs.smartCategories, ctx));
-  const smartCounts = $derived(
-    new Map(smartTabs(library.entries, prefs.smartCategories, ctx).map((t) => [t.id, t.entries.length])),
-  );
+  // Smart tabs hold the whole library (each tab filters with its own view); counts are of the whole library.
+  const smart = $derived(smartTabs(library.entries, prefs.smartCategories, ctx));
+  const smartCounts = $derived(new Map(smart.map((t) => [t.id, t.entries.length])));
   // Settings › Library › Categories: Default hides while the smart categories show every title in it.
   const hideDefault = $derived(
     defaultCovered(prefs.hideCoveredDefault, filtered, prefs.smartCategories, ctx),
   );
-  const tabs = $derived([
-    ...visibleCategories(library.categories, library.entries).filter((c) => !(hideDefault && c.id === 0)),
-    ...smart.map((t) => ({ id: t.id, name: t.name, sort: 10000, flags: 0 })),
-  ]);
+  // "Show in library" off hides a category (Default and your own here; smart ones keep their own switch).
+  const tabs = $derived(
+    shownCategories(
+      [
+        ...visibleCategories(library.categories, library.entries).filter((c) => !(hideDefault && c.id === 0)),
+        ...smart.map((t) => ({ id: t.id, name: t.name, sort: 10000, flags: 0 })),
+      ].map((c) => ({ ...c, key: String(c.id) })),
+      hiddenCategories('manga'),
+    ),
+  );
+  const layout = $derived(settings.value.categoryLayout);
   const fromUrl = page.url.searchParams.get('category');
   let category = $state<number>(
     fromUrl !== null && fromUrl !== '' ? Number(fromUrl) : libraryPrefs().category,
@@ -121,22 +131,36 @@
   });
 
   const searching = $derived(query.trim().length > 0);
+  // Sections show every category at once: their sort and filters are the library's own.
+  const perCategory = $derived(prefs.perCategory && layout !== 'sections');
+  const baseView = $derived({ sort: prefs.sort, ascending: prefs.ascending, filters: prefs.filters });
+  const view = $derived(viewFor(baseView, perCategory, prefs.views, String(category)));
+  /** One category's titles, filtered and sorted with that category's view. */
+  function itemsOf(id: number) {
+    const v = viewFor(baseView, perCategory, prefs.views, String(id));
+    const st = smart.find((t) => t.id === id);
+    const list = st
+      ? st.entries.filter((e) => filterEntries([e], v.filters).length > 0)
+      : filterEntries(inCategory(library.entries, id), v.filters);
+    return sortEntries(list, v.sort, v.ascending, (e) => libraryTitle(e.title, 'manga'));
+  }
   const items = $derived.by(() => {
     if (searching) {
       const q = query.trim();
       return filterEntries(
         inSearchOrder(library.entries, searchIds ?? [], (e) => englishMatches(e.title, 'manga', q)),
-        prefs.filters,
+        view.filters,
       );
     }
-    return sortEntries(
-      smartTab ? smartTab.entries : filterEntries(inCategory(library.entries, category), prefs.filters),
-      prefs.sort,
-      prefs.ascending,
-      (e) => libraryTitle(e.title, 'manga'),
-    );
+    return itemsOf(category);
   });
-  const filtersOn = $derived(activeFilterCount(prefs.filters));
+  const filtersOn = $derived(activeFilterCount(view.filters));
+  const langOf = $derived(new Map(installedSources.list.map((s) => [String(s.id), s.lang])));
+  const downloadedIds = $derived(prefs.downloadedBadge ? smartContext().downloadedIds : new Set<number>());
+  $effect(() => {
+    if (prefs.downloadedBadge) downloads.start();
+    if (prefs.languageBadge && !installedSources.loaded) void installedSources.load();
+  });
   const selectedSet = $derived(new Set(selected));
   const sources = $derived.by(() => {
     const m: Record<string, string> = {};
@@ -162,10 +186,10 @@
   }
 
   // ── Selection ──
-  function onselect(e: MouseEvent, entry: LibraryEntry, index: number): boolean {
+  function onselect(e: MouseEvent, entry: LibraryEntry, index: number, list = items): boolean {
     if (e.shiftKey && anchor !== null) {
       const ids = range(anchor, index)
-        .map((i) => items[i]?.id)
+        .map((i) => list[i]?.id)
         .filter((x): x is number => x !== undefined);
       selected = [...new Set([...selected, ...ids])];
     } else {
@@ -343,21 +367,7 @@
     />
   {/snippet}
 
-  {#if !searching && tabs.length > 1}
-    <div class="tabs">
-      <Tabs
-        label="Categories"
-        value={String(category)}
-        onchange={(v) => (category = Number(v))}
-        tabs={tabs.map((c) => ({
-          value: String(c.id),
-          label: c.name,
-          count: c.id < 0 ? (smartCounts.get(c.id) ?? 0) : inCategory(library.entries, c.id).length,
-        }))}
-      />
-      <IconButton icon="pencil" label="Edit categories" size="sm" onclick={() => (categoriesOpen = true)} />
-    </div>
-  {:else if searching}
+  {#if searching}
     <p class="t-2 found">
       {searchIds === null ? 'Searching…' : `${plural(items.length, 'title')} in your library`}
     </p>
@@ -391,14 +401,50 @@
         </Button>
       {/snippet}
     </EmptyState>
-  {:else if !items.length}
+  {:else if searching}
+    {@render titles(items)}
+  {:else}
+    <CategoryView
+      categories={tabs.map((c) => ({
+        key: c.key,
+        label: c.name,
+        count: c.id < 0 ? (smartCounts.get(c.id) ?? 0) : inCategory(library.entries, c.id).length,
+      }))}
+      bind:current={() => String(category), (v) => (category = Number(v))}
+      {layout}
+      collapsed={prefs.collapsed}
+      oncollapse={(k) => setLibraryPrefs({ collapsed: toggled(prefs.collapsed, k) })}
+    >
+      {#snippet trailing()}
+        {#if layout === 'title'}
+          <IconButton
+            icon="sliders"
+            label="Filter, sort and display"
+            size="sm"
+            onclick={() => {
+              optionsTab = 'sort';
+              optionsOpen = true;
+            }}
+          />
+        {/if}
+        <IconButton icon="pencil" label="Edit categories" size="sm" onclick={() => (categoriesOpen = true)} />
+      {/snippet}
+      {#snippet body(key)}
+        {@render titles(key === String(category) ? items : itemsOf(Number(key)))}
+      {/snippet}
+    </CategoryView>
+  {/if}
+</Page>
+
+{#snippet titles(items: LibraryEntry[])}
+  {#if !items.length}
     <EmptyState
       icon={searching ? 'search' : filtersOn ? 'filter' : 'library'}
       title={searching
         ? `Nothing matches “${query.trim()}”`
         : filtersOn
           ? 'No titles match the filters'
-          : `Nothing in ${currentName} yet`}
+          : 'Nothing here yet'}
       message={searching
         ? 'Library search looks at titles, authors, artists, genres and descriptions.'
         : filtersOn
@@ -431,7 +477,7 @@
             onclick={(ev) => {
               if (selected.length || ev.metaKey || ev.ctrlKey || ev.shiftKey) {
                 ev.preventDefault();
-                onselect(ev, e, i);
+                onselect(ev, e, i, items);
               }
             }}
             use:contextMenu={() => menu(e)}
@@ -477,17 +523,19 @@
             subtitle={subtitle(e)}
             unread={prefs.unreadBadge ? e.unread : 0}
             source={prefs.sourceBadge ? e.sourceName : undefined}
+            downloaded={prefs.downloadedBadge && downloadedIds.has(e.id)}
+            language={prefs.languageBadge ? langOf.get(e.sourceId) || undefined : undefined}
             {compact}
             selected={selectedSet.has(e.id)}
             selecting={selected.length > 0}
             menu={() => menu(e)}
-            onselect={(ev) => onselect(ev, e, i)}
+            onselect={(ev) => onselect(ev, e, i, items)}
           />
         {/snippet}
       </VirtualGrid>
     </div>
   {/if}
-</Page>
+{/snippet}
 
 <SelectionBar count={selected.length} onclear={clear}>
   <Button
@@ -517,7 +565,13 @@
   </Button>
 </SelectionBar>
 
-<LibraryOptionsSheet bind:open={optionsOpen} bind:tab={optionsTab} {sources} />
+<LibraryOptionsSheet
+  bind:open={optionsOpen}
+  bind:tab={optionsTab}
+  {sources}
+  categoryKey={perCategory ? String(category) : ''}
+  categoryName={currentName}
+/>
 <CategoriesSheet bind:open={categoriesOpen} />
 <CategoryPicker
   bind:open={moveOpen}
@@ -533,15 +587,6 @@
 <style>
   .search {
     width: 280px;
-  }
-  .tabs {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: -6px;
-  }
-  .tabs :global(> :first-child) {
-    min-width: 0;
   }
   .found {
     margin-top: -12px;

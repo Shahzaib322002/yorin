@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen.browse
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,12 +25,15 @@ import mihon.domain.extension.interactor.GetExtensionStores
 import mihon.domain.extension.interactor.RemoveExtensionStore
 import mihon.domain.extension.interactor.UpdateExtensionStores
 import mihon.domain.extension.model.ExtensionStore
+import mihon.feature.browse.repos.RepositoryLinkError
+import tachiyomi.i18n.MR
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class ExtensionStoresViewModel(
+    private val context: Context,
     private val getExtensionStores: GetExtensionStores,
     private val addExtensionStore: AddExtensionStore,
     private val removeExtensionStore: RemoveExtensionStore,
@@ -68,15 +72,16 @@ class ExtensionStoresViewModel(
                     dismissDialog()
                 }
                 .onFailure { throwable ->
+                    val message = RepositoryLinkError.message(context, throwable, MR.strings.repo_link_hint_extensions)
                     dialog.update {
                         when (it) {
                             is ExtensionStoreDialog.Create -> it.copy(
                                 processing = false,
-                                errorMessage = throwable.message ?: "unknown error",
+                                errorMessage = message,
                             )
                             is ExtensionStoreDialog.Confirm -> it.copy(
                                 processing = false,
-                                errorMessage = throwable.message ?: "unknown error",
+                                errorMessage = message,
                             )
                             else -> it
                         }

@@ -693,3 +693,24 @@ fn bench_large_document() {
     );
     assert!(total > 0);
 }
+
+#[test]
+fn edited_html_applies_one_change() {
+    use crate::Edit;
+    let d = doc("<div id=a class=x><p>One</p><span>Two</span></div><p>Three</p>");
+    let div = d.select_first(0, "#a").unwrap().unwrap();
+    let span = d.select_first(0, "span").unwrap().unwrap();
+    let removed = doc(&d.edited_html(span, &Edit::Remove));
+    assert_eq!(removed.text(0), "One Three");
+    let appended = doc(&d.edited_html(div, &Edit::Append("<b>Four</b>".into())));
+    assert_eq!(appended.text(0), "OneTwoFour Three");
+    let prepended = doc(&d.edited_html(div, &Edit::Prepend("<i>Zero</i>".into())));
+    assert_eq!(prepended.text(0), "Zero OneTwo Three");
+    let replaced = doc(&d.edited_html(div, &Edit::ReplaceChildren("new".into())));
+    assert_eq!(replaced.text(0), "new Three");
+    let attrs = doc(&d.edited_html(div, &Edit::SetAttrs(vec![("id".into(), "b".into())])));
+    assert!(attrs.select_first(0, "#b").unwrap().is_some());
+    assert_eq!(attrs.len(), d.len());
+    assert_eq!(d.child_nodes(div).len(), 2);
+    assert_eq!(d.node_kind(span), Some(crate::NodeKind::Element));
+}

@@ -1,3 +1,4 @@
+import MangaCore
 import MangaData
 import SwiftUI
 
@@ -27,6 +28,9 @@ struct LibraryView: View {
     @State private var selection: Set<Int64> = []
     @State private var showingMove = false
     @State private var singleCategory: Int64?
+    /// Which way the last category switch went, for the page's slide.
+    @State private var pageForward = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The smart category being created or edited from a category header.
     @State private var editingSmart: SmartCategory?
     /// The default category's own sort (J2K's `default_manga_order`); the others keep theirs in
@@ -37,10 +41,18 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        let groups = model.groups(preferences: preferences, query: query, defaultSort: defaultSort)
+        let groups = model.groups(
+            preferences: preferences,
+            query: query,
+            defaultSort: defaultSort,
+            hidingCategories: categoryID == nil
+        )
         let narrowed = !query.isEmpty || preferences.libraryFilters().activeCount > 0
-        let tabbed = categoryID == nil && !preferences.showAllCategories && groups.count > 1
-        let selectedTab = singleCategory.flatMap { id in groups.first { $0.id == id }?.id } ?? groups.first?.id
+        let layout = preferences.categoryLayout
+        // One category at a time (Tabs or Title only), swiped between under a pinned header.
+        let paged = categoryID == nil && layout != .sections && groups.count > 1
+        let groupIDs = groups.map(\.id)
+        let selectedTab = LibraryCategoryPaging.selection(singleCategory, current: groupIDs)
         let shown = if let categoryID {
             groups.filter { $0.id == categoryID }
         } else if preferences.showAllCategories {
@@ -73,39 +85,40 @@ struct LibraryView: View {
                     app.referer(sourceID: $0.manga.source)
                 }
             }
-            if tabbed {
-                LibraryCategoryTabs(
-                    groups: groups,
-                    selected: selectedTab,
-                    showCounts: preferences.categoryItemCounts
-                ) { singleCategory = $0 }
-            }
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                ForEach(shown) { group in
-                    let collapsed = categoryID == nil && preferences.showAllCategories
-                        && preferences.collapsedCategories.contains(String(group.id))
+                if paged, let group = shown.first {
                     Section {
-                        if !collapsed {
-                            if group.items.isEmpty {
-                                if !narrowed, !model.items.isEmpty {
-                                    EmptyCategoryNote()
-                                }
-                            } else {
-                                items(group.items)
-                            }
-                        }
+                        page(group, ids: groupIDs, narrowed: narrowed)
                     } header: {
-                        if categoryID == nil, preferences.showAllCategories,
-                           groups.count > 1 || group.id != CategoryRecord.defaultID {
-                            header(group, collapsed: collapsed)
+                        VStack(spacing: 0) {
+                            if layout == .tabs {
+                                LibraryCategoryTabs(
+                                    groups: groups,
+                                    selected: selectedTab,
+                                    showCounts: preferences.categoryItemCounts
+                                ) { select($0, ids: groupIDs) }
+                            }
+                            header(group, collapsed: false, pageIDs: groupIDs)
                         }
+                        .background(palette.background)
                     }
+                } else {
+                    sectionList(shown, groups: groups, narrowed: narrowed)
                 }
             }
             .padding(.bottom, 16)
             // Series leaving or joining a category (removed, read, re-sorted) move into place.
             .motionAnimation(value: shown.map { $0.items.map(\.id) })
             emptyState(groups: groups, narrowed: narrowed)
+        }
+        #if DEBUG
+        .defaultScrollAnchor(LibraryNavDebugSeed.scrolled ? .bottom : nil)
+        #endif
+        .onChange(of: groupIDs) { old, new in
+            // A selected category that disappears hands over to its neighbour.
+            if singleCategory != nil {
+                singleCategory = LibraryCategoryPaging.selection(singleCategory, previous: old, current: new)
+            }
         }
         .themedBackground()
         .searchable(text: $query, prompt: "Search library")
@@ -166,6 +179,64 @@ struct LibraryView: View {
     }
 
     // MARK: Pieces
+
+    /// Category layout Sections: every category in one list with collapsible headers.
+    private func sectionList(_ shown: [LibraryLogic.Group], groups: [LibraryLogic.Group], narrowed: Bool) -> some View {
+        ForEach(shown) { group in
+            let collapsed = categoryID == nil && preferences.showAllCategories
+                && preferences.collapsedCategories.contains(String(group.id))
+            Section {
+                if !collapsed {
+                    if group.items.isEmpty {
+                        if !narrowed, !model.items.isEmpty {
+                            EmptyCategoryNote()
+                        }
+                    } else {
+                        items(group.items)
+                    }
+                }
+            } header: {
+                if categoryID == nil, preferences.showAllCategories,
+                   groups.count > 1 || group.id != CategoryRecord.defaultID {
+                    header(group, collapsed: collapsed)
+                }
+            }
+        }
+    }
+
+    /// Category layouts Tabs and Title only: the selected category's series, swiped left or right to the
+    /// next or previous category.
+    private func page(_ group: LibraryLogic.Group, ids: [Int64], narrowed: Bool) -> some View {
+        VStack(spacing: 0) {
+            if group.items.isEmpty {
+                if !narrowed, !model.items.isEmpty {
+                    EmptyCategoryNote()
+                }
+            } else {
+                items(group.items)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 320, alignment: .top)
+        .id(group.id)
+        .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5,
+                      let next = LibraryCategoryPaging.neighbor(of: group.id, in: ids, step: dx < 0 ? 1 : -1)
+                else { return }
+                select(next, ids: ids)
+            }
+        )
+    }
+
+    private func select(_ id: Int64, ids: [Int64]) {
+        let from = LibraryCategoryPaging.selection(singleCategory, current: ids).flatMap(ids.firstIndex(of:)) ?? 0
+        pageForward = (ids.firstIndex(of: id) ?? 0) >= from
+        Haptics.play(.selection)
+        Motion.animate { singleCategory = id }
+    }
 
     @ViewBuilder
     private func items(_ items: [LibraryManga]) -> some View {
@@ -294,18 +365,22 @@ struct LibraryView: View {
         }
     }
 
-    private func header(_ group: LibraryLogic.Group, collapsed: Bool) -> some View {
-        LibraryCategoryHeader(
+    /// - Parameter pageIDs: the categories swiped between, in the one-at-a-time layouts (no collapsing there).
+    private func header(_ group: LibraryLogic.Group, collapsed: Bool, pageIDs: [Int64]? = nil) -> some View {
+        let collapsible = pageIDs == nil
+        return LibraryCategoryHeader(
             category: group.category,
             count: group.items.count,
             showCount: preferences.categoryItemCounts,
             collapsed: collapsed,
+            collapsible: collapsible,
             sort: LibraryLogic.sortMode(
                 of: group.category,
                 fallback: preferences.librarySortMode,
                 defaultCode: defaultSort
             ),
             toggle: {
+                guard collapsible else { return }
                 let key = String(group.id)
                 Haptics.play(.selection)
                 Motion.animate {
@@ -329,7 +404,14 @@ struct LibraryView: View {
             },
             update: { app.updater.start(app: app, preferences: preferences, categoryID: group.id) },
             editSmart: SmartCategoryStore.shared.category(groupID: group.id).map { smart in { editingSmart = smart } },
-            newSmart: { editingSmart = SmartCategory(name: "", rules: []) }
+            newSmart: { editingSmart = SmartCategory(name: "", rules: []) },
+            page: pageIDs.map { ids in
+                { step in
+                    if let next = LibraryCategoryPaging.neighbor(of: group.id, in: ids, step: step) {
+                        select(next, ids: ids)
+                    }
+                }
+            }
         )
     }
 

@@ -20,6 +20,8 @@ dependencies {
     implementation(libs.injekt)
     implementation(libs.rxJava)
     implementation(libs.jsoup)
+    // Aniyomi's HttpServer, which anime extensions subclass to serve local streams
+    api("org.nanohttpd:nanohttpd:2.3.1")
 
     implementation(libs.androidx.preference)
 

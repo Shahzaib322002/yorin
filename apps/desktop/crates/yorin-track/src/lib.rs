@@ -10,6 +10,7 @@
 pub mod anilist;
 pub mod discover;
 pub mod http;
+pub mod import;
 pub mod kitsu;
 pub mod mal;
 pub mod mangaupdates;
@@ -40,6 +41,9 @@ pub struct ListItem {
     pub kind: Kind,
     pub entry: TrackEntry,
     pub media: SearchHit,
+    /// Other names of the title (romaji, native, synonyms) where the list gives them, for "Import from trackers".
+    #[serde(default)]
+    pub alt_titles: Vec<String>,
 }
 
 pub async fn search(

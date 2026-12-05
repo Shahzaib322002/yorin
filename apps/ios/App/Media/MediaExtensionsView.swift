@@ -1,3 +1,4 @@
+import MangaCore
 import MangaData
 import MediaRuntime
 import SwiftUI
@@ -249,6 +250,9 @@ struct MediaRepositoriesView: View {
     @State private var text = ""
     @State private var adding = false
     @State private var message: String?
+    @State private var refusedKind: RepositoryLinkCheck.Kind?
+    @Environment(\.navigate) private var navigate
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
@@ -268,6 +272,12 @@ struct MediaRepositoriesView: View {
                     }
                 }
                 .disabled(adding || text.isEmpty)
+                if refusedKind == .aniyomi {
+                    Button("Open Add-ons and plugins") {
+                        dismiss()
+                        navigate(.mediaSourcesSection(.addons))
+                    }
+                }
             } header: {
                 Text("Add")
             } footer: {
@@ -317,6 +327,11 @@ struct MediaRepositoriesView: View {
             message = MediaRepoInput.message(problem)
             Haptics.play(.warning)
         case let .success(url):
+            refusedKind = nil
+            if let kind = RepositoryLinkCheck.kind(url: url.absoluteString) {
+                refuse(kind)
+                return
+            }
             adding = true
             message = nil
             Task {
@@ -329,12 +344,29 @@ struct MediaRepositoriesView: View {
                     Haptics.play(.success)
                     await load()
                     onChange()
-                } catch {
+                } catch let error as URLError {
                     message = error.localizedDescription
                     Haptics.play(.failure)
+                } catch {
+                    await refuse(RepositoryLinkCheck.kind(url: url.absoluteString, body: Self.body(of: url)))
                 }
             }
         }
+    }
+
+    /// Explains why the link can't be added.
+    private func refuse(_ kind: RepositoryLinkCheck.Kind) {
+        refusedKind = kind
+        message = RepositoryLinkCheck.message(kind, field: .media)
+        Haptics.play(.failure)
+    }
+
+    /// What the link serves, fetched again to explain a failed add; nil for an error status.
+    private static func body(of url: URL) async -> Data? {
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? true
+        else { return nil }
+        return data
     }
 
     private func remove(_ repo: MediaSourceRepoRecordSummary) {

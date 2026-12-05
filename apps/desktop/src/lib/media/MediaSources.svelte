@@ -12,6 +12,7 @@
   import Skeleton from '$lib/ds/components/Skeleton.svelte';
   import Toggle from '$lib/ds/components/Toggle.svelte';
   import FindRepositories from '$lib/components/FindRepositories.svelte';
+  import { explainRepoFailure, repoLinkKind, repoLinkMessage, type RepoLinkKind } from '$lib/repoLink';
   import Page from '$lib/components/Page.svelte';
   import ConfirmSheet from '$lib/manga/ConfirmSheet.svelte';
   import SourceIcon from '$lib/manga/SourceIcon.svelte';
@@ -123,6 +124,7 @@
   // Repos
   let repoUrl = $state('');
   let repoError = $state<string | null>(null);
+  let repoErrorKind = $state<RepoLinkKind | null>(null);
 
   // Plugins (Nuvio- and SkyStream-format repositories)
   let plugins = $state<PluginRepo[] | null>(null);
@@ -171,9 +173,11 @@
 
   async function previewPlugins() {
     if (!pluginLink.trim()) return;
-    pluginBusy = true;
-    pluginError = null;
     pluginPreview = null;
+    const known = repoLinkKind(pluginLink);
+    pluginError = known && repoLinkMessage(known, 'plugins');
+    if (known) return;
+    pluginBusy = true;
     try {
       pluginPreview = await mediaApi.previewPluginRepo(pluginLink);
     } catch (e) {
@@ -480,12 +484,18 @@
 
   async function addRepo() {
     repoError = null;
+    const link = repoUrl.trim();
+    repoErrorKind = repoLinkKind(link);
+    if (repoErrorKind) {
+      repoError = repoLinkMessage(repoErrorKind, 'media');
+      return;
+    }
     try {
-      await mediaApi.addRepo(repoUrl.trim());
+      await mediaApi.addRepo(link);
       repoUrl = '';
       await Promise.all([loadRepos(), loadExts()]);
     } catch (e) {
-      repoError = errorText(e);
+      ({ kind: repoErrorKind, text: repoError } = explainRepoFailure(link, 'media', e));
     }
   }
 </script>
@@ -1013,7 +1023,14 @@
         <input bind:value={repoUrl} placeholder="https://…/media.json" aria-label="Repository link" />
         <Button type="submit" disabled={!repoUrl.trim()}>Add</Button>
       </form>
-      {#if repoError}<p class="err">{repoError}</p>{/if}
+      {#if repoError}
+        <p class="err">
+          {repoError}
+          {#if repoErrorKind === 'aniyomi'}
+            <Button onclick={() => (tab = 'addons')}>Open Add-ons</Button>
+          {/if}
+        </p>
+      {/if}
       <p class="foot">
         Third-party repositories are not checked by Yorin. Sources from Zangetsu repositories are marked
         Unverified.

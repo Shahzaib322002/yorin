@@ -470,9 +470,11 @@ async fn run_chapter<R: Runtime>(
     };
     let source_id: i64 = manga.source_id.parse().unwrap_or(-1);
     // A Suwayomi server's source, or an installed extension's.
-    let (source_name, source_lang, extension) = match state.suwayomi.lookup(source_id) {
-        Some((_, s)) => (s.name, s.lang, None),
-        None => {
+    let aidoku = state.aidoku.get(source_id);
+    let (source_name, source_lang, extension) = match (state.suwayomi.lookup(source_id), &aidoku) {
+        (Some((_, s)), _) => (s.name, s.lang, None),
+        (None, Some(s)) => (s.name.clone(), s.lang.clone(), None),
+        (None, None) => {
             let (ext, idx) = state.source(source_id)?;
             let info = ext.ext.sources[idx].info.clone();
             (info.name, info.lang, Some((ext, idx)))
@@ -499,6 +501,7 @@ async fn run_chapter<R: Runtime>(
     };
     let pages = match &extension {
         Some((ext, idx)) => retry(cancel, || async { Ok(ext.ext.page_list(*idx, &sc).await?) }).await?,
+        None if aidoku.is_some() => retry(cancel, || crate::manga::aidoku::pages(state, source_id, &sc)).await?,
         None => retry(cancel, || crate::manga::suwayomi::pages(state, source_id, &chapter.url)).await?,
     };
     if pages.is_empty() {

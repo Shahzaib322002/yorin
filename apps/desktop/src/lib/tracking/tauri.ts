@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { commands } from '$lib/ipc/bindings';
 import type { TrackingApi } from './api';
-import type { LoginEvent, TrackToast } from './types';
+import type { ImportProgress, LoginEvent, TrackToast } from './types';
 
 const cast = <T>(p: Promise<unknown>) => p as Promise<T>;
 const done = async (p: Promise<unknown>) => void (await p);
@@ -29,6 +29,9 @@ export const tauriTrackingApi: TrackingApi = {
   catchUp: (o, id, p) => cast(commands.trackCatchUp(o, id, p)),
   importLibrary: (t) => cast(commands.trackLibraryImport(t)),
   dashboard: () => cast(commands.trackingDashboard()),
+  importPreview: () => cast(commands.trackerImportPreview()),
+  importRun: (items, sourceIds) => cast(commands.trackerImportRun(any(items), sourceIds)),
+  onImportProgress: (fn) => listen<ImportProgress>('tracker-import-progress', (e) => fn(e.payload)),
 
   discoverRows: (mode) => cast(commands.discoverRows(mode)),
   schedule: (from, days) => cast(commands.discoverSchedule(from, days)),

@@ -61,18 +61,37 @@ class ExtensionInstaller(
     fun downloadAndInstall(
         extension: Extension.Available,
         isUpdateForPrivatelyInstalled: Boolean = false,
+    ): Flow<InstallStep> = downloadAndInstall(
+        pkgName = extension.pkgName,
+        apkUrl = extension.apkUrl,
+        storeName = extension.store.name,
+        signingKeys = setOf(extension.store.signingKey),
+        isUpdateForPrivatelyInstalled = isUpdateForPrivatelyInstalled,
+    )
+
+    /**
+     * Downloads [apkUrl] and installs it once it's signed with one of [signingKeys]. [allowPrivate] is false for
+     * Aniyomi anime extensions: the private folder belongs to the manga loader, so they always go to the system.
+     */
+    fun downloadAndInstall(
+        pkgName: String,
+        apkUrl: String,
+        storeName: String,
+        signingKeys: Set<String>,
+        isUpdateForPrivatelyInstalled: Boolean = false,
+        allowPrivate: Boolean = true,
     ): Flow<InstallStep> {
-        val downloadId = extension.pkgName.hashCode().toLong()
-        cancelInstall(extension.pkgName)
+        val downloadId = pkgName.hashCode().toLong()
+        cancelInstall(pkgName)
 
         val step = MutableStateFlow<InstallStep>(InstallStep.Pending)
         activeSteps[downloadId] = step
 
         val job = scope.launch {
-            val tmpFile = File(context.cacheDir, "extension_${extension.pkgName}.apk")
+            val tmpFile = File(context.cacheDir, "extension_$pkgName.apk")
             try {
                 step.value = InstallStep.Downloading
-                val request = Request.Builder().url(extension.apkUrl).build()
+                val request = Request.Builder().url(apkUrl).build()
                 httpClient.newCall(request).await().use { response ->
                     if (!response.isSuccessful) {
                         throw Exception("Failed to download extension")
@@ -89,15 +108,21 @@ class ExtensionInstaller(
 
                 // The store's index names the apk, but nothing ties what's served there to the store's key
                 val packageInfo = ExtensionLoader.getArchivePackageInfo(context, tmpFile)
-                    ?.takeIf { extension.store.signingKey in ExtensionLoader.getSignatures(it).orEmpty() }
+                    ?.takeIf { info -> ExtensionLoader.getSignatures(info).orEmpty().any { it in signingKeys } }
                 if (packageInfo == null) {
                     tmpFile.delete()
-                    throw Exception("Extension isn't signed with the key of ${extension.store.name}")
+                    throw Exception("Extension isn't signed with the key of $storeName")
                 }
 
                 ensureActive()
                 step.value = InstallStep.Installing
-                installApk(downloadId, tmpFile, packageInfo, isUpdateForPrivatelyInstalled)
+                installApk(
+                    downloadId,
+                    tmpFile,
+                    packageInfo,
+                    isUpdateForPrivatelyInstalled && allowPrivate,
+                    allowPrivate,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.INFO, e)
@@ -105,11 +130,11 @@ class ExtensionInstaller(
             }
         }
 
-        activeJobs[extension.pkgName] = job
+        activeJobs[pkgName] = job
 
         return step.asStateFlow()
             .onCompletion {
-                activeJobs.remove(extension.pkgName)
+                activeJobs.remove(pkgName)
                 activeSteps.remove(downloadId)
                 job.cancel()
             }
@@ -127,13 +152,17 @@ class ExtensionInstaller(
         tempFile: File,
         packageInfo: PackageInfo,
         isUpdateForPrivatelyInstalled: Boolean = false,
+        allowPrivate: Boolean = true,
     ) {
         if (isUpdateForPrivatelyInstalled) {
             installApkPrivately(downloadId, tempFile, packageInfo)
             return
         }
 
-        when (val installer = extensionInstaller.get()) {
+        val installer = extensionInstaller.get()
+            .takeIf { allowPrivate || it != BasePreferences.ExtensionInstaller.PRIVATE }
+            ?: BasePreferences.ExtensionInstaller.PACKAGEINSTALLER
+        when (installer) {
             BasePreferences.ExtensionInstaller.LEGACY -> {
                 val intent = Intent(context, ExtensionInstallActivity::class.java)
                     .setDataAndType(tempFile.getUriCompat(context), APK_MIME)

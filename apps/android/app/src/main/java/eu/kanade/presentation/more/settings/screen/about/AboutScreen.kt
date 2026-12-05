@@ -170,6 +170,14 @@ object AboutScreen : Screen() {
 
                 item {
                     TextPreferenceWidget(
+                        title = "Aniyomi extension support (Apache-2.0)",
+                        subtitle = "Anime extensions run on Aniyomi's extension API and loader.",
+                        onPreferenceClick = { uriHandler.openUri("https://github.com/aniyomiorg/aniyomi") },
+                    )
+                }
+
+                item {
+                    TextPreferenceWidget(
                         title = stringResource(MR.strings.privacy_policy),
                         onPreferenceClick = { uriHandler.openUri(Constants.URL_PRIVACY) },
                     )

@@ -58,7 +58,6 @@ import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.ConfigurableSource
-import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.util.view.setIncognito
 import kotlinx.coroutines.Dispatchers
@@ -75,52 +74,71 @@ class SourcePreferencesScreen(val sourceId: Long) : Screen() {
     @Composable
     override fun Content() {
         val context = LocalContext.current
-        val navigator = LocalNavigator.currentOrThrow
-
-        // The preferences are made anew after a configuration change, so an open dialog is restored by key
-        var savedDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
-
-        val screen by produceState<ExtensionPreferenceScreen?>(initialValue = null) {
+        SourcePreferencesContent {
             val source = context.appGraph.sourceManager.getOrStub(sourceId)
             // Reading a value loads the file, which shouldn't happen on the main thread
             val sourcePreferences = (source as? ConfigurableSource)?.let {
                 withContext(Dispatchers.IO) { it.sourcePreferences().apply { all } }
             }
-            value = ExtensionPreferenceScreen(context, source, sourcePreferences, savedDialogKey)
-        }
-
-        val preferenceScreen = screen
-        if (preferenceScreen == null) {
-            LoadingScreen()
-            return
-        }
-
-        DisposableEffect(preferenceScreen) {
-            onDispose { preferenceScreen.dispose() }
-        }
-        SideEffect { savedDialogKey = preferenceScreen.dialogPreference?.key }
-
-        Scaffold(
-            topBar = {
-                AppBar(
-                    title = preferenceScreen.title,
-                    navigateUp = navigator::pop,
-                    scrollBehavior = it,
-                )
-            },
-        ) { contentPadding ->
-            val items = remember(preferenceScreen.version) { preferenceScreen.items() }
-            ScrollbarLazyColumn(contentPadding = contentPadding) {
-                items(items) { PreferenceRow(it) }
+            PreferenceSource(source.toString(), sourcePreferences) {
+                (source as? ConfigurableSource)?.setupPreferenceScreen(it)
             }
         }
+    }
+}
 
-        preferenceScreen.dialogPreference?.let {
-            PreferenceDialog(
-                preference = it,
-                onDismissRequest = { preferenceScreen.dialogPreference = null },
+/** A source's own preference screen: its [title], the [preferences] it stores into, and how it fills the screen. */
+class PreferenceSource(
+    val title: String,
+    val preferences: SharedPreferences?,
+    val setup: (PreferenceScreen) -> Unit,
+)
+
+/** Draws the preference screen [load] describes; shared by manga and Aniyomi anime sources. */
+@Composable
+fun SourcePreferencesContent(load: suspend () -> PreferenceSource) {
+    val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
+
+    // The preferences are made anew after a configuration change, so an open dialog is restored by key
+    var savedDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val screen by produceState<ExtensionPreferenceScreen?>(initialValue = null) {
+        val source = load()
+        value = ExtensionPreferenceScreen(context, source, savedDialogKey)
+    }
+
+    val preferenceScreen = screen
+    if (preferenceScreen == null) {
+        LoadingScreen()
+        return
+    }
+
+    DisposableEffect(preferenceScreen) {
+        onDispose { preferenceScreen.dispose() }
+    }
+    SideEffect { savedDialogKey = preferenceScreen.dialogPreference?.key }
+
+    Scaffold(
+        topBar = {
+            AppBar(
+                title = preferenceScreen.title,
+                navigateUp = navigator::pop,
+                scrollBehavior = it,
             )
+        },
+    ) { contentPadding ->
+        val items = remember(preferenceScreen.version) { preferenceScreen.items() }
+        ScrollbarLazyColumn(contentPadding = contentPadding) {
+            items(items) { PreferenceRow(it) }
         }
+    }
+
+    preferenceScreen.dialogPreference?.let {
+        PreferenceDialog(
+            preference = it,
+            onDismissRequest = { preferenceScreen.dialogPreference = null },
+        )
     }
 }
 
@@ -132,11 +150,10 @@ class SourcePreferencesScreen(val sourceId: Long) : Screen() {
 @SuppressLint("RestrictedApi")
 private class ExtensionPreferenceScreen(
     context: Context,
-    source: Source,
-    sourcePreferences: SharedPreferences?,
+    source: PreferenceSource,
     dialogKey: String?,
 ) {
-    val title = source.toString()
+    val title = source.title
 
     // Bumped on every change the library would rebind a preference's view for
     var version by mutableIntStateOf(0)
@@ -148,13 +165,13 @@ private class ExtensionPreferenceScreen(
 
     init {
         val preferenceManager = PreferenceManager(context)
-        if (sourcePreferences != null) {
-            preferenceManager.preferenceDataStore = SharedPreferencesDataStore(sourcePreferences)
+        if (source.preferences != null) {
+            preferenceManager.preferenceDataStore = SharedPreferencesDataStore(source.preferences)
         }
         preferenceManager.setOnDisplayPreferenceDialogListener { dialogPreference = it as? DialogPreference }
 
         screen = preferenceManager.createPreferenceScreen(context)
-        (source as? ConfigurableSource)?.setupPreferenceScreen(screen)
+        source.setup(screen)
         preferenceManager.setPreferences(screen)
         screen.onAttached()
         observe(screen)

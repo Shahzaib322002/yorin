@@ -3,7 +3,11 @@ import type {
   Dashboard,
   DiscoverCard,
   DiscoverRow,
+  ImportItem,
+  ImportPreview,
+  ImportProgress,
   ImportReport,
+  ImportResult,
   LoginEvent,
   LoginStart,
   Owner,
@@ -40,6 +44,11 @@ export interface TrackingApi {
   catchUp(owner: Owner, localId: number, progress: number): Promise<number>;
   importLibrary(tracker: TrackerId): Promise<ImportReport>;
   dashboard(): Promise<Dashboard>;
+  /** "Import from trackers": every logged-in tracker's lists, merged per title. */
+  importPreview(): Promise<ImportPreview>;
+  /** Imports `items`; manga are searched in `sourceIds`, in that order. Progress through `onImportProgress`. */
+  importRun(items: ImportItem[], sourceIds: string[]): Promise<ImportResult[]>;
+  onImportProgress(listener: (p: ImportProgress) => void): Promise<() => void>;
 
   discoverRows(mode: string): Promise<DiscoverRow[]>;
   schedule(from: number, days: number): Promise<AiringSlot[]>;

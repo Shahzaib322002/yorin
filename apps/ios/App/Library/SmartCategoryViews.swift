@@ -14,7 +14,7 @@ struct SmartCategoriesView: View {
     var body: some View {
         @Bindable var store = store
         List {
-            CategoriesEditor(categories: categories)
+            CategoriesEditor(categories: categories, showsVisibility: true)
             Section {
                 ForEach(store.categories) { category in
                     SmartCategoryRow(category: category) { editing = category }

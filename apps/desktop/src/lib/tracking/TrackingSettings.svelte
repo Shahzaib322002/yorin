@@ -6,6 +6,7 @@
   import ListRow from '$lib/ds/components/ListRow.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import TrackerLogin from './TrackerLogin.svelte';
+  import TrackerImport from './TrackerImport.svelte';
   import TrackerMark from './TrackerMark.svelte';
   import { trackingApi } from './index';
   import type { TrackerInfo } from './types';
@@ -19,6 +20,7 @@
   let tmdbSet = $state(false);
   let tmdbKey = $state('');
   let importing = $state<string | null>(null);
+  let importOpen = $state(false);
 
   const load = async () => {
     accounts = await trackingApi.accounts();
@@ -124,6 +126,17 @@
 
 {#if accounts.some((a) => a.loggedIn)}
   <Group
+    header="Import from trackers"
+    footer="Adds the titles on your lists that aren't in your library yet, into their status with your progress marked: manga from the first of your sources that has them. Titles already in your library are only linked; nothing is removed."
+  >
+    <ListRow title="Import from trackers" subtitle="Preview your lists, then pick what to add">
+      {#snippet trailing()}
+        <Button size="sm" variant="secondary" onclick={() => (importOpen = true)}>Import…</Button>
+      {/snippet}
+    </ListRow>
+  </Group>
+
+  <Group
     header="Track your library"
     footer="Links titles in your library to the matching entries on your list. Only confident matches link; the rest you can match from their page."
   >
@@ -175,6 +188,7 @@
   </ListRow>
 </Group>
 
+<TrackerImport bind:open={importOpen} />
 <TrackerLogin tracker={login} onclose={() => (login = null)} onloggedin={() => void load()} />
 
 <style>

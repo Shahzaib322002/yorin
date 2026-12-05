@@ -5,11 +5,21 @@
   import Sheet from '$lib/ds/components/Sheet.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import { mediaApi } from './index';
+  import {
+    explicitStatus,
+    isStatusCategory,
+    sectionCategories,
+    statusNames,
+    type CategoryChange,
+    type MediaSection,
+    type MediaStatusName,
+  } from './library-view';
   import type { MediaCategory } from './types';
 
   /**
-   * The media categories sheet: three-state boxes when several titles are picked (a dash = only some have it;
-   * untouched dashes are left alone), "New category", changes applied on Save.
+   * The media categories sheet: one status (or Automatic: progress decides), then the library's own categories as
+   * three-state boxes when several titles are picked (a dash = only some have it; untouched dashes and a status left
+   * alone stay as they are), "New category", changes applied on Save.
    */
   let {
     open = $bindable(false),
@@ -17,13 +27,16 @@
     action = 'Save',
     /** The category ids each picked title has now (one array per title). */
     current = [],
+    section,
     onsave,
   }: {
     open?: boolean;
     title?: string;
     action?: string;
     current?: number[][];
-    onsave: (categoryIdsPerTitle: (old: number[]) => number[]) => void;
+    /** The library the titles are in: only its own and the shared categories show, and new ones go there. */
+    section?: MediaSection;
+    onsave: (change: CategoryChange) => void;
   } = $props();
 
   let cats = $state<MediaCategory[]>([]);
@@ -31,12 +44,19 @@
   let picks = $state<Record<number, 'on' | 'off' | 'some'>>({});
   let touched = $state<Set<number>>(new Set());
   let name = $state('');
+  /** The picked status: a name, null for Automatic, undefined while the titles differ and nothing was picked. */
+  let status = $state<MediaStatusName | null | undefined>(undefined);
+  let statusTouched = $state(false);
 
   $effect(() => {
     if (!open) return;
     name = '';
     touched = new Set();
-    void mediaApi.categories().then((c) => {
+    statusTouched = false;
+    void mediaApi.categories().then((all) => {
+      const st = current.map((ids) => explicitStatus(ids, all));
+      status = st.length && st.every((x) => x === st[0]) ? st[0] : undefined;
+      const c = section ? sectionCategories(all, section) : all.filter((x) => !isStatusCategory(x));
       cats = c;
       const next: Record<number, 'on' | 'off' | 'some'> = {};
       for (const cat of c) {
@@ -56,7 +76,7 @@
     const n = name.trim();
     if (!n) return;
     try {
-      const c = await mediaApi.createCategory(n);
+      const c = await mediaApi.createCategory(n, section ?? null);
       cats = [...cats, c];
       picks = { ...picks, [c.id]: 'on' };
       touched = new Set([...touched, c.id]);
@@ -70,13 +90,10 @@
     open = false;
     const snapshot = { ...picks };
     const changed = [...touched];
-    onsave((old) => {
-      let ids = [...old];
-      for (const id of changed) {
-        ids = ids.filter((x) => x !== id);
-        if (snapshot[id] === 'on') ids.push(id);
-      }
-      return ids;
+    onsave({
+      ...(statusTouched ? { status: status ?? null } : {}),
+      add: changed.filter((id) => snapshot[id] === 'on'),
+      remove: changed.filter((id) => snapshot[id] !== 'on'),
     });
   }
 </script>
@@ -84,6 +101,24 @@
 <Sheet bind:open label={title} width={420}>
   <div class="c">
     <h2 class="t-title3">{title}</h2>
+    <div class="statuses" role="radiogroup" aria-label="Status">
+      {#each [...statusNames, null] as s (s ?? 'auto')}
+        <button
+          type="button"
+          role="radio"
+          class="st"
+          class:on={status === s}
+          aria-checked={status === s}
+          title={s ? undefined : 'No status of its own: what you watched decides'}
+          onclick={() => {
+            status = s;
+            statusTouched = true;
+          }}
+        >
+          {s ?? 'Automatic'}
+        </button>
+      {/each}
+    </div>
     <div class="list">
       {#each cats as c (c.id)}
         {@const s = picks[c.id] ?? 'off'}
@@ -104,7 +139,7 @@
           <span class="lbl">{c.name}</span>
         </button>
       {:else}
-        <p class="t-2 empty">No categories yet.</p>
+        <p class="t-2 empty">No categories of your own yet.</p>
       {/each}
     </div>
     <form
@@ -130,6 +165,27 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .statuses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .st {
+    height: 30px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-fill);
+    font-size: 13px;
+    color: var(--color-text);
+  }
+  .st:hover {
+    background: var(--color-hover);
+  }
+  .st.on {
+    background: var(--mode-accent, var(--color-primary));
+    color: var(--mode-on, #fff);
   }
   .list {
     display: flex;

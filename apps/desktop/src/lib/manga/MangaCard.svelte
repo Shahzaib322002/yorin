@@ -16,6 +16,8 @@
     unread = 0,
     source,
     serverBadge,
+    downloaded = false,
+    language,
     inLibrary = false,
     compact = false,
     selected = false,
@@ -32,6 +34,10 @@
     source?: string;
     /** A title from one of your servers: the server type's icon in the top right corner, its name as the label. */
     serverBadge?: { icon: string; label: string };
+    /** A download mark (bottom left): something of it is downloaded. */
+    downloaded?: boolean;
+    /** A short language tag beside it (EN, SUB, DUB). */
+    language?: string;
     inLibrary?: boolean;
     compact?: boolean;
     selected?: boolean;
@@ -76,6 +82,14 @@
       >
         <Icon name={serverBadge.icon} size={12} stroke={2.2} />
       </span>{/if}
+    {#if downloaded || language}
+      <div class="foot" class:raised={compact}>
+        {#if downloaded}<span class="b dl" role="img" title="Downloaded" aria-label="Downloaded">
+            <Icon name="download" size={11} stroke={2.6} />
+          </span>{/if}
+        {#if language}<span class="b lang">{language}</span>{/if}
+      </div>
+    {/if}
     {#if compact}
       <span class="overlay"><span class="name clamp-2">{title}</span></span>
     {/if}
@@ -143,6 +157,30 @@
     font-size: 11px;
     font-weight: 700;
     line-height: 1;
+  }
+  .foot {
+    position: absolute;
+    left: 7px;
+    bottom: 7px;
+    z-index: 1;
+    display: flex;
+    gap: 4px;
+  }
+  .foot.raised {
+    bottom: auto;
+    top: 31px;
+  }
+  .dl {
+    padding: 0;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+  }
+  .lang {
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .unread {
     background: var(--mode-accent, var(--color-primary));

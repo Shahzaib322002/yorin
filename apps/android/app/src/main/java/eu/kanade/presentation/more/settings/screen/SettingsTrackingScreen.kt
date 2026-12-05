@@ -63,6 +63,7 @@ import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.feature.media.tracking.TrackingUpdateMode
 import mihon.feature.media.tracking.tv.ui.tvTrackingPreferences
+import mihon.feature.trackerimport.TrackerImportScreen
 import mihon.feature.tracklibrary.TrackLibraryScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -166,6 +167,11 @@ object SettingsTrackingScreen : SearchableSettings {
                 title = stringResource(MR.strings.track_library_title),
                 subtitle = stringResource(MR.strings.track_library_summary),
                 onClick = { navigator.push(TrackLibraryScreen()) },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.tracker_import_title),
+                subtitle = stringResource(MR.strings.tracker_import_summary_pref),
+                onClick = { navigator.push(TrackerImportScreen()) },
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = trackPreferences.autoUpdateTrack,

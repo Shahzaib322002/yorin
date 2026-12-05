@@ -49,6 +49,8 @@ class SmartCategoryActions(
     val onAdd: () -> Unit,
     val onEdit: (SmartCategory) -> Unit,
     val onToggleShown: (SmartCategory, Boolean) -> Unit,
+    /** A stored category's ID, Default's being 0, and whether it shows in the library. */
+    val onToggleCategoryShown: (Long, Boolean) -> Unit,
     val onMove: (from: Int, to: Int) -> Unit,
     val onToggleHideCoveredDefault: (Boolean) -> Unit,
 )
@@ -165,6 +167,8 @@ private fun CategoryContent(
                         category = category,
                         onRename = { onClickRename(category) },
                         onDelete = { onClickDelete(category) },
+                        shown = smart?.let { category.id !in it.hiddenCategoryIds },
+                        onToggleShown = { smartActions?.onToggleCategoryShown(category.id, it) },
                         modifier = Modifier.groupedRow(index, categoriesState.size),
                     )
                 }
@@ -210,6 +214,12 @@ private fun CategoryContent(
             GroupedSectionFooter(stringResource(MR.strings.smart_categories_footer))
             Spacer(Modifier.height(8.dp))
             GroupedSection(footer = stringResource(MR.strings.hide_covered_default_info)) {
+                GroupedSwitchRow(
+                    title = stringResource(MR.strings.show_default_category),
+                    checked = Category.UNCATEGORIZED_ID !in smart.hiddenCategoryIds,
+                    onCheckedChange = { smartActions.onToggleCategoryShown(Category.UNCATEGORIZED_ID, it) },
+                )
+                GroupedSeparator()
                 GroupedSwitchRow(
                     title = stringResource(MR.strings.hide_covered_default),
                     checked = smart.hideCoveredDefault,

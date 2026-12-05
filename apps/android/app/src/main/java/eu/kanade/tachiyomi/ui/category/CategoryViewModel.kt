@@ -22,9 +22,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import mihon.feature.library.LibraryExtrasPreferences
 import mihon.feature.library.SmartCategory
 import mihon.feature.library.SmartCategoryPreferences
 import mihon.feature.library.SmartRule
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.DeleteCategory
 import tachiyomi.domain.category.interactor.GetCategories
@@ -46,6 +48,7 @@ class CategoryViewModel(
     private val reorderCategory: ReorderCategory,
     private val renameCategory: RenameCategory,
     private val smartCategories: SmartCategoryPreferences,
+    private val extrasPreferences: LibraryExtrasPreferences,
     private val sourceManager: SourceManager,
 ) : ViewModel() {
 
@@ -57,7 +60,8 @@ class CategoryViewModel(
     private val smart = combine(
         smartCategories.changes(),
         smartCategories.hideCoveredDefault.changes(),
-    ) { categories, hideCoveredDefault ->
+        extrasPreferences.hiddenCategories.changes(),
+    ) { categories, hideCoveredDefault, hiddenIds ->
         val sourceIds = categories.flatMap { it.rules }
             .filter { it.kind == SmartRule.Kind.SourceIs }
             .map { it.value }
@@ -66,6 +70,7 @@ class CategoryViewModel(
             categories = categories,
             sourceNames = sourceIds.associateWith { sourceManager.getOrStub(it).name },
             hideCoveredDefault = hideCoveredDefault,
+            hiddenCategoryIds = hiddenIds.mapNotNullTo(HashSet()) { it.toLongOrNull() },
         )
     }
 
@@ -121,6 +126,11 @@ class CategoryViewModel(
 
     fun setSmartShown(category: SmartCategory, shown: Boolean) = smartCategories.setHidden(category.id, !shown)
 
+    fun setCategoryShown(categoryId: Long, shown: Boolean) {
+        val id = categoryId.toString()
+        extrasPreferences.hiddenCategories.getAndSet { if (shown) it - id else it + id }
+    }
+
     fun moveSmart(from: Int, to: Int) = smartCategories.move(from, to)
 
     fun setHideCoveredDefault(hide: Boolean) = smartCategories.hideCoveredDefault.set(hide)
@@ -168,4 +178,6 @@ data class SmartSection(
     val categories: List<SmartCategory>,
     val sourceNames: Map<Long, String>,
     val hideCoveredDefault: Boolean,
+    /** Stored categories, Default (0) included, left out of the library. */
+    val hiddenCategoryIds: Set<Long> = emptySet(),
 )

@@ -49,6 +49,8 @@ import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
 import mihon.feature.common.utils.seriesKey
+import mihon.feature.library.CategoryLayout
+import mihon.feature.library.CategoryPaging
 import mihon.feature.library.LibraryExtrasPreferences
 import mihon.feature.library.LibraryInsights
 import mihon.feature.library.SmartCategory
@@ -132,8 +134,11 @@ class LibraryViewModel(
         libraryPreferences.categoryTabs.changes(),
         libraryPreferences.categoryNumberOfItems.changes(),
         libraryPreferences.showContinueReadingButton.changes(),
-        ::DisplayPreferences,
-    )
+        extrasPreferences.categoryLayout.changes(),
+        extrasPreferences.hiddenCategories.changes(),
+    ) { tabs, count, continueButton, layout, hidden ->
+        DisplayPreferences(tabs, count, continueButton, layout, hidden.mapNotNullTo(HashSet()) { it.toLongOrNull() })
+    }
 
     private val hasActiveFilters = combine(
         getLibraryItemPreferencesFlow(),
@@ -231,10 +236,14 @@ class LibraryViewModel(
             showCategoryTabs = display.showCategoryTabs,
             showMangaCount = display.showMangaCount,
             showMangaContinueButton = display.showMangaContinueButton,
+            categoryLayout = display.categoryLayout,
             dialog = dialog,
             libraryData = library?.data ?: LibraryData(),
             activeCategoryIndex = activeCategoryIndex,
-            groupedFavorites = library?.groupedFavorites.orEmpty(),
+            groupedFavorites = library?.groupedFavorites.orEmpty().let { grouped ->
+                val shown = CategoryPaging.visible(grouped.keys.toList(), display.hiddenCategoryIds) { it.id }.toSet()
+                grouped.filterKeys { it in shown }
+            },
         )
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
@@ -243,6 +252,8 @@ class LibraryViewModel(
         val showCategoryTabs: Boolean,
         val showMangaCount: Boolean,
         val showMangaContinueButton: Boolean,
+        val categoryLayout: CategoryLayout,
+        val hiddenCategoryIds: Set<Long>,
     )
 
     private data class Library(
@@ -731,8 +742,9 @@ class LibraryViewModel(
         return state.getItemsForCategoryId(state.activeCategory?.id).randomOrNull()
     }
 
-    fun showSettingsDialog() {
-        dialog.update { Dialog.SettingsSheet }
+    /** [page]: 0 filter, 1 sort, 2 display. */
+    fun showSettingsDialog(page: Int = 0) {
+        dialog.update { Dialog.SettingsSheet(page) }
     }
 
     private data class LastSelection(val categoryId: Long, val mangaId: Long)
@@ -867,7 +879,7 @@ class LibraryViewModel(
     }
 
     sealed interface Dialog {
-        data object SettingsSheet : Dialog
+        data class SettingsSheet(val page: Int = 0) : Dialog
         data class ChangeCategory(
             val manga: List<Manga>,
             val initialSelection: List<CheckboxState<Category>>,
@@ -915,6 +927,7 @@ class LibraryViewModel(
         val showCategoryTabs: Boolean = false,
         val showMangaCount: Boolean = false,
         val showMangaContinueButton: Boolean = false,
+        val categoryLayout: CategoryLayout = CategoryLayout.Tabs,
         val dialog: Dialog? = null,
         val libraryData: LibraryData = LibraryData(),
         private val activeCategoryIndex: Int = 0,
@@ -958,10 +971,12 @@ class LibraryViewModel(
             val categoryName = category.let {
                 if (it.isSystemCategory) defaultCategoryTitle else it.name
             }
-            val title = if (showCategoryTabs) defaultTitle else categoryName
+            // Only the tab layout with its tabs turned off names the category in the toolbar
+            val categoryInToolbar = !showCategoryTabs && categoryLayout == CategoryLayout.Tabs
+            val title = if (categoryInToolbar) categoryName else defaultTitle
             val count = when {
                 !showMangaCount -> null
-                !showCategoryTabs -> getItemCountForCategory(category)
+                categoryInToolbar -> getItemCountForCategory(category)
                 // Whole library count
                 else -> libraryData.favorites.size
             }

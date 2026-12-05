@@ -154,7 +154,8 @@ async fn cover(state: &MangaState, id: i64) -> Result<Bytes, AppError> {
     let base = state
         .source(source)
         .ok()
-        .map(|(e, i)| e.ext.sources[i].info.base_url.clone());
+        .map(|(e, i)| e.ext.sources[i].info.base_url.clone())
+        .or_else(|| state.aidoku.get(source).map(|s| s.base_url.clone()));
     let mut headers = vec![];
     if let Some(b) = &base {
         headers.push(("Referer".to_string(), format!("{}/", b.trim_end_matches('/'))));
@@ -200,6 +201,13 @@ pub async fn source_page(state: &MangaState, source_id: i64, mut page: Page) -> 
         let bytes = super::suwayomi::source_image(state, source_id, &url).await?;
         if !looks_like_image(&bytes) {
             return Err(AppError::NotFound(format!("not an image: {url}")));
+        }
+        return Ok(bytes);
+    }
+    if state.aidoku.is_source(source_id) {
+        let bytes = super::aidoku::page_image(state, source_id, &page).await?;
+        if !looks_like_image(&bytes) {
+            return Err(AppError::NotFound("not an image".into()));
         }
         return Ok(bytes);
     }

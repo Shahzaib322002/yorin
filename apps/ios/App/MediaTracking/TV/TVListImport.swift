@@ -44,8 +44,13 @@ final class TVListImporter {
                 skipped = items.skipped
                 var mediaIDs: [Int64] = []
                 for item in items.found {
-                    if let mediaID = await add(item, app: app) {
-                        mediaIDs.append(mediaID)
+                    if let result = await Self.add(item, app: app) {
+                        mediaIDs.append(result.mediaID)
+                        if result.existed {
+                            alreadyThere += 1
+                        } else {
+                            added += 1
+                        }
                     }
                 }
                 MediaModeStore.shared.libraryChanged()
@@ -92,8 +97,8 @@ final class TVListImporter {
         "\(kind == .movie ? "movie" : "series")/\(imdbID)"
     }
 
-    /// Adds and links one entry; returns its media id.
-    private func add(_ item: Item, app: AppModel) async -> Int64? {
+    /// Adds and links one entry; returns its media id and whether it was in the library already.
+    static func add(_ item: Item, app: AppModel) async -> (mediaID: Int64, existed: Bool)? {
         let database = app.database
         var record = MediaRecord(
             kind: item.kind,
@@ -103,16 +108,14 @@ final class TVListImporter {
         )
         record.initialized = false
         guard let stored = try? await database.networkToLocalMedia(record), let mediaID = stored.id else { return nil }
-        if stored.favorite {
-            alreadyThere += 1
-        } else {
+        let existed = stored.favorite
+        if !existed {
             try? await database.setMediaFavorite(mediaID: mediaID, true)
-            added += 1
         }
         let provider = item.tracker == .trakt ? "trakt" : "simkl"
         try? await database.setExternalIDs(mediaID: mediaID, ["imdb": item.imdbID, provider: String(item.remoteID)])
         let existing = await (try? database.mediaTracks(mediaID: mediaID)) ?? []
-        guard !existing.contains(where: { $0.trackerID == item.tracker.rawValue }) else { return mediaID }
+        guard !existing.contains(where: { $0.trackerID == item.tracker.rawValue }) else { return (mediaID, existed) }
         var track = MediaTrackRecord(mediaID: mediaID, trackerID: item.tracker.rawValue, remoteID: item.remoteID)
         track.title = item.title
         track.status = item.status.stored(for: item.tracker)
@@ -122,7 +125,7 @@ final class TVListImporter {
             : SimklRequests.webURL(kind: item.kind, simklID: item.remoteID)
         _ = try? await database.saveMediaTrack(track)
         app.mediaTracking.markSynced(mediaID: mediaID, trackerID: item.tracker.rawValue)
-        return mediaID
+        return (mediaID, existed)
     }
 }
 

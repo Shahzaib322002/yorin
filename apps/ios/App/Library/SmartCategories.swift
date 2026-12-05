@@ -355,10 +355,25 @@ final class SmartCategoryStore {
         didSet { defaults.set(hideCoveredDefault, forKey: Self.hideCoveredDefaultKey) }
     }
 
+    /// Stored categories (Default included) switched off under "Show in library": a display preference of
+    /// this device only, like `hideCoveredDefault`. Nothing changes category.
+    nonisolated static let hiddenCategoriesKey = "library_hidden_categories"
+    private(set) var hiddenCategoryIDs: Set<Int64>
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         categories = Self.decode(defaults.string(forKey: Self.key))
         hideCoveredDefault = defaults.bool(forKey: Self.hideCoveredDefaultKey)
+        hiddenCategoryIDs = Set((defaults.array(forKey: Self.hiddenCategoriesKey) as? [Int64]) ?? [])
+    }
+
+    func setCategoryHidden(_ hidden: Bool, id: Int64) {
+        if hidden {
+            hiddenCategoryIDs.insert(id)
+        } else {
+            hiddenCategoryIDs.remove(id)
+        }
+        defaults.set(hiddenCategoryIDs.sorted(), forKey: Self.hiddenCategoriesKey)
     }
 
     nonisolated static func decode(_ json: String?) -> [SmartCategory] {

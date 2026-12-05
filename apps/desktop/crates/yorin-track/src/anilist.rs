@@ -106,6 +106,26 @@ pub async fn complete(ctx: &Ctx<'_>, redirect: &Redirect) -> Result<Session> {
     })
 }
 
+/// The romaji, English and native titles and the synonyms (the list query's `names` alias).
+fn alt_titles(m: &Value) -> Vec<String> {
+    let n = &m["names"];
+    let mut out: Vec<String> = ["romaji", "english", "native"]
+        .iter()
+        .filter_map(|k| n[*k].as_str())
+        .map(str::to_string)
+        .collect();
+    out.extend(
+        m["synonyms"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .map(str::to_string),
+    );
+    out.retain(|t| !t.trim().is_empty());
+    out
+}
+
 /// A media object → card.
 pub fn hit(m: &Value, kind: Kind) -> SearchHit {
     let title = m["title"]["userPreferred"]
@@ -392,7 +412,7 @@ pub async fn remove(ctx: &Ctx<'_>, session: &Session, kind: Kind, entry: &TrackE
 
 pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<ListItem>> {
     let q = format!(
-        "query ($id: Int!, $type: MediaType) {{ MediaListCollection(userId: $id, type: $type) {{ lists {{ entries {{ {LIST_FIELDS} media {{ {MEDIA} }} }} }} }} }}"
+        "query ($id: Int!, $type: MediaType) {{ MediaListCollection(userId: $id, type: $type) {{ lists {{ entries {{ {LIST_FIELDS} media {{ {MEDIA} names: title {{ romaji english native }} synonyms }} }} }} }} }}"
     );
     let user: i64 = session.user_id.parse().unwrap_or(0);
     let data = run(
@@ -412,6 +432,7 @@ pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<Li
                 kind,
                 entry: entry_from(e, kind),
                 media: hit(&e["media"], kind),
+                alt_titles: alt_titles(&e["media"]),
             });
         }
     }

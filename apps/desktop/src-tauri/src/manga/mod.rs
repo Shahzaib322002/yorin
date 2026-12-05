@@ -1,6 +1,7 @@
 //! The manga side of the app (M1): the database, the guarded network client, installed extensions and their
 //! sources, the Local source, and the library update job. Commands are in `commands.rs`, images in `protocol.rs`.
 
+pub mod aidoku;
 pub mod commands;
 pub mod local;
 pub mod protocol;
@@ -105,6 +106,10 @@ pub struct MangaState {
     pub update: Mutex<LibraryUpdateProgress>,
     /// Suwayomi servers and their sources (`suwayomi.rs`).
     pub suwayomi: suwayomi::Servers,
+    /// Installed Aidoku sources (`aidoku.rs`).
+    pub aidoku: aidoku::Sources,
+    /// Aidoku source lists by repo URL, as last fetched.
+    pub aidoku_lists: RwLock<HashMap<String, yorin_aidoku::SourceList>>,
 }
 
 struct DbPrefs(Db);
@@ -154,6 +159,8 @@ impl MangaState {
             pages: Mutex::new(HashMap::new()),
             update: Mutex::new(LibraryUpdateProgress::default()),
             suwayomi,
+            aidoku: aidoku::Sources::default(),
+            aidoku_lists: RwLock::new(HashMap::new()),
         })
     }
 
@@ -209,7 +216,8 @@ impl MangaState {
     /// Loads every installed extension (at launch, off the main thread).
     pub fn load_installed(&self) {
         let installed = db::installed_extensions(&self.conn()).unwrap_or_default();
-        for info in installed {
+        aidoku::load_installed(self, &installed);
+        for info in installed.into_iter().filter(|i| !aidoku::is_package(&i.pkg)) {
             let pkg = info.pkg.clone();
             if let Err(e) = self.load_extension(info) {
                 eprintln!("extension {pkg} is broken: {e}");
@@ -229,7 +237,7 @@ impl MangaState {
 
     /// An installed extension's source or a Suwayomi server's source.
     pub fn knows_source(&self, id: i64) -> bool {
-        self.source(id).is_ok() || self.suwayomi.is_source(id)
+        self.source(id).is_ok() || self.suwayomi.is_source(id) || self.aidoku.is_source(id)
     }
 
     /// Every source's name by id (extensions and Suwayomi servers), for backups.
@@ -246,6 +254,7 @@ impl MangaState {
                 names.push((yorin_suwayomi::source_id(r.server_id, &s.id), s.name.clone()));
             }
         }
+        names.extend(self.aidoku.all().iter().map(|s| (s.id, s.name.clone())));
         names
     }
 
@@ -257,8 +266,19 @@ impl MangaState {
                 ..Request::get(url)
             })
             .await?;
-        let entries: Vec<IndexEntry> = serde_json::from_slice(&resp.body)
-            .map_err(|e| AppError::Integrity(format!("Not an extension repo (index.json): {e}")))?;
+        // An Aidoku source list (an object with sources) or a Yorin extension index (an array).
+        let entries: Vec<IndexEntry> = if yorin_aidoku::SourceList::is_aidoku_list(&resp.body) {
+            let list = yorin_aidoku::SourceList::parse(&resp.body)?;
+            let entries = aidoku::index_entries(&list, url);
+            self.aidoku_lists
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(url.to_string(), list);
+            entries
+        } else {
+            serde_json::from_slice(&resp.body)
+                .map_err(|e| AppError::Integrity(format!("Not an extension repo (index.json): {e}")))?
+        };
         self.indexes
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -282,6 +302,9 @@ impl MangaState {
             .into_iter()
             .find(|e| e.pkg == pkg)
             .ok_or_else(|| AppError::NotFound(format!("{pkg} is not in {repo_url}")))?;
+        if aidoku::is_package(pkg) {
+            return aidoku::install(self, &entry, repo_url).await;
+        }
         if entry.api.unwrap_or(1) > yorin_js::HOST_API_LEVEL as i64 {
             return Err(AppError::Integrity(format!(
                 "{} needs host API {}; this app provides {}. Update the app.",
@@ -334,7 +357,11 @@ impl MangaState {
             .unwrap_or_else(|e| e.into_inner())
             .retain(|_, (e, _)| e.info.pkg != pkg);
         self.broken.write().unwrap_or_else(|e| e.into_inner()).remove(pkg);
-        let _ = std::fs::remove_file(self.script_path(pkg));
+        if aidoku::is_package(pkg) {
+            aidoku::uninstall(self, pkg);
+        } else {
+            let _ = std::fs::remove_file(self.script_path(pkg));
+        }
         Ok(())
     }
 

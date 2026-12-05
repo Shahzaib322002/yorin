@@ -170,7 +170,7 @@
         }
 
         /// A plain generated cover with the title on it, saved once in Caches.
-        private static func coverFile(_ title: String, hue: CGFloat, name: String) throws -> URL {
+        static func coverFile(_ title: String, hue: CGFloat, name: String) throws -> URL {
             let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("LibraryTrackingSeed", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

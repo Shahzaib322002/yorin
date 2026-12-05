@@ -21,6 +21,9 @@
   import { ui } from '$lib/stores/ui.svelte';
   import EpisodeList from './EpisodeList.svelte';
   import MediaCategoryPicker from './MediaCategoryPicker.svelte';
+  import MediaQuickCategories from './MediaQuickCategories.svelte';
+  import { explicitStatus } from './library-view';
+  import { saveCategoryChange } from './status';
   import SourcePicker from './SourcePicker.svelte';
   import DownloadChooser from './DownloadChooser.svelte';
   import MovieDownload from './MovieDownload.svelte';
@@ -41,7 +44,7 @@
   import { mediaApi } from './index';
   import { TitleLoader } from './title-loader.svelte';
   import { libraryOtherTitle, libraryTitle } from '$lib/tracking/titles';
-  import type { Episode, MediaCard, StreamOption, WatchChoice, WatchChoices } from './types';
+  import type { Episode, MediaCard, MediaCategory, StreamOption, WatchChoice, WatchChoices } from './types';
 
   /**
    * The anime, TV and movie pages: a tall backdrop (the poster's colours when there is none) fading into the page,
@@ -80,6 +83,23 @@
   /** The picker was opened by Play (a single stream plays at once) rather than by Sources. */
   let pickerAuto = $state(false);
   let categoriesOpen = $state(false);
+  /** The quick status and categories popover beside "In library", and the categories it names the status from. */
+  let quickOpen = $state(false);
+  let quickAt = $state({ x: 0, y: 0 });
+  let allCats = $state<MediaCategory[]>([]);
+  $effect(() => {
+    if (d?.favorite)
+      void mediaApi
+        .categories()
+        .then((c) => (allCats = c))
+        .catch(() => {});
+  });
+  const titleStatus = $derived(d ? explicitStatus(d.categoryIds, allCats) : null);
+  function openQuick(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    quickAt = { x: r.left, y: r.bottom + 6 };
+    quickOpen = !quickOpen;
+  }
   /** "Watching from" (anime): the choices and the current one; reloaded after a switch. */
   let watch = $state<WatchChoices | null>(null);
   let switching = $state(false);
@@ -480,18 +500,36 @@
                 </button>
                 <MovieDownload mediaId={id} {kind} episodeId={mainEp.id} title={d.title} />
               {/if}
-              <button
-                type="button"
-                class="act"
-                class:on={d.favorite}
-                onclick={toggleLibrary}
-                use:contextMenu={d.favorite
-                  ? [{ label: 'Edit categories…', icon: 'tag', run: () => (categoriesOpen = true) }]
-                  : []}
-              >
-                <Icon name="heart" size={17} fill={d.favorite} />
-                <span>{d.favorite ? 'In library' : 'Library'}</span>
-              </button>
+              <span class="split" class:joined={d.favorite}>
+                <button
+                  type="button"
+                  class="act"
+                  class:on={d.favorite}
+                  onclick={toggleLibrary}
+                  use:contextMenu={d.favorite
+                    ? [{ label: 'Edit categories…', icon: 'tag', run: () => (categoriesOpen = true) }]
+                    : []}
+                >
+                  <Icon name="heart" size={17} fill={d.favorite} />
+                  <span>{d.favorite ? 'In library' : 'Library'}</span>
+                </button>
+                {#if d.favorite}
+                  <button
+                    type="button"
+                    class="act quick"
+                    class:on={quickOpen}
+                    data-quick-anchor
+                    aria-haspopup="dialog"
+                    aria-expanded={quickOpen}
+                    title="Status and categories"
+                    onclick={openQuick}
+                  >
+                    <Icon name="tag" size={16} />
+                    <span class="st">{titleStatus ?? 'Status'}</span>
+                    <Icon name="chevron-down" size={14} stroke={2.2} />
+                  </button>
+                {/if}
+              </span>
               <button
                 type="button"
                 class="act"
@@ -778,7 +816,21 @@
         bind:open={categoriesOpen}
         title={libraryTitle(d.title, kind)}
         current={[d.categoryIds]}
-        onsave={(fn) => void mediaApi.setFavorite(id, true, fn(d!.categoryIds)).then(() => load(true))}
+        section={kind === 'anime' ? 'anime' : 'movies'}
+        onsave={(change) =>
+          void saveCategoryChange([{ id, categoryIds: d!.categoryIds }], change)
+            .then(() => load(true))
+            .catch((e) =>
+              ui.toast({ title: 'Could not change the categories', detail: errorText(e), tone: 'danger' }),
+            )}
+      />
+      <MediaQuickCategories
+        bind:open={quickOpen}
+        x={quickAt.x}
+        y={quickAt.y}
+        titles={[{ id, categoryIds: d.categoryIds }]}
+        section={kind === 'anime' ? 'anime' : 'movies'}
+        onchange={() => void load(true)}
       />
       {#if account.active}
         <RecommendSheet bind:open={recommendOpen} owner="media" {id} title={libraryTitle(d.title, kind)} />
@@ -1062,6 +1114,26 @@
   }
   .act.on {
     color: var(--mode-accent);
+  }
+  .split {
+    display: flex;
+  }
+  .split.joined .act:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .act.quick {
+    gap: 6px;
+    padding: 0 12px;
+    border-left: none;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+  .act.quick.on,
+  .act.quick:hover {
+    color: var(--color-text);
   }
   .actions :global(.pill) {
     height: 52px;

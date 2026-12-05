@@ -14,6 +14,7 @@
     type LibrarySort,
     type Tri,
   } from './library';
+  import { viewFor, withView } from '$lib/library/layout';
   import { libraryPrefs, setLibraryPrefs } from './stores.svelte';
 
   /** Filter · Sort · Display for the library (as Mihon's library sheet), saved as you change them. */
@@ -21,29 +22,40 @@
     open = $bindable(false),
     tab = $bindable<'filter' | 'sort' | 'display'>('filter'),
     sources,
+    categoryKey = '',
+    categoryName = '',
   }: {
     open?: boolean;
     tab?: 'filter' | 'sort' | 'display';
     /** Sources present in the library: [id, name]. */
     sources: [string, string][];
+    /** The category whose sort and filters change while "Remember per category" is on. */
+    categoryKey?: string;
+    categoryName?: string;
   } = $props();
 
   const prefs = $derived(libraryPrefs());
-  const filters = $derived(prefs.filters);
+  const base = $derived({ sort: prefs.sort, ascending: prefs.ascending, filters: prefs.filters });
+  const view = $derived(viewFor(base, prefs.perCategory, prefs.views, categoryKey));
+  const filters = $derived(view.filters);
+  function setView(patch: Partial<typeof base>) {
+    const r = withView(base, prefs.perCategory, prefs.views, categoryKey, patch);
+    setLibraryPrefs({ ...r.base, views: r.views });
+  }
 
   function setFilter(patch: Partial<LibraryFilters>) {
-    setLibraryPrefs({ filters: { ...filters, ...patch } });
+    setView({ filters: { ...filters, ...patch } });
   }
   const nextTri = (t: Tri): Tri => (t === 0 ? 1 : t === 1 ? 2 : 0);
   function setTri(key: 'unread' | 'started' | 'completed' | 'bookmarked', value: Tri) {
     const next: LibraryFilters = { ...filters };
     next[key] = value;
-    setLibraryPrefs({ filters: next });
+    setView({ filters: next });
   }
 
   function pickSort(s: LibrarySort) {
-    if (prefs.sort === s) setLibraryPrefs({ ascending: !prefs.ascending });
-    else setLibraryPrefs({ sort: s, ascending: s === 'title' });
+    if (view.sort === s) setView({ ascending: !view.ascending });
+    else setView({ sort: s, ascending: s === 'title' });
   }
 
   const triRows: { key: 'unread' | 'started' | 'completed' | 'bookmarked'; label: string }[] = [
@@ -119,7 +131,7 @@
         <Button
           size="sm"
           variant="ghost"
-          onclick={() => setLibraryPrefs({ filters: structuredClone(libraryDefaults.filters) })}
+          onclick={() => setView({ filters: structuredClone(libraryDefaults.filters) })}
         >
           Clear filters
         </Button>
@@ -127,19 +139,23 @@
     {:else if tab === 'sort'}
       <div class="card">
         {#each sortOptions as o (o.value)}
-          {@const on = prefs.sort === o.value}
+          {@const on = view.sort === o.value}
           <button type="button" class="row" aria-pressed={on} onclick={() => pickSort(o.value)}>
             <span class="lbl" class:on>{o.label}</span>
             {#if on}
               <span class="dir">
-                <Icon name={prefs.ascending ? 'arrow-up' : 'arrow-down'} size={14} stroke={2.4} />
-                {prefs.ascending ? 'Ascending' : 'Descending'}
+                <Icon name={view.ascending ? 'arrow-up' : 'arrow-down'} size={14} stroke={2.4} />
+                {view.ascending ? 'Ascending' : 'Descending'}
               </span>
             {/if}
           </button>
         {/each}
       </div>
-      <p class="t-footnote t-3">Choose the selected order again to flip it.</p>
+      <p class="t-footnote t-3">
+        Choose the selected order again to flip it.{prefs.perCategory && categoryName
+          ? ` Sort and filters apply to ${categoryName} only.`
+          : ''}
+      </p>
     {:else}
       <Segmented
         label="Layout"
@@ -180,6 +196,32 @@
             label="Source badge"
             checked={prefs.sourceBadge}
             onchange={(v) => setLibraryPrefs({ sourceBadge: v })}
+          />
+        </div>
+        <div class="row static">
+          <span class="lbl">Language</span>
+          <Toggle
+            label="Language badge"
+            checked={prefs.languageBadge}
+            onchange={(v) => setLibraryPrefs({ languageBadge: v })}
+          />
+        </div>
+        <div class="row static">
+          <span class="lbl">Downloaded</span>
+          <Toggle
+            label="Downloaded badge"
+            checked={prefs.downloadedBadge}
+            onchange={(v) => setLibraryPrefs({ downloadedBadge: v })}
+          />
+        </div>
+      </div>
+      <div class="card">
+        <div class="row static">
+          <span class="lbl">Remember sort and filters per category</span>
+          <Toggle
+            label="Remember sort and filters per category"
+            checked={prefs.perCategory}
+            onchange={(v) => setLibraryPrefs({ perCategory: v })}
           />
         </div>
       </div>

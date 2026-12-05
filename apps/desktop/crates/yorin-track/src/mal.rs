@@ -199,6 +199,26 @@ fn date_ms(v: &Value) -> i64 {
     ms_from_iso(&format!("{y}-{m}-{d}"))
 }
 
+/// MAL's `alternative_titles` (English, Japanese, synonyms), for title matching.
+fn alt_titles(n: &Value) -> Vec<String> {
+    let a = &n["alternative_titles"];
+    let mut out: Vec<String> = ["en", "ja"]
+        .iter()
+        .filter_map(|k| a[*k].as_str())
+        .map(str::to_string)
+        .collect();
+    out.extend(
+        a["synonyms"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .map(str::to_string),
+    );
+    out.retain(|t| !t.trim().is_empty());
+    out
+}
+
 /// A manga/anime node → card. Novels show their format; `search` leaves them out.
 pub fn hit(n: &Value, kind: Kind) -> SearchHit {
     let id = n["id"].as_i64().unwrap_or(0);
@@ -466,6 +486,7 @@ pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<Li
                     kind,
                     entry: entry_from(&d["node"], &d["list_status"], kind),
                     media: hit(&d["node"], kind),
+                    alt_titles: alt_titles(&d["node"]),
                 });
             }
         }

@@ -32,7 +32,9 @@ struct LibrarySettingsView: View {
                 NavigationLink(value: Route.smartCategories) {
                     LabeledContent("Categories", value: SmartCategoriesView.summary)
                 }
-                Toggle("Show all categories", isOn: $preferences.showAllCategories)
+                Picker("Category layout", selection: $preferences.categoryLayout) {
+                    ForEach(LibraryCategoryLayout.allCases) { Text($0.title).tag($0) }
+                }
                 Toggle("Show number of items", isOn: $preferences.categoryItemCounts)
             }
             .themedRows()
@@ -64,6 +66,17 @@ struct LibrarySettingsView: View {
                 Text("Adding to library")
             } footer: {
                 Text("Before adding a manga, check the library for an entry with the same name on any source.")
+            }
+            .themedRows()
+            Section {
+                NavigationLink {
+                    TrackerImportView()
+                } label: {
+                    Label("Import from trackers", systemImage: "square.and.arrow.down.on.square")
+                }
+                .accessibilityIdentifier("tracker-import")
+            } footer: {
+                Text("Add your AniList, MyAnimeList, Trakt and Simkl lists to the library, sorted by status.")
             }
             .themedRows()
             Section {

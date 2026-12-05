@@ -3,6 +3,8 @@
   import AccountSettings from '$lib/account/AccountSettings.svelte';
   import DownloadSettings from '$lib/downloads/DownloadSettings.svelte';
   import CategorySettings from '$lib/manga/CategorySettings.svelte';
+  import MediaCategorySettings from '$lib/media/MediaCategorySettings.svelte';
+  import { categoryLayouts } from '$lib/library/layout';
   import LibraryUpdateSettings from '$lib/manga/LibraryUpdateSettings.svelte';
   import NotificationSettings from '$lib/downloads/NotificationSettings.svelte';
   import SyncSettings from '$lib/downloads/SyncSettings.svelte';
@@ -510,7 +512,23 @@
               />{/snippet}
           </ListRow>
         </Group>
+        <Group
+          header="Category layout"
+          footer="Tabs: a row of tabs. Sections: every category one under the other, each one folds. Title only: just the category's name, with ← → or a two-finger swipe to switch. For all three libraries."
+        >
+          <ListRow title="Category layout" icon="layers" color="blue">
+            {#snippet trailing()}<Segmented
+                label="Category layout"
+                size="sm"
+                value={settings.value.categoryLayout}
+                onchange={(v) => settings.set('categoryLayout', v)}
+                options={categoryLayouts}
+              />{/snippet}
+          </ListRow>
+        </Group>
         <CategorySettings />
+        {#if settings.value.enabledModes.anime}<MediaCategorySettings section="anime" />{/if}
+        {#if settings.value.enabledModes.movies}<MediaCategorySettings section="movies" />{/if}
         <LibraryUpdateSettings />
       {/if}
       {@const l = later[section]}

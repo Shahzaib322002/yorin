@@ -21,4 +21,8 @@ interface MediaProvider {
     /** The source picker's list: the streams plus links and hidden torrents when the provider has them. */
     suspend fun offer(episodeUrl: String, options: MediaOptions = MediaOptions()): StreamOffer =
         StreamOffer(getVideoSources(episodeUrl, options))
+
+    /** The playable stream behind a [MediaStream.pending] one this provider offered. */
+    suspend fun resolvePending(stream: MediaStream): MediaStream =
+        throw IllegalStateException("$name resolves no streams later")
 }

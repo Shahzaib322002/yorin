@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import kotlinx.coroutines.CoroutineScope
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import mihon.feature.media.aniyomi.AniyomiExtensionManager
 import shiori.domain.media.repository.MediaSourceRepoRepository
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
@@ -26,6 +27,7 @@ object MediaRuntimeBindings {
         network: NetworkHelper,
         repos: MediaSourceRepoRepository,
         @AppCoroutineScope scope: CoroutineScope,
+        aniyomi: AniyomiExtensionManager,
     ): MediaSourceManager {
         // The app's client (cookie jar shared with the WebView, cache, DoH, default User-Agent) without the
         // Cloudflare solver: a challenge must reach the prelude and the user, never be solved automatically.
@@ -59,6 +61,7 @@ object MediaRuntimeBindings {
                 )
             },
             scope = scope,
+            aniyomi = aniyomi,
         )
     }
 }

@@ -342,3 +342,74 @@ pub(crate) fn serialize_range(nodes: &[Node], start: u32, end: u32, out: &mut St
         close_tag(out, element_name(nodes, top));
     }
 }
+
+/// One change to a document, applied while serialising it (`Document::edited_html`).
+pub(crate) enum EditOp<'a> {
+    /// Leaves the node and its subtree out.
+    Remove,
+    /// Replaces the node's children with raw markup.
+    ReplaceChildren(&'a str),
+    /// Raw markup before the node's first child.
+    Prepend(&'a str),
+    /// Raw markup after the node's last child.
+    Append(&'a str),
+    /// The node's attributes.
+    SetAttrs(&'a [(Box<str>, Box<str>)]),
+}
+
+/// The whole document as markup, with `op` applied to `target`.
+pub(crate) fn serialize_edited(nodes: &[Node], target: u32, op: &EditOp<'_>) -> String {
+    let mut out = String::new();
+    let mut open: Vec<u32> = Vec::new();
+    let end = nodes.first().map(|n| n.end).unwrap_or(0);
+    let target_end = nodes.get(target as usize).map(|n| n.end).unwrap_or(target);
+    let close = |out: &mut String, top: u32| {
+        if top == target {
+            if let EditOp::Append(markup) = op {
+                out.push_str(markup);
+            }
+        }
+        close_tag(out, element_name(nodes, top));
+    };
+    let mut id = 1;
+    while id < end {
+        while let Some(&top) = open.last() {
+            if nodes[top as usize].end > id {
+                break;
+            }
+            close(&mut out, top);
+            open.pop();
+        }
+        let node = &nodes[id as usize];
+        match (&node.kind, id == target) {
+            (_, true) if matches!(op, EditOp::Remove) => {
+                id = target_end;
+                continue;
+            }
+            (Kind::Element(element), is_target) => {
+                let attrs = match op {
+                    EditOp::SetAttrs(attrs) if is_target => attrs,
+                    _ => &element.attrs[..],
+                };
+                open_tag(&mut out, &element.name, attrs);
+                match op {
+                    EditOp::ReplaceChildren(markup) if is_target => {
+                        out.push_str(markup);
+                        close_tag(&mut out, &element.name);
+                        id = target_end;
+                        continue;
+                    }
+                    EditOp::Prepend(markup) if is_target => out.push_str(markup),
+                    _ => {}
+                }
+                open.push(id);
+            }
+            _ => serialize_range(nodes, id, id + 1, &mut out),
+        }
+        id += 1;
+    }
+    while let Some(top) = open.pop() {
+        close(&mut out, top);
+    }
+    out
+}

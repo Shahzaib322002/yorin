@@ -124,6 +124,21 @@ final class AppPreferences {
         didSet { defaults.set(showAllCategories, forKey: Keys.showAllCategories) }
     }
 
+    /// With every category in one list off: only the selected category's title instead of the pills. A
+    /// display preference of this device, not synced; `showAllCategories` keeps syncing the rest.
+    var categoryTitleOnly: Bool {
+        didSet { defaults.set(categoryTitleOnly, forKey: Keys.categoryTitleOnly) }
+    }
+
+    /// Settings › Library › Category layout, stored as `showAllCategories` and `categoryTitleOnly`.
+    var categoryLayout: LibraryCategoryLayout {
+        get { showAllCategories ? .sections : categoryTitleOnly ? .titleOnly : .tabs }
+        set {
+            showAllCategories = newValue == .sections
+            if newValue != .sections { categoryTitleOnly = newValue == .titleOnly }
+        }
+    }
+
     var collapsedCategories: Set<String> {
         didSet { defaults.set(collapsedCategories.sorted(), forKey: Keys.collapsedCategories) }
     }
@@ -348,6 +363,7 @@ final class AppPreferences {
         unreadBadge = UnreadBadge(rawValue: defaults.object(forKey: Keys.unreadBadge) as? Int ?? 2) ?? .count
         downloadBadge = defaults.bool(forKey: Keys.downloadBadge)
         showAllCategories = defaults.object(forKey: Keys.showAllCategories) as? Bool ?? true
+        categoryTitleOnly = defaults.bool(forKey: Keys.categoryTitleOnly)
         collapsedCategories = set(Keys.collapsedCategories) ?? []
         categoryItemCounts = defaults.object(forKey: Keys.categoryItemCounts) as? Bool ?? true
         librarySort = LibrarySort(rawValue: defaults.integer(forKey: Keys.librarySort)) ?? .title
@@ -446,6 +462,7 @@ final class AppPreferences {
         static let unreadBadge = "unread_badge_type"
         static let downloadBadge = "display_download_badge"
         static let showAllCategories = "show_all_categories"
+        static let categoryTitleOnly = "library_category_title_only"
         static let collapsedCategories = "collapsed_categories"
         static let categoryItemCounts = "display_number_of_items"
         static let librarySort = "library_sorting_mode"
@@ -492,6 +509,25 @@ final class AppPreferences {
 }
 
 /// J2K's library layouts (`LibraryItem.LAYOUT_*`).
+/// How the library shows its categories: all in one list, or one at a time under pills or a title.
+enum LibraryCategoryLayout: String, CaseIterable, Identifiable {
+    case sections
+    case tabs
+    case titleOnly
+
+    var id: Self {
+        self
+    }
+
+    var title: String {
+        switch self {
+        case .sections: "Sections"
+        case .tabs: "Tabs"
+        case .titleOnly: "Title only"
+        }
+    }
+}
+
 enum LibraryLayout: Int, CaseIterable, Identifiable {
     case list = 0
     case compactGrid = 1

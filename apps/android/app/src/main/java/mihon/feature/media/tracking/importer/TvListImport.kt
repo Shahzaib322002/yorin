@@ -71,9 +71,8 @@ object TvImportMatcher {
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class TvImportViewModel(
     private val tracking: MediaTrackingManager,
-    private val tvTrackers: TvTrackers,
+    private val importer: MediaListImporter,
     private val mediaRepository: MediaRepository,
-    private val categoryRepository: MediaCategoryRepository,
     private val trackRepository: MediaTrackRepository,
     private val preferences: MediaPreferences,
 ) : ViewModel() {
@@ -121,7 +120,7 @@ class TvImportViewModel(
         _state.update { it.copy(total = todo.size) }
         todo.forEach { entry ->
             val ok = try {
-                importOne(api, entry, categories)
+                importer.importTv(api, entry, categories)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -135,38 +134,5 @@ class TvImportViewModel(
                 )
             }
         }
-    }
-
-    private suspend fun importOne(
-        api: AnimeTrackerApi,
-        entry: AnimeListEntry,
-        categories: Map<WatchStatus, Long>,
-    ): Boolean {
-        val kind = entry.kind ?: return false
-        val imdb = entry.externalIds["imdb"]?.takeIf { it.startsWith("tt") }
-            ?: entry.externalIds["tmdb"]?.toLongOrNull()?.takeIf { tvTrackers.tmdb.enabled }
-                ?.let { tvTrackers.tmdb.imdbId(kind, it) }
-            ?: return false
-        val url = TvImportMatcher.stremioUrl(kind, imdb) ?: return false
-        val existing = mediaRepository.getByUrlAndSourceId(url, MediaSources.STREMIO_ID)
-        val media = when {
-            existing == null -> {
-                val id = mediaRepository.insert(TvImportMatcher.media(entry, url, imdb, System.currentTimeMillis()))
-                mediaRepository.getById(id) ?: return false
-            }
-            !existing.favorite -> existing.copy(favorite = true, dateAdded = System.currentTimeMillis())
-                .also { mediaRepository.update(it) }
-            else -> existing
-        }
-        TvImportMatcher.externalIds(entry, imdb).forEach { (provider, value) ->
-            mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, value))
-        }
-        categories[AnimeImportMatcher.category(entry.status)]?.let {
-            categoryRepository.setMediaCategories(media.id, listOf(it))
-        }
-        // List counts aren't episode codes; the pull below fills the real progress from the tracker.
-        tracking.linkFromList(media, api, entry.copy(progress = 0, totalEpisodes = 0))
-        runCatching { tracking.pull(media, linkExisting = false) }
-        return true
     }
 }

@@ -60,6 +60,19 @@ data class SubtitleRef(
     val lang: String? = null,
 )
 
+/** An audio track served apart from the video (Aniyomi `Video.audioTracks`), offered in the player's Audio menu. */
+data class AudioTrackRef(
+    val url: String,
+    val label: String,
+    val lang: String? = null,
+)
+
+/**
+ * A stream its source finds only when it plays: an Aniyomi hoster whose videos weren't listed in time, or a video
+ * not resolved yet. [ref] is the source's own; [sourceId] finds the source that resolves it.
+ */
+data class PendingRef(val sourceId: Long, val ref: String)
+
 /** The kinds of skippable interval AniSkip (and sources) report. */
 enum class SkipType(val raw: String) {
     OP("op"),
@@ -91,6 +104,7 @@ data class MediaStream(
     val kind: StreamKind = StreamKind.UNKNOWN,
     val audioLang: String? = null,
     val subtitles: List<SubtitleRef> = emptyList(),
+    val audioTracks: List<AudioTrackRef> = emptyList(),
     val skips: List<SkipSegment> = emptyList(),
     /** What the stream says about its file, for subtitle add-ons that match releases. */
     val file: VideoFileHints? = null,
@@ -112,6 +126,8 @@ data class MediaStream(
     val debrid: DebridRef? = null,
     /** From a Nuvio or SkyStream plugin: never the automatic first pick while an add-on or source has a stream. */
     val plugin: Boolean = false,
+    /** Set on a stream resolved when it plays; in a [StreamOffer] its [url] is a `yorin-pending:` placeholder. */
+    val pending: PendingRef? = null,
 )
 
 /** A stream's file name, size and OpenSubtitles hash, when its source knows them. */

@@ -34,6 +34,7 @@ yorin-nuvio = { path = "../crates/yorin-nuvio" }
 yorin-stremio = { path = "../crates/yorin-stremio" }
 yorin-jellyfin = { path = "../crates/yorin-jellyfin" }
 yorin-shares = { path = "../crates/yorin-shares" }
+yorin-aidoku = { path = "../crates/yorin-aidoku" }
 yorin-suwayomi = { path = "../crates/yorin-suwayomi" }
 yorin-torrent = { path = "../crates/yorin-torrent" }
 yorin-torbox = { path = "../crates/yorin-torbox" }

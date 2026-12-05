@@ -178,6 +178,8 @@ export interface MediaCategory {
   id: number;
   name: string;
   sort: number;
+  /** The library it belongs to on this computer; null shows it in both (made on a phone, or before sections). */
+  section?: 'anime' | 'movies' | null;
 }
 
 export interface ContinueItem {
@@ -211,6 +213,12 @@ export interface MediaLibraryEntry {
   newEpisodes: number;
   dateAdded: number;
   lastSeenAt: number;
+  /** The source's airing status: 1 airing, 2 ended, 4 finished, 0 unknown. */
+  status: number;
+  /** Tracker entries' statuses (the same 1–6 for every tracker: 2 = completed). */
+  trackStatuses: number[];
+  /** The audio picked for this title (`sub` or `dub`), for the language badge. */
+  language: string | null;
 }
 
 // ── Show / movie page ─────────────────────────────────────────────────────────────────────────

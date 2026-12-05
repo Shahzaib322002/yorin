@@ -24,3 +24,28 @@ data class MALListItemStatus(
     @SerialName("finish_date")
     val finishDate: String?,
 )
+
+@Serializable
+data class MALUserList(
+    val data: List<MALUserListItem>,
+    val paging: MALSearchPaging,
+)
+
+@Serializable
+data class MALUserListItem(
+    val node: MALUserListNode,
+    @SerialName("list_status")
+    val listStatus: MALListItemStatus,
+)
+
+@Serializable
+data class MALUserListNode(
+    val id: Long,
+    val title: String,
+    @SerialName("alternative_titles")
+    val alternativeTitles: MALAlternativeTitles? = null,
+    @SerialName("num_chapters")
+    val numChapters: Long = 0,
+    @SerialName("main_picture")
+    val covers: MALMangaCovers? = null,
+)

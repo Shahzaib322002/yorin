@@ -32,6 +32,9 @@ fun ReorderableCollectionItemScope.CategoryListItem(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Whether it shows in the library; null where that can't be chosen (media categories). */
+    shown: Boolean? = null,
+    onToggleShown: (Boolean) -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -58,6 +61,16 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                 imageVector = MaterialSymbols.Rounded.Delete,
                 contentDescription = stringResource(MR.strings.action_delete),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (shown != null) {
+            val showLabel = stringResource(MR.strings.smart_category_show)
+            IosSwitch(
+                checked = shown,
+                onCheckedChange = onToggleShown,
+                modifier = Modifier
+                    .padding(start = 4.dp, end = 12.dp)
+                    .semantics { contentDescription = showLabel },
             )
         }
     }

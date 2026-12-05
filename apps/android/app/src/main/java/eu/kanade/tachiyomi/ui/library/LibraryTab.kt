@@ -79,6 +79,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.rounded.CollectionsBookmark
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -88,6 +89,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.source.local.isLocal
 
 data object LibraryTab : Tab {
@@ -126,6 +128,9 @@ data object LibraryTab : Tab {
         val state by viewModel.state.collectAsStateWithLifecycle()
 
         val snackbarHostState = remember { SnackbarHostState() }
+        val collapsedPreference = settingsViewModel.extrasPreferences.collapsedSections
+        val collapsedIds by collapsedPreference.collectAsState()
+        val collapsedSections = remember(collapsedIds) { collapsedIds.mapNotNullTo(HashSet()) { it.toLongOrNull() } }
 
         val onClickRefresh: suspend (Category?) -> Boolean = { tab ->
             // A smart category (negative ID) isn't stored, so updating it updates the library
@@ -172,7 +177,7 @@ data object LibraryTab : Tab {
                         shelvesViewModel.addToQueue(state.selectedManga)
                         viewModel.clearSelection()
                     },
-                    onClickFilter = viewModel::showSettingsDialog,
+                    onClickFilter = { viewModel.showSettingsDialog() },
                     onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
                     onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
                     onClickOpenRandomManga = {
@@ -250,6 +255,13 @@ data object LibraryTab : Tab {
                         currentPage = state.coercedActiveCategoryIndex,
                         hasActiveFilters = state.hasActiveFilters,
                         showPageTabs = state.showCategoryTabs || !state.searchQuery.isNullOrEmpty(),
+                        layout = state.categoryLayout,
+                        collapsedSections = collapsedSections,
+                        onToggleSection = { category ->
+                            val id = category.id.toString()
+                            collapsedPreference.getAndSet { if (id in it) it - id else it + id }
+                        },
+                        onClickSort = { viewModel.showSettingsDialog(page = 1) },
                         onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
                         onClickManga = { navigator.push(MangaScreen(it)) },
                         onContinueReadingClicked = continueReading.takeIf { state.showMangaContinueButton },
@@ -308,6 +320,7 @@ data object LibraryTab : Tab {
                     onDismissRequest = onDismissRequest,
                     viewModel = settingsViewModel,
                     category = state.activeCategory,
+                    initialPage = dialog.page,
                 )
             }
             is LibraryViewModel.Dialog.ChangeCategory -> {

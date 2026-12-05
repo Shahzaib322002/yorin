@@ -36,7 +36,10 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
 import mihon.app.di.appGraph
+import mihon.feature.media.aniyomi.AniyomiSourceHost
+import mihon.feature.media.aniyomi.AniyomiSourcePreferencesScreen
 import mihon.feature.media.runtime.MediaHomeRow
 import mihon.feature.media.runtime.MediaItem
 import mihon.feature.media.ui.MediaCarouselPoster
@@ -45,6 +48,7 @@ import mihon.feature.media.ui.MediaPosterCell
 import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.extensions.MediaSourceSettingsScreen
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.Settings
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.IosSearchField
@@ -69,6 +73,10 @@ class MediaSourceScreen(private val sourceId: Long) : Screen() {
         val source = installed?.get(sourceId)
         var query by rememberSaveable { mutableStateOf("") }
         val open: (MediaItem) -> Unit = { navigator.push(MediaDetailScreen(sourceId, it.url, it.title, it.cover)) }
+        val aniyomiHost = source?.host as? AniyomiSourceHost
+        LaunchedEffect(aniyomiHost) { aniyomiHost?.let(viewModel::loadFilters) }
+        val filters by viewModel.filters.collectAsStateWithLifecycle()
+        var showFilters by rememberSaveable { mutableStateOf(false) }
 
         Scaffold(
             topBar = {
@@ -76,10 +84,25 @@ class MediaSourceScreen(private val sourceId: Long) : Screen() {
                     title = source?.entry?.name ?: "",
                     navigateUp = navigator::pop,
                     actions = {
+                        if (filters != null) {
+                            IconButton(onClick = { showFilters = true }) {
+                                Icon(MaterialSymbols.Rounded.FilterList, stringResource(MR.strings.action_filter))
+                            }
+                        }
                         if (source?.entry?.hasSettings == true ||
                             source?.host?.description?.settings?.isNotEmpty() == true
                         ) {
-                            IconButton(onClick = { navigator.push(MediaSourceSettingsScreen(sourceId)) }) {
+                            IconButton(
+                                onClick = {
+                                    navigator.push(
+                                        if (source?.host is AniyomiSourceHost) {
+                                            AniyomiSourcePreferencesScreen(sourceId)
+                                        } else {
+                                            MediaSourceSettingsScreen(sourceId)
+                                        },
+                                    )
+                                },
+                            ) {
                                 Icon(MaterialSymbols.Rounded.Settings, stringResource(MR.strings.action_settings))
                             }
                         }
@@ -87,6 +110,16 @@ class MediaSourceScreen(private val sourceId: Long) : Screen() {
                 )
             },
         ) { padding ->
+            val currentFilters = filters
+            if (showFilters && currentFilters != null) {
+                SourceFilterDialog(
+                    onDismissRequest = { showFilters = false },
+                    filters = currentFilters,
+                    onReset = viewModel::resetFilters,
+                    onFilter = { viewModel.applyFilters(query) },
+                    onUpdate = viewModel::updateFilters,
+                )
+            }
             Column(Modifier.padding(padding)) {
                 IosSearchField(
                     query = query,

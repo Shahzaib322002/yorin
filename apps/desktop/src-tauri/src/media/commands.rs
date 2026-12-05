@@ -1668,18 +1668,38 @@ pub async fn media_categories(state: St<'_>) -> Result<Vec<MediaCategory>, AppEr
 
 #[tauri::command]
 #[specta::specta]
-pub async fn media_category_create(state: St<'_>, name: String) -> Result<MediaCategory, AppError> {
+pub async fn media_category_create(
+    state: St<'_>,
+    name: String,
+    section: Option<String>,
+) -> Result<MediaCategory, AppError> {
     let conn = state.conn();
-    if db::categories(&conn)?
-        .iter()
-        .any(|c| c.name.eq_ignore_ascii_case(name.trim()))
-    {
+    // Names are unique within what one library shows (its own and the shared categories).
+    let taken = match section.as_deref() {
+        Some(s) => db::categories_in(&conn, s)?,
+        None => db::categories(&conn)?,
+    };
+    if taken.iter().any(|c| c.name.eq_ignore_ascii_case(name.trim())) {
         return Err(AppError::Settings(format!(
             "A category named {} already exists",
             name.trim()
         )));
     }
-    Ok(db::create_category(&conn, name.trim())?)
+    Ok(db::create_category_in(&conn, name.trim(), section.as_deref())?)
+}
+
+/// Moves a media category to the Anime (`anime`) or Movies & TV (`movies`) library, or shares it (`None`).
+#[tauri::command]
+#[specta::specta]
+pub async fn media_category_set_section<R: Runtime>(
+    app: AppHandle<R>,
+    state: St<'_>,
+    id: u32,
+    section: Option<String>,
+) -> Result<(), AppError> {
+    db::set_category_section(&state.conn(), id as i64, section.as_deref())?;
+    changed(&app);
+    Ok(())
 }
 
 #[tauri::command]

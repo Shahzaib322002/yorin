@@ -1,0 +1,28 @@
+[package]
+name = "yorin-aidoku"
+description = "Aidoku sources (.aix packages): a sandboxed WebAssembly host (wasmi) with Aidoku's imports, source lists, packages, filters and settings. A port of the iOS AixRuntime."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+md-5 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rquickjs = "0.15"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+url = "2"
+wasmi = "2"
+yorin-html = { path = "../yorin-html" }
+yorin-net = { path = "../yorin-net" }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+wat = "1"

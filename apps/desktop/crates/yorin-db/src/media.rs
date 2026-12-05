@@ -527,6 +527,12 @@ pub struct MediaLibraryEntry {
     pub new_episodes: u32,
     pub date_added: f64,
     pub last_seen_at: f64,
+    /// The source's airing status (`media.status`: 1 airing, 2 ended, 4 finished; 0 unknown), for smart categories.
+    pub status: u32,
+    /// Each tracker entry's status (`media_track.status`, the same 1–6 for every tracker: 2 = completed).
+    pub track_statuses: Vec<u32>,
+    /// The audio picked for this title on this computer (`sub` or `dub`), for the library's language badge.
+    pub language: Option<String>,
 }
 
 fn kinds_clause(kinds: &[MediaKind]) -> String {
@@ -550,7 +556,9 @@ pub fn library(
          (SELECT COUNT(*) FROM media_episode e WHERE e.media_id = m._id AND e.seen = 1), \
          (SELECT COUNT(*) FROM media_episode e WHERE e.media_id = m._id AND e.seen = 0 AND e.date_fetch > m.date_added \
             AND e.date_fetch > COALESCE((SELECT MAX(h.last_seen) FROM media_history h JOIN media_episode x ON x._id = h.episode_id WHERE x.media_id = m._id), 0)), \
-         COALESCE((SELECT MAX(h.last_seen) FROM media_history h JOIN media_episode x ON x._id = h.episode_id WHERE x.media_id = m._id), 0) \
+         COALESCE((SELECT MAX(h.last_seen) FROM media_history h JOIN media_episode x ON x._id = h.episode_id WHERE x.media_id = m._id), 0), \
+         m.status, (SELECT GROUP_CONCAT(t.status) FROM media_track t WHERE t.media_id = m._id), \
+         (SELECT p.category FROM desktop_media_pref p WHERE p.media_id = m._id) \
          FROM media m WHERE m.favorite = 1 AND {} ORDER BY m.title COLLATE NOCASE",
         kinds_clause(kinds)
     );
@@ -569,12 +577,15 @@ pub fn library(
                 r.get::<_, i64>(8)?,
                 r.get::<_, i64>(9)?,
                 r.get::<_, i64>(10)?,
+                r.get::<_, i64>(11)?,
+                r.get::<_, Option<String>>(12)?,
+                r.get::<_, Option<String>>(13)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
         .map(
-            |(id, kind, title, thumb, year, source, added, total, seen, new, last)| {
+            |(id, kind, title, thumb, year, source, added, total, seen, new, last, status, tracks, lang)| {
                 Ok(MediaLibraryEntry {
                     id: id as u32,
                     kind: MediaKind::from_db(kind),
@@ -589,6 +600,13 @@ pub fn library(
                     new_episodes: new as u32,
                     date_added: added as f64,
                     last_seen_at: last as f64,
+                    status: status.max(0) as u32,
+                    track_statuses: tracks
+                        .unwrap_or_default()
+                        .split(',')
+                        .filter_map(|s| s.trim().parse().ok())
+                        .collect(),
+                    language: lang.filter(|l| l == "sub" || l == "dub"),
                 })
             },
         )
@@ -680,23 +698,48 @@ pub struct MediaCategory {
     pub id: u32,
     pub name: String,
     pub sort: i32,
+    /// The library it belongs to on this computer (`anime` or `movies`); `None` shows it in both (made on a phone,
+    /// or before sections existed). Local only (`desktop_media_category_section`), never synced.
+    pub section: Option<String>,
+}
+
+/// A library a media category can belong to.
+pub fn valid_section(section: &str) -> bool {
+    matches!(section, "anime" | "movies")
 }
 
 pub fn categories(conn: &Connection) -> Result<Vec<MediaCategory>> {
-    let mut stmt = conn.prepare("SELECT _id, name, sort FROM media_category ORDER BY sort, _id")?;
+    let mut stmt = conn.prepare(
+        "SELECT c._id, c.name, c.sort, s.section FROM media_category c \
+         LEFT JOIN desktop_media_category_section s ON s.category_id = c._id ORDER BY c.sort, c._id",
+    )?;
     let rows = stmt
         .query_map([], |r| {
             Ok(MediaCategory {
                 id: r.get::<_, i64>(0)? as u32,
                 name: r.get(1)?,
                 sort: r.get(2)?,
+                section: r.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
+/// The categories one library shows: its own and the shared ones (no section).
+pub fn categories_in(conn: &Connection, section: &str) -> Result<Vec<MediaCategory>> {
+    Ok(categories(conn)?
+        .into_iter()
+        .filter(|c| c.section.as_deref().is_none_or(|s| s == section))
+        .collect())
+}
+
 pub fn create_category(conn: &Connection, name: &str) -> Result<MediaCategory> {
+    create_category_in(conn, name, None)
+}
+
+/// A new category at the end, in one library (`section`) or shared by both (`None`).
+pub fn create_category_in(conn: &Connection, name: &str, section: Option<&str>) -> Result<MediaCategory> {
     let sort: i32 = conn.query_row("SELECT COALESCE(MAX(sort), -1) + 1 FROM media_category", [], |r| {
         r.get(0)
     })?;
@@ -704,11 +747,27 @@ pub fn create_category(conn: &Connection, name: &str) -> Result<MediaCategory> {
         "INSERT INTO media_category(name, sort) VALUES (?, ?)",
         params![name, sort],
     )?;
+    let id = conn.last_insert_rowid();
+    set_category_section(conn, id, section)?;
     Ok(MediaCategory {
-        id: conn.last_insert_rowid() as u32,
+        id: id as u32,
         name: name.to_string(),
         sort,
+        section: section.filter(|s| valid_section(s)).map(str::to_string),
     })
+}
+
+/// Moves a category to one library, or makes it shared by both (`None`; an unknown section counts as `None`).
+pub fn set_category_section(conn: &Connection, id: i64, section: Option<&str>) -> Result<()> {
+    match section.filter(|s| valid_section(s)) {
+        Some(s) => conn.execute(
+            "INSERT INTO desktop_media_category_section(category_id, section) VALUES (?, ?) \
+             ON CONFLICT(category_id) DO UPDATE SET section = excluded.section",
+            params![id, s],
+        )?,
+        None => conn.execute("DELETE FROM desktop_media_category_section WHERE category_id = ?", [id])?,
+    };
+    Ok(())
 }
 
 pub fn rename_category(conn: &Connection, id: i64, name: &str) -> Result<()> {
@@ -1050,11 +1109,20 @@ mod tests {
 
         let cat = create_category(&conn, "Watching").unwrap();
         set_favorite(&conn, m.id, true, &[cat.id as i64]).unwrap();
+        conn.execute(
+            "INSERT INTO media_track(media_id, tracker_id, status) VALUES (?, 2, 2), (?, 1, 1)",
+            params![m.id, m.id],
+        )
+        .unwrap();
         record_progress(&conn, eps[1].id as i64, 61_000, 300_000, false).unwrap();
         let lib = library(&conn, &[MediaKind::Tv, MediaKind::Movie], &|_| "Cinemeta".into()).unwrap();
         assert_eq!(lib.len(), 1);
         assert_eq!(lib[0].total_episodes, 3);
         assert_eq!(lib[0].category_ids, vec![cat.id]);
+        let mut tracks = lib[0].track_statuses.clone();
+        tracks.sort();
+        assert_eq!(tracks, vec![1, 2]);
+        assert_eq!(lib[0].language, None);
         assert!(library(&conn, &[MediaKind::Anime], &|_| String::new())
             .unwrap()
             .is_empty());
@@ -1073,6 +1141,33 @@ mod tests {
         assert!(episode(&conn, eps[0].id as i64).unwrap().unwrap().seen);
         remove_from_library(&conn, &[m.id]).unwrap();
         assert!(library(&conn, &[MediaKind::Tv], &|_| String::new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn category_sections_split_the_libraries() {
+        let conn = db();
+        let shared = create_category(&conn, "Watching").unwrap();
+        let anime = create_category_in(&conn, "Seasonal", Some("anime")).unwrap();
+        let movies = create_category_in(&conn, "Noir", Some("movies")).unwrap();
+        let odd = create_category_in(&conn, "Odd", Some("books")).unwrap();
+        assert_eq!(anime.section.as_deref(), Some("anime"));
+        assert_eq!(odd.section, None);
+        let names = |s: &str| -> Vec<String> { categories_in(&conn, s).unwrap().into_iter().map(|c| c.name).collect() };
+        assert_eq!(names("anime"), ["Watching", "Seasonal", "Odd"]);
+        assert_eq!(names("movies"), ["Watching", "Noir", "Odd"]);
+        assert_eq!(categories(&conn).unwrap().len(), 4);
+
+        set_category_section(&conn, shared.id as i64, Some("movies")).unwrap();
+        set_category_section(&conn, movies.id as i64, None).unwrap();
+        assert_eq!(names("anime"), ["Seasonal", "Noir", "Odd"]);
+        // Deleting a category drops its section row with it.
+        delete_category(&conn, anime.id as i64).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM desktop_media_category_section", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+        reorder_categories(&conn, &[odd.id as i64, shared.id as i64, movies.id as i64]).unwrap();
+        assert_eq!(names("movies"), ["Odd", "Watching", "Noir"]);
     }
 
     #[test]

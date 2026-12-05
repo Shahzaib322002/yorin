@@ -66,6 +66,10 @@ pub const MIGRATIONS: &[Migration] = &[
         "desktop/907_v907-desktop-library-update.sql"
     ),
     migration!("v908-desktop-nuvio", "desktop/908_v908-desktop-nuvio.sql"),
+    migration!(
+        "v909-desktop-media-category-section",
+        "desktop/909_v909-desktop-media-category-section.sql"
+    ),
 ];
 
 /// Desktop-only migrations live in the `v900+` namespace so iOS migrations never collide.

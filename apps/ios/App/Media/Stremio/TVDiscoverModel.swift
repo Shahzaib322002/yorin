@@ -3,13 +3,19 @@ import MangaData
 import MediaCore
 import Observation
 
-/// A See-all grid for one add-on catalog, with its type and genre.
+/// A See-all grid for one add-on catalog, with its type, genre, sort and per-catalog search text.
 struct TVCatalogQuery: Hashable {
     var title: String
     var addonKey: String
     var type: String
     var catalogID: String
     var genre: String?
+    /// Sort picked in the grid, one of the catalog's `sort` options. Nil means the catalog's default (its first
+    /// option, e.g. Latest); the server's plain listing is used until the user picks one.
+    var sort: String?
+    /// Text submitted in the grid's search field. Nil means the plain catalog; the server ignores `sort` while a
+    /// search is active, so the sort menu only affects the unsearched listing.
+    var search: String?
 }
 
 /// Movies & TV Discover's row order and hidden rows (`pref_tv_discover_order`, `pref_tv_discover_hidden`), as the

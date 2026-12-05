@@ -93,7 +93,9 @@ export interface MediaApi {
   /** Undo for `hideContinue`. */
   unhideContinue(mediaId: number): Promise<void>;
   categories(): Promise<MediaCategory[]>;
-  createCategory(name: string): Promise<MediaCategory>;
+  /** In one library (`section`), or shared by both when it is left out. */
+  createCategory(name: string, section?: 'anime' | 'movies' | null): Promise<MediaCategory>;
+  setCategorySection(id: number, section: 'anime' | 'movies' | null): Promise<void>;
   renameCategory(id: number, name: string): Promise<void>;
   deleteCategory(id: number): Promise<void>;
   reorderCategories(ids: number[]): Promise<void>;

@@ -1,4 +1,5 @@
 import Foundation
+import MangaCore
 import MangaData
 import Observation
 import SwiftUI
@@ -351,7 +352,14 @@ final class LibraryModel {
     }
 
     /// `defaultSort` is the default category's own sort code (J2K's `default_manga_order`).
-    func groups(preferences: AppPreferences, query: String, defaultSort: String) -> [LibraryLogic.Group] {
+    /// - Parameter hidingCategories: drops the categories switched off under "Show in library"; off for the
+    ///   iPad sidebar's own category rows.
+    func groups(
+        preferences: AppPreferences,
+        query: String,
+        defaultSort: String,
+        hidingCategories: Bool = true
+    ) -> [LibraryLogic.Group] {
         let context = currentContext()
         let visible = LibraryLogic.filter(items, preferences.libraryFilters(query: query), context: context)
         let store = SmartCategoryStore.shared
@@ -362,8 +370,11 @@ final class LibraryModel {
             smart: zip(smartCategories, smart).filter { !$0.0.rules.isEmpty }.map(\.1),
             enabled: store.hideCoveredDefault
         )
+        // Categories switched off under "Show in library" (all of them showing if every one is off).
+        let all = stored + smart
+        let shownIDs = Set(LibraryCategoryPaging.visible(all.map(\.id), hidden: hidingCategories ? store.hiddenCategoryIDs : []))
         let sorted = LibraryLogic.sorted(
-            stored + smart,
+            all.filter { shownIDs.contains($0.id) },
             fallback: preferences.librarySortMode,
             defaultCode: defaultSort,
             scores: PersonalStore.shared.scores(for: visible),

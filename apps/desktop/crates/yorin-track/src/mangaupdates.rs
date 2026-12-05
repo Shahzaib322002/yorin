@@ -306,7 +306,12 @@ pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<Li
                     },
                     ..Default::default()
                 };
-                out.push(ListItem { kind, entry, media });
+                out.push(ListItem {
+                    kind,
+                    entry,
+                    media,
+                    alt_titles: vec![],
+                });
                 if out.len() >= LIST_CAP {
                     break 'lists;
                 }

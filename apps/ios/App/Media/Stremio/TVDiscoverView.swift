@@ -407,6 +407,9 @@ struct TVCatalogGridView: View {
     @State private var loading = false
     @State private var exhausted = false
     @State private var failed: String?
+    /// The search field's text. Only a submitted value reaches `query.search` (see below), so typing never
+    /// fires a request per keystroke.
+    @State private var searchText = ""
 
     init(query: TVCatalogQuery) {
         _query = State(initialValue: query)
@@ -447,6 +450,19 @@ struct TVCatalogGridView: View {
         .navigationTitle(query.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: query) { await reload() }
+        // Per-catalog search: only catalogs with a `search` extra get the field (the modifier below gates it).
+        // Submitted (not per keystroke) so a slow add-on is hit once per search; clearing the field drops back
+        // to the plain catalog. The query change reloads via `.task(id: query)` above.
+        .modifier(CatalogSearchable(enabled: catalog?.supportsSearch == true, text: $searchText))
+        .onSubmit(of: .search) {
+            let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            query.search = text.isEmpty ? nil : text
+        }
+        .onChange(of: searchText) { _, new in
+            if new.isEmpty, query.search != nil {
+                query.search = nil
+            }
+        }
     }
 
     @ViewBuilder
@@ -454,7 +470,8 @@ struct TVCatalogGridView: View {
         if let addon, let catalog {
             let sibling = TvDiscoverRows.sibling(addon, of: catalog)
             let genres = catalog.genreOptions
-            if sibling != nil || !genres.isEmpty {
+            let sorts = catalog.sortOptions
+            if sibling != nil || !genres.isEmpty || !sorts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         if let sibling {
@@ -463,6 +480,9 @@ struct TVCatalogGridView: View {
                                 query.type = sibling.type
                                 if !sibling.genreOptions.contains(query.genre ?? "") {
                                     query.genre = nil
+                                }
+                                if !sibling.sortOptions.contains(query.sort ?? "") {
+                                    query.sort = nil
                                 }
                             }
                         }
@@ -476,6 +496,24 @@ struct TVCatalogGridView: View {
                                 }
                             } label: {
                                 Label(query.genre ?? "Any genre", systemImage: "chevron.down")
+                                    .labelStyle(.titleAndIcon)
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(.primary.opacity(0.07), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if !sorts.isEmpty {
+                            // The server ignores `sort` while a search is active, so the menu stays visible but only
+                            // orders the unsearched listing; the label shows the effective order (first option is
+                            // the catalog's default).
+                            Menu {
+                                ForEach(sorts, id: \.self) { option in
+                                    Button(option) { query.sort = option }
+                                }
+                            } label: {
+                                Label(query.sort ?? sorts.first ?? "Sort", systemImage: "chevron.down")
                                     .labelStyle(.titleAndIcon)
                                     .font(.subheadline.weight(.medium))
                                     .padding(.horizontal, 14)
@@ -518,6 +556,12 @@ struct TVCatalogGridView: View {
         if let genre = query.genre {
             extras.append((name: "genre", value: genre))
         }
+        if let search = query.search, !search.isEmpty {
+            extras.append((name: "search", value: search))
+        } else if let sort = query.sort {
+            // Only the unsearched listing: the server ignores `sort` while searching.
+            extras.append((name: "sort", value: sort))
+        }
         if !items.isEmpty {
             guard catalog.pagesWithSkip else {
                 exhausted = true
@@ -533,6 +577,21 @@ struct TVCatalogGridView: View {
             exhausted = fresh.isEmpty || !catalog.pagesWithSkip
         } catch {
             failed = error.localizedDescription
+        }
+    }
+}
+
+/// `.searchable` only when the catalog declares a `search` extra: a field on a catalog without one would submit a
+/// `search=` the add-on never promised to answer. Used by `TVCatalogGridView`.
+private struct CatalogSearchable: ViewModifier {
+    var enabled: Bool
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search this catalog")
+        } else {
+            content
         }
     }
 }

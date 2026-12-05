@@ -41,6 +41,9 @@ class MyAnimeList(
     private val interceptor by lazy { MyAnimeListInterceptor(this, json) }
     private val api by lazy { MyAnimeListApi(id, client, interceptor, json) }
 
+    /** The user's manga list, for Import from trackers. */
+    suspend fun mangaList() = api.mangaList()
+
     /** The anime list on the same login. */
     val animeApi by lazy { MyAnimeListAnimeApi(client.newBuilder().addInterceptor(interceptor).build(), this) }
 

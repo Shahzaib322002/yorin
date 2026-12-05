@@ -25,13 +25,11 @@ internal fun LibraryList(
     onClickContinueReading: ((LibraryManga) -> Unit)?,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
-    header: (@Composable () -> Unit)? = null,
 ) {
     FastScrollLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
     ) {
-        if (header != null) item(key = "library_header", contentType = "library_header") { header() }
         item {
             if (!searchQuery.isNullOrEmpty()) {
                 GlobalSearchItem(
@@ -46,34 +44,45 @@ internal fun LibraryList(
             items = items,
             contentType = { "library_list_item" },
         ) { libraryItem ->
-            val manga = libraryItem.libraryManga.manga
-            MangaListItem(
-                isSelected = manga.id in selection,
-                title = displayTitle(manga.title, TitleKind.MANGA),
-                coverData = MangaCover(
-                    mangaId = manga.id,
-                    sourceId = manga.source,
-                    isMangaFavorite = manga.favorite,
-                    url = manga.thumbnailUrl,
-                    lastModified = manga.coverLastModified,
-                ),
-                badge = {
-                    DownloadsBadge(count = libraryItem.badges.downloadCount)
-                    UnreadBadge(count = libraryItem.badges.unreadCount)
-                    StatusBadges(libraryItem.badges)
-                    LanguageBadge(
-                        isLocal = libraryItem.badges.isLocal,
-                        sourceLanguage = libraryItem.badges.sourceLanguage,
-                    )
-                },
-                onLongClick = { onLongClick(libraryItem.libraryManga) },
-                onClick = { onClick(libraryItem.libraryManga) },
-                onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
-                    { onClickContinueReading(libraryItem.libraryManga) }
-                } else {
-                    null
-                },
-            )
+            LibraryListItem(libraryItem, selection, onClick, onLongClick, onClickContinueReading)
         }
     }
+}
+
+@Composable
+internal fun LibraryListItem(
+    libraryItem: LibraryItem,
+    selection: Set<Long>,
+    onClick: (LibraryManga) -> Unit,
+    onLongClick: (LibraryManga) -> Unit,
+    onClickContinueReading: ((LibraryManga) -> Unit)?,
+) {
+    val manga = libraryItem.libraryManga.manga
+    MangaListItem(
+        isSelected = manga.id in selection,
+        title = displayTitle(manga.title, TitleKind.MANGA),
+        coverData = MangaCover(
+            mangaId = manga.id,
+            sourceId = manga.source,
+            isMangaFavorite = manga.favorite,
+            url = manga.thumbnailUrl,
+            lastModified = manga.coverLastModified,
+        ),
+        badge = {
+            DownloadsBadge(count = libraryItem.badges.downloadCount)
+            UnreadBadge(count = libraryItem.badges.unreadCount)
+            StatusBadges(libraryItem.badges)
+            LanguageBadge(
+                isLocal = libraryItem.badges.isLocal,
+                sourceLanguage = libraryItem.badges.sourceLanguage,
+            )
+        },
+        onLongClick = { onLongClick(libraryItem.libraryManga) },
+        onClick = { onClick(libraryItem.libraryManga) },
+        onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
+            { onClickContinueReading(libraryItem.libraryManga) }
+        } else {
+            null
+        },
+    )
 }

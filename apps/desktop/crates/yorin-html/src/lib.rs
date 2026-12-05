@@ -66,6 +66,28 @@ pub enum SelectError {
     Parse(String),
 }
 
+/// What a node is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    Document,
+    Element,
+    Text,
+    /// Script or style contents (Jsoup's data nodes).
+    Data,
+    Comment,
+    Doctype,
+}
+
+/// A change [`Document::edited_html`] applies.
+#[derive(Debug, Clone)]
+pub enum Edit {
+    Remove,
+    ReplaceChildren(String),
+    Prepend(String),
+    Append(String),
+    SetAttrs(Vec<(String, String)>),
+}
+
 /// A parsed, immutable HTML document.
 pub struct Document {
     nodes: Vec<Node>,
@@ -419,6 +441,76 @@ impl Document {
             prev
         };
         (prev != NONE).then_some(prev)
+    }
+
+    /// How many nodes the document has (ids are `0..len`).
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.len() <= 1
+    }
+
+    /// One past the last node of the node's subtree.
+    pub fn subtree_end(&self, node: NodeId) -> NodeId {
+        self.nodes.get(node as usize).map(|n| n.end).unwrap_or(node)
+    }
+
+    pub fn node_kind(&self, node: NodeId) -> Option<NodeKind> {
+        Some(match &self.nodes.get(node as usize)?.kind {
+            Kind::Document => NodeKind::Document,
+            Kind::Element(_) => NodeKind::Element,
+            Kind::Text(text) if text.data => NodeKind::Data,
+            Kind::Text(_) => NodeKind::Text,
+            Kind::Comment(_) => NodeKind::Comment,
+            Kind::Doctype(_) => NodeKind::Doctype,
+        })
+    }
+
+    /// Every child node (elements, text, comments).
+    pub fn child_nodes(&self, node: NodeId) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        if !self.valid(node) {
+            return out;
+        }
+        let mut child = self.nodes[node as usize].first_child;
+        while child != NONE {
+            out.push(child);
+            child = self.nodes[child as usize].next;
+        }
+        out
+    }
+
+    /// The next node of any kind under the same parent.
+    pub fn next_sibling(&self, node: NodeId) -> Option<NodeId> {
+        let next = self.nodes.get(node as usize)?.next;
+        (next != NONE).then_some(next)
+    }
+
+    pub fn previous_sibling(&self, node: NodeId) -> Option<NodeId> {
+        let prev = self.nodes.get(node as usize)?.prev;
+        (prev != NONE).then_some(prev)
+    }
+
+    /// The document's markup with one change applied, for hosts that let scripts change a document: they parse
+    /// the result again ([`Document::parse`]). Node ids after `node`'s subtree shift by the change in node count.
+    pub fn edited_html(&self, node: NodeId, edit: &Edit) -> String {
+        let attrs: Vec<(Box<str>, Box<str>)>;
+        let op = match edit {
+            Edit::Remove => text::EditOp::Remove,
+            Edit::ReplaceChildren(markup) => text::EditOp::ReplaceChildren(markup),
+            Edit::Prepend(markup) => text::EditOp::Prepend(markup),
+            Edit::Append(markup) => text::EditOp::Append(markup),
+            Edit::SetAttrs(list) => {
+                attrs = list
+                    .iter()
+                    .map(|(k, v)| (k.to_lowercase().into_boxed_str(), v.clone().into_boxed_str()))
+                    .collect();
+                text::EditOp::SetAttrs(&attrs)
+            }
+        };
+        text::serialize_edited(&self.nodes, node, &op)
     }
 
     // Internals shared with the matcher.

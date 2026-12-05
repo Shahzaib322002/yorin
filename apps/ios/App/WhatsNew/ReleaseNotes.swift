@@ -39,6 +39,7 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            libraryLayouts2026,
             torrents2026,
             beta2026,
             finalIDs2026,
@@ -430,6 +431,50 @@ struct ReleaseNotes: Identifiable, Equatable {
                     title: "Grouped global search",
                     detail: "Search results are grouped by source, so it's easier to see where "
                         + "a series is available."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.11: library category layouts, Show in library, clearer messages for repository links.
+    private static var libraryLayouts2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-library-layouts",
+            version: "0.22.11",
+            title: "Library your way",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "rectangle.split.3x1.fill",
+                    color: .blue,
+                    title: "Category layouts",
+                    detail: "Pick how your library shows its categories under Category layout: Sections, one under "
+                        + "the other; Tabs, with a swipe between categories; or Title only, a quick list of names."
+                ),
+                Highlight(
+                    systemImage: "eye.slash.fill",
+                    color: .purple,
+                    title: "Show in library",
+                    detail: "Every category, Default included, has a Show in library switch in Settings › Library › "
+                        + "Categories. Turn one off to keep it out of the library without deleting it."
+                ),
+                Highlight(
+                    systemImage: "link.badge.plus",
+                    color: .orange,
+                    title: "Clearer repository links",
+                    detail: "Add repository now says what you can add there, and a link Yorin can't use gets a plain "
+                        + "message saying why and where it works instead, like Mihon repositories through a "
+                        + "Suwayomi server. Plugin errors are no longer silent."
+                ),
+                Highlight(
+                    systemImage: "square.and.arrow.down.on.square",
+                    color: .green,
+                    title: "Import from trackers",
+                    detail: "Settings › Library › Import from trackers brings your AniList, MyAnimeList, Trakt and "
+                        + "Simkl lists into the library, sorted into Reading, Plan to read, Watching and the rest. "
+                        + "Pick the lists in a preview; titles nobody has get a Search manually shortcut."
                 ),
             ]
         )

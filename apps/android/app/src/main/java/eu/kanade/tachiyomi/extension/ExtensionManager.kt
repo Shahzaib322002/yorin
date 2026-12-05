@@ -286,6 +286,21 @@ class ExtensionManager(
         return installer.downloadAndInstall(update, isUpdateForPrivatelyInstalled)
     }
 
+    /**
+     * Installs an Aniyomi anime extension apk. It goes through this manager's installer because the install
+     * service and activity report their steps here.
+     */
+    fun installAnimeExtension(
+        pkgName: String,
+        apkUrl: String,
+        storeName: String,
+        signingKeys: Set<String>,
+    ): Flow<InstallStep> = installer.downloadAndInstall(pkgName, apkUrl, storeName, signingKeys, allowPrivate = false)
+
+    fun uninstallPackage(pkgName: String) {
+        installer.uninstallApk(pkgName)
+    }
+
     fun cancelInstallUpdateExtension(extension: Extension) {
         installer.cancelInstall(extension.pkgName)
     }

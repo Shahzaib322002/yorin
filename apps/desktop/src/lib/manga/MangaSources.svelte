@@ -14,6 +14,7 @@
   import { tooltip } from '$lib/ds/components/tooltip.svelte';
   import { contextMenu } from '$lib/ds/components/contextmenu.svelte';
   import FindRepositories from '$lib/components/FindRepositories.svelte';
+  import { explainRepoFailure, repoLinkKind, repoLinkMessage, type RepoLinkKind } from '$lib/repoLink';
   import Page from '$lib/components/Page.svelte';
   import { langName, shortDate } from '$lib/manga/format';
   import { openMenu } from '$lib/manga/menu';
@@ -49,6 +50,7 @@
 
   let repoUrl = $state('');
   let repoError = $state<string | null>(null);
+  let repoErrorKind = $state<RepoLinkKind | null>(null);
   let addingRepo = $state(false);
   let repoInput = $state<HTMLInputElement>();
 
@@ -177,12 +179,18 @@
       return 'That doesn’t look like a web address.';
     }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'Repo addresses start with https://.';
+    const known = repoLinkKind(v);
+    if (known) {
+      repoErrorKind = known;
+      return repoLinkMessage(known, 'manga');
+    }
     if (!/\.json$/i.test(u.pathname)) return 'Point at the repo’s index file (ending in .json).';
     if ((repos ?? []).some((r) => r.url === v)) return 'This repo is already added.';
     return null;
   }
 
   async function addRepo(url: string) {
+    repoErrorKind = null;
     repoError = validateRepo(url);
     if (repoError) return;
     addingRepo = true;
@@ -196,7 +204,7 @@
       });
       await Promise.all([loadRepos(), loadExts(true)]);
     } catch (e) {
-      repoError = errorText(e);
+      ({ kind: repoErrorKind, text: repoError } = explainRepoFailure(url, 'manga', e));
     } finally {
       addingRepo = false;
     }
@@ -537,9 +545,40 @@
           Add repo
         </Button>
       </form>
-      {#if repoError}<p class="err" role="alert">{repoError}</p>{/if}
+      {#if repoError}
+        <p class="err" role="alert">
+          {repoError}
+          {#if repoErrorKind === 'mihon'}
+            <button type="button" class="guide" onclick={() => void openLink(SUWAYOMI_GUIDE)}>
+              How to set it up
+            </button>
+          {/if}
+        </p>
+      {/if}
+      <details class="what">
+        <summary>What can I add here?</summary>
+        <ul>
+          <li><span class="ok">✓</span> Yorin extension repositories (index.json)</li>
+          <li><span class="ok">✓</span> Aidoku source lists (index.min.json)</li>
+          <li>
+            <span class="via">→</span> Mihon and Tachiyomi extension repositories run through a Suwayomi
+            server.
+            <button type="button" class="guide" onclick={() => (addServerOpen = true)}>
+              Connect a Suwayomi server
+            </button>
+            ·
+            <button type="button" class="guide" onclick={() => void openLink(SUWAYOMI_GUIDE)}>Guide</button>
+          </li>
+          <li><span class="no">✗</span> Aniyomi anime repositories work only in Yorin for Android.</li>
+          <li>
+            <span class="via">→</span> Stremio add-ons and Nuvio or SkyStream plugins go under Add-ons and Plugins
+            in the anime and TV sources.
+          </li>
+        </ul>
+      </details>
       <p class="t-footnote t-3">
-        Yorin only installs extensions you choose, and checks each script against the repo before it runs.
+        Yorin only installs extensions you choose, checks each script against the repo before it runs, and
+        runs Aidoku sources in a sandbox.
       </p>
 
       {#if repos}
@@ -579,6 +618,39 @@
 />
 
 <style>
+  .what {
+    font-size: 13px;
+    color: var(--color-text-2);
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 0.5px var(--color-hairline);
+    padding: 10px 14px;
+  }
+  .what summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+  .what ul {
+    margin: 8px 0 2px;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .what .ok {
+    color: var(--sys-green);
+    font-weight: 700;
+  }
+  .what .no {
+    color: var(--sys-red);
+    font-weight: 700;
+  }
+  .what .via {
+    color: var(--color-text-3);
+    font-weight: 700;
+  }
   .note {
     font-size: 12.5px;
     color: var(--color-text-2);

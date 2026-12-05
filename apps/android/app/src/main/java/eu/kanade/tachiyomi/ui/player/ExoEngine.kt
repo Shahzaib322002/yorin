@@ -15,13 +15,16 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import mihon.feature.media.core.AudioTrackRef
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamContainer
 import mihon.feature.media.core.SubtitleCue
@@ -62,6 +65,9 @@ class ExoEngine(
     override var listener: ((EngineEvent) -> Unit)? = null
 
     private var readySent = false
+
+    /** The loaded stream's external audio, in the order merged after the video (track group ids "1:…", "2:…"). */
+    private var externalAudio: List<AudioTrackRef> = emptyList()
 
     private var metadata: MediaMetadata = MediaMetadata.EMPTY
 
@@ -152,10 +158,17 @@ class ExoEngine(
                 }
             }
             .build()
-        val source: MediaSource = if (stream.container == StreamContainer.HLS) {
+        val video: MediaSource = if (stream.container == StreamContainer.HLS) {
             HlsMediaSource.Factory(factory).setAllowChunklessPreparation(true).createMediaSource(item)
         } else {
             ProgressiveMediaSource.Factory(factory).createMediaSource(item)
+        }
+        // Audio served apart from the video (Aniyomi sources) joins it as selectable tracks.
+        externalAudio = if (downloaded == null) stream.audioTracks else emptyList()
+        val source = if (externalAudio.isEmpty()) {
+            video
+        } else {
+            MergingMediaSource(true, video, *externalAudio.map { audioSource(online, it) }.toTypedArray())
         }
         // A fresh source starts on Auto with the default audio.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -167,6 +180,15 @@ class ExoEngine(
         player.setMediaSource(source, startPositionMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true
+    }
+
+    private fun audioSource(factory: DataSource.Factory, track: AudioTrackRef): MediaSource {
+        val item = MediaItem.fromUri(track.url)
+        return if (StreamContainer.sniff(track.url) == StreamContainer.HLS) {
+            HlsMediaSource.Factory(factory).setAllowChunklessPreparation(true).createMediaSource(item)
+        } else {
+            ProgressiveMediaSource.Factory(factory).createMediaSource(item)
+        }
     }
 
     override fun play() {
@@ -260,10 +282,13 @@ class ExoEngine(
                     }
                     C.TRACK_TYPE_AUDIO -> {
                         val id = trackId(groupIndex, track)
-                        val label = format.label
-                            ?: format.language?.let { mihon.feature.media.core.MediaLanguage.displayName(it) }
+                        val external = externalAudio(group.mediaTrackGroup.id)
+                        val language = external?.lang ?: format.language
+                        val label = external?.label
+                            ?: format.label
+                            ?: language?.let { mihon.feature.media.core.MediaLanguage.displayName(it) }
                             ?: "Track ${audio.size + 1}"
-                        audio += AudioOption(id, label, format.language)
+                        audio += AudioOption(id, label, language)
                         if (group.isTrackSelected(track)) selectedAudio = id
                     }
                     C.TRACK_TYPE_TEXT -> {
@@ -280,6 +305,13 @@ class ExoEngine(
     }
 
     private fun trackId(group: Int, track: Int) = "$group:$track"
+
+    /** MergingMediaSource prefixes each source's track group ids with its index; 0 is the video. */
+    private fun externalAudio(groupId: String): AudioTrackRef? {
+        if (externalAudio.isEmpty()) return null
+        val index = groupId.substringBefore(':', "").toIntOrNull() ?: return null
+        return externalAudio.getOrNull(index - 1)
+    }
 
     /** Text cues only; a cue placed in the upper half (line from the top) is drawn at the top. */
     private fun subtitleCue(cue: Cue): SubtitleCue? {

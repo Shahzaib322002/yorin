@@ -10,6 +10,10 @@
   import { library, libraryPrefs, smartContext, updateJob } from '$lib/manga/stores.svelte';
   import type { MediaMode } from '$lib/media';
   import { mediaLibrary } from '$lib/media/library.svelte';
+  import { hiddenCategories, videoPrefs, videoSmartContext } from '$lib/media/library-prefs.svelte';
+  import { matchesVideoSmart, sectionCategories } from '$lib/media/library-view';
+  import { smartKey, visibleCategories as shownCategories } from '$lib/library/layout';
+  import { smartName } from '$lib/manga/smart';
   import { sectionFor, sections, subsections } from '$lib/nav';
   import { isMac } from '$lib/platform';
   import { settings } from '$lib/settings/settings.svelte';
@@ -59,16 +63,33 @@
       })),
     ];
   }
-  const cats = $derived(
-    manga
-      ? mangaCats()
-      : mediaLibrary.categories.map((c) => ({
-          key: String(c.id),
-          name: c.name,
-          href: `/library?category=${c.id}`,
-          count: mediaLibrary.entries(mediaMode).filter((e) => e.categoryIds.includes(c.id)).length,
+  /** The Anime or Movies & TV library's own categories, then its smart ones (✨), as its tabs show them. */
+  function mediaCats() {
+    const entries = mediaLibrary.entries(mediaMode);
+    const ctx = videoSmartContext(mediaLibrary.categories);
+    return [
+      ...sectionCategories(mediaLibrary.categories, mediaMode).map((c) => ({
+        key: String(c.id),
+        name: c.name,
+        href: `/library?category=${c.id}`,
+        count: entries.filter((e) => e.categoryIds.includes(c.id)).length,
+      })),
+      ...videoPrefs(mediaMode)
+        .smartCategories.filter((c) => !c.hidden)
+        .map((c) => ({
+          key: smartKey(c.id),
+          name: smartName(c),
+          href: `/library?category=${smartKey(c.id)}`,
+          count: entries.filter((e) => matchesVideoSmart(e, c, ctx)).length,
         })),
-  );
+    ];
+  }
+  // "Show in library" off leaves a category out here too.
+  const cats = $derived.by(() => {
+    const list = manga ? mangaCats() : mediaCats();
+    const hidden = hiddenCategories(manga ? 'manga' : mediaMode);
+    return hidden.length ? shownCategories(list, hidden) : list;
+  });
 </script>
 
 <nav class="sidebar" class:collapsed aria-label="Sidebar">

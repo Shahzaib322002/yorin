@@ -535,7 +535,12 @@ pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<Li
         let v = get(ctx, session, &url).await?;
         let page = entries(&v, kind);
         let done = page.is_empty() || v["links"]["next"].as_str().is_none();
-        out.extend(page.into_iter().map(|(entry, media)| ListItem { kind, entry, media }));
+        out.extend(page.into_iter().map(|(entry, media)| ListItem {
+            kind,
+            entry,
+            media,
+            alt_titles: vec![],
+        }));
         if done || out.len() >= LIST_CAP {
             break;
         }

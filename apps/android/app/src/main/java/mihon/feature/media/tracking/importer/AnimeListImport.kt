@@ -67,12 +67,9 @@ object AnimeImportMatcher {
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class AnimeImportViewModel(
-    private val tracking: MediaTrackingManager,
-    private val sources: MediaSourceManager,
-    private val sync: MediaSync,
+    tracking: MediaTrackingManager,
+    private val importer: MediaListImporter,
     private val mediaRepository: MediaRepository,
-    private val episodeRepository: MediaEpisodeRepository,
-    private val categoryRepository: MediaCategoryRepository,
     private val trackRepository: MediaTrackRepository,
     private val preferences: MediaPreferences,
 ) : ViewModel() {
@@ -115,10 +112,7 @@ class AnimeImportViewModel(
     }
 
     private suspend fun run(api: AnimeTrackerApi) {
-        sources.start()
-        val hosts = sources.installed.value.orEmpty().values
-            .map { it.host }
-            .filter { host -> host.info.type.isEmpty() || host.info.type.any { it.equals("anime", true) } }
+        val hosts = importer.animeHosts()
         if (hosts.isEmpty()) {
             _state.update { it.copy(noSources = true) }
             return
@@ -134,7 +128,7 @@ class AnimeImportViewModel(
         _state.update { it.copy(total = todo.size) }
         todo.forEach { entry ->
             val ok = try {
-                importOne(api, entry, hosts, categories)
+                importer.importAnime(api, entry, hosts, categories) != null
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -148,41 +142,5 @@ class AnimeImportViewModel(
                 )
             }
         }
-    }
-
-    private suspend fun importOne(
-        api: AnimeTrackerApi,
-        entry: AnimeListEntry,
-        hosts: List<MediaSourceHost>,
-        categories: Map<WatchStatus, Long>,
-    ): Boolean {
-        val candidates = hosts.flatMap { host ->
-            runCatching { host.search(entry.title) }.getOrDefault(emptyList())
-                .take(8)
-                .map { AnimeImportMatcher.Candidate(host.id, it) }
-                .also { delay(SOURCE_PACE_MS) }
-        }
-        val match = AnimeImportMatcher.best(entry, candidates) ?: return false
-        val host = hosts.first { it.id == match.sourceId }
-        val detail = host.getDetail(match.item.url)
-        // A source that says which MAL entry it is must agree.
-        if (entry.malId != null && detail.malId != null && entry.malId != detail.malId) return false
-        val episodes = detail.episodes.ifEmpty {
-            if ("getEpisodes" in host.description.methods) host.getEpisodes(match.item.url) else emptyList()
-        }
-        val media = sync.store(match.sourceId, match.item.url, detail, host.info, episodes, favorite = true)
-        categories[AnimeImportMatcher.category(entry.status)]?.let {
-            categoryRepository.setMediaCategories(media.id, listOf(it))
-        }
-        tracking.linkFromList(media, api, entry)
-        val stored = episodeRepository.getByMediaId(media.id)
-        TrackingRules.catchUpEpisodes(stored, entry.progress, null).forEach {
-            episodeRepository.updateProgress(it.id, true, it.positionMs, it.durationMs)
-        }
-        return true
-    }
-
-    companion object {
-        private const val SOURCE_PACE_MS = 250L
     }
 }

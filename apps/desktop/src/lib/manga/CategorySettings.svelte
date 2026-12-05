@@ -17,6 +17,9 @@
     type SmartCategory,
   } from './smart';
   import { library, libraryPrefs, setLibraryPrefs } from './stores.svelte';
+  import { setShown } from '$lib/library/layout';
+  import { hiddenCategories, setHiddenCategories } from '$lib/media/library-prefs.svelte';
+  import { DEFAULT_CATEGORY } from './library';
 
   /**
    * Settings › Library › Categories, in one place (as iOS): your categories (the Edit categories sheet: add, rename,
@@ -28,6 +31,8 @@
   const smart = $derived(prefs.smartCategories);
   const stored = $derived(library.categories.filter((c) => c.id !== 0));
   const sourceNames = $derived(new Map(library.entries.map((e) => [e.sourceId, e.sourceName])));
+  const hidden = $derived(hiddenCategories('manga'));
+  const showable = $derived([DEFAULT_CATEGORY, ...stored]);
 
   let categoriesOpen = $state(false);
   let editorOpen = $state(false);
@@ -60,7 +65,7 @@
 <div id="categories"></div>
 <Group
   header="Categories"
-  footer="Your own categories: you put titles in them with right-click › Set categories. Titles in no category are in Default."
+  footer="Your own categories: you put titles in them with right-click › Set categories. Titles in no category are in Default. Switch one off to leave it out of the library (its titles stay)."
 >
   <ListRow
     title="Edit categories"
@@ -70,6 +75,15 @@
     chevron
     onclick={() => (categoriesOpen = true)}
   />
+  {#each showable as c (c.id)}
+    <ListRow title={c.name} subtitle={c.id === 0 ? 'Titles in no category' : undefined}>
+      {#snippet trailing()}<Toggle
+          label="Show {c.name} in library"
+          checked={!hidden.includes(String(c.id))}
+          onchange={(v) => setHiddenCategories('manga', setShown(hidden, String(c.id), v))}
+        />{/snippet}
+    </ListRow>
+  {/each}
 </Group>
 
 <Group

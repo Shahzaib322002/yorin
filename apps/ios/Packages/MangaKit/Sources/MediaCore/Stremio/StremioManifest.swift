@@ -70,6 +70,12 @@ public struct StremioCatalog: Sendable, Hashable, Codable {
         extra.first { $0.name == "genre" }?.options ?? []
     }
 
+    /// The `sort` extra's options, e.g. Latest / Most viewed / Top rated / Longest. Empty when the add-on offers
+    /// no sort for this catalog (most catalogs); the server's default listing is then the only order.
+    public var sortOptions: [String] {
+        extra.first { $0.name == "sort" }?.options ?? []
+    }
+
     /// Whether the genre extra must be given (no "Any" capsule then).
     public var genreRequired: Bool {
         extra.first { $0.name == "genre" }?.isRequired ?? false

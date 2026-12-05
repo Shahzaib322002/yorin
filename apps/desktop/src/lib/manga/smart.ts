@@ -27,15 +27,16 @@ export const smartRuleKinds = [
 export type SmartRuleKind = (typeof smartRuleKinds)[number];
 
 /** `value` holds the number (count, days, source id or a raw status) and `text` the genre or category name. */
-export type SmartRule = { kind: SmartRuleKind; value: number; text: string };
+export type SmartRule<K extends string = SmartRuleKind> = { kind: K; value: number; text: string };
 
-export type SmartCategory = {
+/** Generic over the rule kinds: the Anime and Movies & TV libraries use the same shape with video rules (`$lib/media/smart.ts`). */
+export type SmartCategory<K extends string = SmartRuleKind> = {
   /** A UUID string, as iOS writes it. */
   id: string;
   name: string;
   /** All rules must match, or any one of them. */
   matchAll: boolean;
-  rules: SmartRule[];
+  rules: SmartRule<K>[];
   /** The phones' own sort for this category (a J2K one-letter code); empty follows the library sort. */
   sort: string;
   /** Kept but left out of the library tabs (and of the Default coverage check). "Show in library" off. */
@@ -123,7 +124,9 @@ const uuid = () =>
       })
   ).toUpperCase();
 
-export const newSmartCategory = (over: Partial<SmartCategory> = {}): SmartCategory => ({
+export const newSmartCategory = <K extends string = SmartRuleKind>(
+  over: Partial<SmartCategory<K>> = {},
+): SmartCategory<K> => ({
   id: uuid(),
   name: '',
   matchAll: true,
@@ -216,12 +219,17 @@ export function matchesRule(e: LibraryEntry, r: SmartRule, ctx: SmartContext): b
   }
 }
 
-/** A category with no rules matches nothing, rather than everything. */
-export function matchesSmart(e: LibraryEntry, c: SmartCategory, ctx: SmartContext): boolean {
+/** All (or any) of the rules, each checked by `match`. A category with no rules matches nothing, rather than everything. */
+export function matchesWith<K extends string>(
+  c: SmartCategory<K>,
+  match: (r: SmartRule<K>) => boolean,
+): boolean {
   if (!c.rules.length) return false;
-  return c.matchAll
-    ? c.rules.every((r) => matchesRule(e, r, ctx))
-    : c.rules.some((r) => matchesRule(e, r, ctx));
+  return c.matchAll ? c.rules.every(match) : c.rules.some(match);
+}
+
+export function matchesSmart(e: LibraryEntry, c: SmartCategory, ctx: SmartContext): boolean {
+  return matchesWith(c, (r) => matchesRule(e, r, ctx));
 }
 
 /**
@@ -336,21 +344,18 @@ export const presetDescriptions: Record<string, string> = {
 
 // MARK: storage
 
-const isKind = (v: unknown): v is SmartRuleKind =>
-  typeof v === 'string' && (smartRuleKinds as readonly string[]).includes(v);
-
-function decodeRule(raw: unknown): SmartRule | null {
+function decodeRule<K extends string>(raw: unknown, kinds: readonly K[]): SmartRule<K> | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const v = raw as Record<string, unknown>;
-  if (!isKind(v.kind)) return null;
+  if (typeof v.kind !== 'string' || !(kinds as readonly string[]).includes(v.kind)) return null;
   return {
-    kind: v.kind,
+    kind: v.kind as K,
     value: typeof v.value === 'number' && Number.isFinite(v.value) ? Math.trunc(v.value) : 0,
     text: typeof v.text === 'string' ? v.text : '',
   };
 }
 
-function decodeCategory(raw: unknown): SmartCategory | null {
+function decodeCategory<K extends string>(raw: unknown, kinds: readonly K[]): SmartCategory<K> | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const v = raw as Record<string, unknown>;
   if (typeof v.id !== 'string' || !v.id || typeof v.name !== 'string') return null;
@@ -358,7 +363,9 @@ function decodeCategory(raw: unknown): SmartCategory | null {
     id: v.id,
     name: v.name,
     matchAll: typeof v.matchAll === 'boolean' ? v.matchAll : true,
-    rules: Array.isArray(v.rules) ? v.rules.map(decodeRule).filter((r): r is SmartRule => r !== null) : [],
+    rules: Array.isArray(v.rules)
+      ? v.rules.map((r) => decodeRule(r, kinds)).filter((r): r is SmartRule<K> => r !== null)
+      : [],
     sort: typeof v.sort === 'string' ? v.sort : '',
     hidden: v.hidden === true,
   };
@@ -369,7 +376,10 @@ function decodeCategory(raw: unknown): SmartCategory | null {
  * defaults, unknown rules are dropped, and so is a category without an id or name. Takes the stored array or the
  * phones' JSON string.
  */
-export function decodeSmartCategories(raw: unknown): SmartCategory[] {
+export function decodeSmartCategories<K extends string = SmartRuleKind>(
+  raw: unknown,
+  kinds: readonly K[] = smartRuleKinds as unknown as readonly K[],
+): SmartCategory<K>[] {
   let list = raw;
   if (typeof raw === 'string') {
     try {
@@ -379,11 +389,11 @@ export function decodeSmartCategories(raw: unknown): SmartCategory[] {
     }
   }
   if (!Array.isArray(list)) return [];
-  return list.map(decodeCategory).filter((c): c is SmartCategory => c !== null);
+  return list.map((c) => decodeCategory(c, kinds)).filter((c): c is SmartCategory<K> => c !== null);
 }
 
 /** The phones' JSON (keys sorted; `hidden` written only when on, which older builds don't know). */
-export function encodeSmartCategories(list: SmartCategory[]): string {
+export function encodeSmartCategories<K extends string>(list: SmartCategory<K>[]): string {
   return JSON.stringify(
     list.map((c) => ({
       ...(c.hidden ? { hidden: true } : {}),
@@ -397,11 +407,11 @@ export function encodeSmartCategories(list: SmartCategory[]): string {
 }
 
 /** Adds `c`, or replaces the one with its id. */
-export const savedSmart = (list: SmartCategory[], c: SmartCategory) =>
+export const savedSmart = <T extends { id: string }>(list: T[], c: T): T[] =>
   list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c];
 
 /** Moves the category at `from` to `to` (both indexes in the list). */
-export function movedSmart(list: SmartCategory[], from: number, to: number): SmartCategory[] {
+export function movedSmart<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
   const next = [...list];
   const [m] = next.splice(from, 1);

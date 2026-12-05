@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.library.CategoryLayout
 import mihon.feature.media.ui.ManageModesSheet
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.feature.sourcehealth.SourceHealthWorker
@@ -94,6 +95,11 @@ object SettingsLibraryScreen : SearchableSettings {
                         userCategoriesCount,
                     ),
                     onClick = { navigator.push(CategoryScreen()) },
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = context.appGraph.libraryExtrasPreferences.categoryLayout,
+                    entries = CategoryLayout.entries.associateWith { stringResource(it.title) },
+                    title = stringResource(MR.strings.library_category_layout),
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = libraryPreferences.defaultCategory,

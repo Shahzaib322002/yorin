@@ -41,24 +41,30 @@ class WhatsNewNotesTest {
 
     @Test
     fun `an update from 65 shows the final app ID notes as a list`() {
-        whatsNewVersions(sinceVersion = 65) shouldBe listOf(69, 68, 67, 66)
+        whatsNewVersions(sinceVersion = 65) shouldBe listOf(70, 69, 68, 67, 66)
         notesByVersion.first { it.first == 66 }.second.size shouldBe 4
     }
 
     @Test
     fun `an update from 66 shows only the first-launch fix`() {
-        whatsNewVersions(sinceVersion = 66) shouldBe listOf(69, 68, 67)
+        whatsNewVersions(sinceVersion = 66) shouldBe listOf(70, 69, 68, 67)
     }
 
     @Test
     fun `an update from 67 shows Find repositories and the closed beta`() {
-        whatsNewVersions(sinceVersion = 67) shouldBe listOf(69, 68)
+        whatsNewVersions(sinceVersion = 67) shouldBe listOf(70, 69, 68)
         notesByVersion.first { it.first == 68 }.second.size shouldBe 3
     }
 
     @Test
     fun `an update from 68 shows torrent streaming, servers, hub, live results, search, seasons, subtitles, fixes`() {
-        whatsNewVersions(sinceVersion = 68) shouldBe listOf(69)
+        whatsNewVersions(sinceVersion = 68) shouldBe listOf(70, 69)
         notesByVersion.first { it.first == 69 }.second.size shouldBe 13
+    }
+
+    @Test
+    fun `an update from 69 shows Aniyomi extensions, category layouts, Show in library and repository links`() {
+        whatsNewVersions(sinceVersion = 69) shouldBe listOf(70)
+        notesByVersion.first { it.first == 70 }.second.size shouldBe 5
     }
 }

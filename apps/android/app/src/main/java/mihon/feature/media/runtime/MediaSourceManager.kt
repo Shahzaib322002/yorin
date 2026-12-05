@@ -5,15 +5,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import mihon.feature.media.aniyomi.AniyomiExtensionManager
+import mihon.feature.media.aniyomi.GitHubRepoLinks
 import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -71,6 +75,8 @@ class MediaSourceManager(
     private val settings: (sourceId: Long) -> MediaSettingsStore,
     private val scope: CoroutineScope,
     autoLoad: Boolean = true,
+    /** Installed Aniyomi extensions join [installed]; their repositories are added and refreshed here too. */
+    private val aniyomi: AniyomiExtensionManager? = null,
 ) {
     data class Broken(val sourceId: Long, val name: String, val reason: String)
 
@@ -90,10 +96,15 @@ class MediaSourceManager(
     val repositoryErrors: StateFlow<Map<String, String>> = errors.asStateFlow()
 
     /** Null until the installed sources have loaded. */
-    val installed: StateFlow<Map<Long, InstalledMediaSource>?> = installedMap.asStateFlow()
+    val installed: StateFlow<Map<Long, InstalledMediaSource>?> = if (aniyomi == null) {
+        installedMap.asStateFlow()
+    } else {
+        combine(installedMap, aniyomi.sources) { js, anime -> js?.let { anime + it } }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+    }
     val broken: StateFlow<Map<Long, Broken>> = brokenMap.asStateFlow()
 
-    /** Every entry of every repository, from the last refresh. */
+    /** Every entry of every repository, from the last refresh. Aniyomi repositories list theirs in [aniyomi]. */
     val available: Flow<List<MediaRepoEntry>> =
         combine(repoList, indexes) { list, map -> list.flatMap { map[it.url]?.entries.orEmpty() } }
 
@@ -110,19 +121,47 @@ class MediaSourceManager(
     suspend fun start() {
         repoList.value = repos.getAll()
         loadInstalled()
+        aniyomi?.awaitLoaded()
     }
 
-    fun source(sourceId: Long): MediaSourceHost? = installedMap.value?.get(sourceId)?.host
+    fun source(sourceId: Long): MediaSourceHost? =
+        installedMap.value?.get(sourceId)?.host ?: aniyomi?.sources?.value?.get(sourceId)?.host
 
     // Repositories
 
     /** Fetches [url], detects its format and stores it. Throws [MediaRepoFormatException] for anything else. */
     suspend fun addRepository(url: String): MediaRepoIndex {
-        val index = fetchIndex(url.trim())
+        val resolved = url.trim().let { GitHubRepoLinks.indexUrl(it) ?: it }
+        val data = fetcher.fetch(resolved)
+        val anime = aniyomiStore(resolved, data)
+        if (anime != null) {
+            repos.upsert(MediaSourceRepo(anime.indexUrl, anime.name, MediaRepoFormat.ANIYOMI.kind, anime.signingKey))
+            repoList.value = repos.getAll()
+            aniyomi?.repositoriesChanged()
+            return MediaRepoIndex(anime.indexUrl, MediaRepoFormat.ANIYOMI, anime.name, emptyList(), anime.count)
+        }
+        val index = MediaRepoParser.parse(resolved, data.toString(Charsets.UTF_8))
         repos.upsert(MediaSourceRepo(index.url, index.name, index.format.kind, null))
         repoList.value = repos.getAll()
         indexes.update { it + (index.url to index) }
         return index
+    }
+
+    private data class AnimeStore(val indexUrl: String, val name: String, val signingKey: String, val count: Int)
+
+    /** The Aniyomi repository [data] is, or null when it's another format (which then reports its own error). */
+    private suspend fun aniyomiStore(url: String, data: ByteArray): AnimeStore? {
+        val manager = aniyomi ?: return null
+        if (MediaRepoParser.detect(data.toString(Charsets.UTF_8)) != null) return null
+        return try {
+            manager.read(url, data).let {
+                AnimeStore(it.indexUrl, it.name, it.signingKey, it.extensions.orEmpty().size)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Forgets [url]; sources installed from it stay installed. */
@@ -131,6 +170,7 @@ class MediaSourceManager(
         repoList.value = repos.getAll()
         indexes.update { it - url }
         errors.update { it - url }
+        aniyomi?.forget(url)
     }
 
     /** Re-reads every repository. A failing one keeps its last index and reports in [repositoryErrors]. */
@@ -138,6 +178,11 @@ class MediaSourceManager(
         repoList.value = repos.getAll()
         repoList.value.forEach { repo ->
             try {
+                if (repo.kind == MediaRepoFormat.ANIYOMI.kind) {
+                    aniyomi?.refresh(repo)
+                    errors.update { it - repo.url }
+                    return@forEach
+                }
                 val index = fetchIndex(repo.url)
                 if (index.format.kind != repo.kind || index.name != repo.name) {
                     repos.upsert(repo.copy(name = index.name, kind = index.format.kind))

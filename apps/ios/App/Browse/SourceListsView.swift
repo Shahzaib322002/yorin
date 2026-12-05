@@ -1,5 +1,6 @@
 import AixRuntime
 import ExtensionRuntime
+import MangaCore
 import Observation
 import SwiftUI
 
@@ -48,6 +49,10 @@ struct ExtensionSettingsView: View {
     @State private var newURL = ""
     @State private var adding = false
     @State private var addError: String?
+    @State private var addErrorKind: RepositoryLinkCheck.Kind?
+    @State private var showsWhatToAdd = false
+    @Environment(\.navigate) private var navigate
+    @Environment(\.dismiss) private var dismiss
 
     static let commonLanguages = [
         "all", "en", "es", "fr", "de", "it", "pt-BR", "ru", "ja", "ko", "zh-Hans", "zh-Hant", "id", "vi", "tr",
@@ -95,6 +100,13 @@ struct ExtensionSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
+                if addErrorKind == .aniyomi {
+                    Button("Open Add-ons and plugins") {
+                        dismiss()
+                        navigate(.mediaSourcesSection(.addons))
+                    }
+                }
+                whatToAdd
             } header: {
                 Text("Add a list")
             } footer: {
@@ -106,6 +118,31 @@ struct ExtensionSettingsView: View {
         .themedBackground()
         .navigationTitle("Source lists")
         .task { await loadNames() }
+    }
+
+    /// "What can I add here?": the kinds of links that work here, and where the others go.
+    private var whatToAdd: some View {
+        DisclosureGroup("What can I add here?", isExpanded: $showsWhatToAdd) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Yorin extension repositories (index.json)", systemImage: "checkmark.circle.fill")
+                Label("Aidoku source lists (index.min.json)", systemImage: "checkmark.circle.fill")
+                Label(
+                    "Mihon and Tachiyomi repositories run through a Suwayomi server: connect one under Browse › Sources.",
+                    systemImage: "arrow.right.circle"
+                )
+                Link("How to set up Suwayomi", destination: URL(string: "https://yorin.app/guides/suwayomi")!)
+                    .padding(.leading, 28)
+                Label("Aniyomi anime repositories work only in Yorin for Android.", systemImage: "xmark.circle")
+                Label(
+                    "Stremio add-ons and Nuvio or SkyStream plugins go under Add-ons and Plugins in the anime and TV sources.",
+                    systemImage: "arrow.right.circle"
+                )
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 4)
+        }
+        .font(.subheadline)
     }
 
     private func listRow(_ row: ListRow) -> some View {
@@ -169,8 +206,13 @@ struct ExtensionSettingsView: View {
 
     private func add() async {
         let trimmed = newURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        addErrorKind = nil
         guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http" else {
             addError = "Enter a list's full URL."
+            return
+        }
+        if let kind = RepositoryLinkCheck.kind(url: trimmed) {
+            refuse(kind)
             return
         }
         guard !lists.urls.contains(trimmed), !preferences.extensionRepositories.contains(trimmed) else {
@@ -180,9 +222,15 @@ struct ExtensionSettingsView: View {
         adding = true
         defer { adding = false }
         addError = nil
+        var body: Data?
         do {
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let status = (response as? HTTPURLResponse)?.statusCode, !(200 ..< 300).contains(status) {
+                refuse(.unusable)
+                return
+            }
+            body = data
             if AixSourceList.isAidokuList(data) {
                 let list = try AixSourceList(data: data, url: url)
                 names[trimmed] = list.name
@@ -194,8 +242,18 @@ struct ExtensionSettingsView: View {
                 _ = try AixSourceList(data: data, url: url)
             }
             newURL = ""
-        } catch {
+        } catch AixSourceList.Failure.legacyFormat {
+            addError = AixSourceList.Failure.legacyFormat.localizedDescription
+        } catch let error as URLError {
             addError = error.localizedDescription
+        } catch {
+            refuse(RepositoryLinkCheck.kind(url: trimmed, body: body))
         }
+    }
+
+    /// Explains why the link can't be added.
+    private func refuse(_ kind: RepositoryLinkCheck.Kind) {
+        addErrorKind = kind
+        addError = RepositoryLinkCheck.message(kind, field: .manga)
     }
 }

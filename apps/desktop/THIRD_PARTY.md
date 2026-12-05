@@ -1,6 +1,6 @@
 # Third-party software in Yorin Desktop
 
-Everything bundled into the app is permissively licensed. Mihon, Zangetsu and Stremio code is reference
+Everything bundled into the app is permissively licensed. Mihon, Zangetsu, Stremio and Aidoku code is reference
 only: nothing of theirs is copied here, and no third-party artwork ships (covers and stills in M0 are
 generated at runtime).
 
@@ -23,6 +23,9 @@ generated at runtime).
 | [objc2](https://github.com/madsmtm/objc2) and the `objc2-*` framework crates | macOS video surface (`yorin-player`) | MIT (Zlib/Apache-2.0 for some crates) |
 | [rquickjs](https://github.com/DelSkayn/rquickjs) with [QuickJS-NG](https://github.com/quickjs-ng/quickjs) | Extension runtime (`yorin-js`) | MIT |
 | [html5ever](https://github.com/servo/html5ever) | HTML parsing for the extension host (`yorin-html`) | MIT or Apache-2.0 |
+| [wasmi](https://github.com/wasmi-labs/wasmi) | WebAssembly interpreter for Aidoku sources (`yorin-aidoku`) | MIT or Apache-2.0 |
+| [image](https://github.com/image-rs/image) (png, jpeg, webp, gif) | Aidoku source canvases (`yorin-aidoku`) | MIT or Apache-2.0 |
+| [chrono-tz](https://github.com/chronotope/chrono-tz) | Time zones for Aidoku `parse_date` | MIT or Apache-2.0 |
 | [regex](https://github.com/rust-lang/regex), [fancy-regex](https://github.com/fancy-regex/fancy-regex) (+ bit-set, bit-vec) | Jsoup `:matches`/`[attr~=]`, chapter number recognition | MIT or Apache-2.0; fancy-regex MIT |
 | [reqwest](https://github.com/seanmonstar/reqwest), [rustls](https://github.com/rustls/rustls) with [ring](https://github.com/briansmith/ring) | Source networking (`yorin-net`) | MIT or Apache-2.0; ring Apache-2.0 AND ISC |
 | [cookie_store](https://github.com/pfernie/cookie_store), [cookie](https://github.com/rwf2/cookie-rs) | The shared cookie jar | MIT or Apache-2.0 |

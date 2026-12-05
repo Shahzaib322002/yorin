@@ -32,11 +32,12 @@ data class StreamOffer(
 
 /**
  * A stream the list offers that starts only when it plays: a P2P torrent ([MediaStream.torrent], started by the
- * torrent engine behind the gate and the one-time explanation) or a debrid torrent ([MediaStream.debrid], its HTTPS
- * link fetched from TorBox). Once started its URL is a real `http(s)` address.
+ * torrent engine behind the gate and the one-time explanation), a debrid torrent ([MediaStream.debrid], its HTTPS
+ * link fetched from TorBox) or a stream its source resolves then ([MediaStream.pending]). Once started its URL is a
+ * real `http(s)` address.
  */
 val MediaStream.isOffer: Boolean
-    get() = (torrent != null || debrid != null) && !url.startsWith("http")
+    get() = (torrent != null || debrid != null || pending != null) && !url.startsWith("http")
 
 /** A listed P2P torrent: these come after every web and debrid stream. */
 val MediaStream.isP2pOffer: Boolean

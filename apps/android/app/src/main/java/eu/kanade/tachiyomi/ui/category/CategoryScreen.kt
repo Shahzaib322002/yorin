@@ -50,6 +50,7 @@ class CategoryScreen : Screen() {
                     onAdd = { navigator.push(SmartCategoryEditorScreen()) },
                     onEdit = { navigator.push(SmartCategoryEditorScreen(it.id)) },
                     onToggleShown = viewModel::setSmartShown,
+                    onToggleCategoryShown = viewModel::setCategoryShown,
                     onMove = viewModel::moveSmart,
                     onToggleHideCoveredDefault = viewModel::setHideCoveredDefault,
                 )

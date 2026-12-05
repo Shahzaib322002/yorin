@@ -106,6 +106,9 @@ Yorin for Android is built on Mihon. Thank you to all the people who have contri
     <img src="https://contrib.rocks/image?repo=mihonapp/mihon" alt="Mihon app contributors" title="Mihon app contributors" width="800"/>
 </a>
 
+Anime extension support uses the extension API, repository formats and extension loader of
+[Aniyomi](https://github.com/aniyomiorg/aniyomi) (Apache-2.0); the copied files name it in their headers.
+
 ### Disclaimer
 
 The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
@@ -115,6 +118,7 @@ The developer(s) of this application does not have any affiliation with the cont
 <pre>
 Copyright © 2015 Javier Tomás
 Copyright © 2024 Mihon Open Source Project
+Copyright © The Aniyomi Open Source Project
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.

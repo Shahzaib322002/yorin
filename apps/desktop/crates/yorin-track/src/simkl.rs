@@ -581,6 +581,7 @@ pub async fn list(ctx: &Ctx<'_>, session: &Session, kind: Kind) -> Result<Vec<Li
                 ..Default::default()
             },
             media,
+            alt_titles: vec![],
         });
     }
     Ok(out)

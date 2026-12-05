@@ -151,8 +151,15 @@ class MediaPlaybackLauncher(
 
     fun mediaKey(media: Media) = "${media.sourceId}|${media.url}"
 
-    /** A stream picked for a download, ready to save: a TorBox stream gets its link now (a P2P torrent never). */
+    /**
+     * A stream picked for a download, ready to save: a TorBox stream gets its link now, a source's pending stream is
+     * resolved (a P2P torrent never starts).
+     */
     suspend fun startForDownload(media: Media, episode: MediaEpisode, stream: MediaStream): MediaStream {
+        stream.pending?.takeIf { stream.isOffer }?.let { pending ->
+            val resolved = providers.require(pending.sourceId).resolvePending(stream)
+            return if (resolved.debrid != null) startForDownload(media, episode, resolved) else resolved
+        }
         if (stream.debrid == null || stream.url.startsWith("http")) return stream
         val seasonEpisode = episode.takeIf { media.kind == MediaKind.TV && it.seasonNumber > 0 }
             ?.let { it.seasonNumber.toInt() to it.episodeNumber.toInt() }
@@ -458,8 +465,13 @@ class MediaPlaybackLauncher(
         val episodes = episodeRepository.getByMediaId(media.id)
         if (episodes.isEmpty()) throw IllegalStateException("No episodes")
         // A listed torrent starts when it plays: P2P through the gate (it throws when that blocks), TorBox by fetching
-        // its link. The season and episode pick a season pack's file.
+        // its link. The season and episode pick a season pack's file. A source's pending stream is resolved first and
+        // may turn out to be a torrent.
         suspend fun startOffer(stream: MediaStream, episode: MediaEpisode?): MediaStream {
+            stream.pending?.let { pending ->
+                val resolved = providers.require(pending.sourceId).resolvePending(stream).copy(pending = null)
+                return if (resolved.isOffer) startOffer(resolved, episode) else resolved
+            }
             val seasonEpisode = episode?.takeIf { media.kind == MediaKind.TV && it.seasonNumber > 0 }
                 ?.let { it.seasonNumber.toInt() to it.episodeNumber.toInt() }
             return if (stream.debrid != null) {

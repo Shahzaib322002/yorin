@@ -9,6 +9,8 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.source.model.FilterList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import mihon.feature.media.aniyomi.AniyomiFilters
+import mihon.feature.media.aniyomi.AniyomiSourceHost
 import mihon.feature.media.runtime.MediaHomeRow
 import mihon.feature.media.runtime.MediaItem
 import mihon.feature.media.runtime.MediaSourceHost
@@ -86,6 +90,15 @@ class MediaSourceViewModel(
     private var searchJob: Job? = null
     private var typingJob: Job? = null
 
+    private var animeFilters: AnimeFilterList? = null
+
+    /** The filter sheet's copy of an Aniyomi source's filters; null for sources without filters. */
+    private val _filters = MutableStateFlow<FilterList?>(null)
+    val filters: StateFlow<FilterList?> = _filters.asStateFlow()
+
+    /** Searches go through the filters, even with an empty query, once they were applied with a change. */
+    private var filtersActive = false
+
     init {
         if (rowId != null) {
             openPager { page -> requireHost().getHomePage(rowId, page) }
@@ -130,11 +143,52 @@ class MediaSourceViewModel(
         if (!trimmed.isNullOrEmpty() && trimmed == _state.value.query && _pager.value != null) return
         _state.update { it.copy(query = trimmed) }
         searchJob?.cancel()
+        if (filtersActive) return openFilteredPager(trimmed.orEmpty())
         if (trimmed.isNullOrEmpty()) {
             if (rowId == null) _pager.value = null
             return
         }
         openPager { page -> requireHost().search(trimmed, page) }
+    }
+
+    fun loadFilters(host: AniyomiSourceHost) {
+        if (animeFilters != null) return
+        val list = host.source.getFilterList().takeIf { it.isNotEmpty() } ?: return
+        animeFilters = list
+        _filters.value = AniyomiFilters.toManga(list)
+    }
+
+    fun updateFilters(filters: FilterList) {
+        AniyomiFilters.writeBack(filters)
+        // FilterList never equals itself, so a new instance makes the sheet recompose.
+        _filters.value = FilterList(filters.list)
+    }
+
+    fun resetFilters() {
+        val host = host as? AniyomiSourceHost ?: return
+        val list = host.source.getFilterList()
+        animeFilters = list
+        _filters.value = AniyomiFilters.toManga(list)
+    }
+
+    fun applyFilters(query: String) {
+        val host = host as? AniyomiSourceHost ?: return
+        val current = animeFilters ?: return
+        typingJob?.cancel()
+        searchJob?.cancel()
+        filtersActive = current.list != host.source.getFilterList().list
+        val trimmed = query.trim()
+        _state.update { it.copy(query = trimmed.ifEmpty { null }) }
+        if (filtersActive || trimmed.isNotEmpty()) {
+            openFilteredPager(trimmed)
+        } else {
+            _pager.value = null
+        }
+    }
+
+    private fun openFilteredPager(query: String) {
+        val filters = animeFilters ?: return
+        openPager { page -> (requireHost() as AniyomiSourceHost).search(query, page, filters) }
     }
 
     fun loadMore() {

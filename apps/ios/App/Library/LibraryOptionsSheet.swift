@@ -86,7 +86,9 @@ struct LibraryOptionsSheet: View {
                     }
                     .themedRows()
                     Section("Categories") {
-                        Toggle("Show all categories", isOn: $preferences.showAllCategories)
+                        Picker("Category layout", selection: $preferences.categoryLayout) {
+                            ForEach(LibraryCategoryLayout.allCases) { Text($0.title).tag($0) }
+                        }
                         Toggle("Show number of items", isOn: $preferences.categoryItemCounts)
                     }
                     .themedRows()
@@ -156,14 +158,20 @@ struct CategoriesEditor: View {
     @State private var renaming: CategoryRecord?
     @State private var renameText = ""
 
+    /// Adds a "Show in library" switch to each category and a row for Default (Settings › Library › Categories).
+    var showsVisibility = false
+
     var body: some View {
         Section {
-            if categories.isEmpty {
+            if showsVisibility {
+                visibilityRow(Label("Default", systemImage: "tray.fill"), id: CategoryRecord.defaultID)
+                    .moveDisabled(true)
+            } else if categories.isEmpty {
                 Label("No categories yet", systemImage: "folder")
                     .foregroundStyle(.secondary)
             }
             ForEach(categories) { category in
-                Label(category.name, systemImage: "folder.fill")
+                visibilityRow(Label(category.name, systemImage: "folder.fill"), id: category.id)
                     .swipeActions {
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             Task { try? await app.database.deleteCategory(id: category.id ?? -1) }
@@ -202,7 +210,10 @@ struct CategoriesEditor: View {
         } header: {
             Text("Categories")
         } footer: {
-            Text("Swipe to rename or delete. Hold and drag to reorder.")
+            Text(showsVisibility
+                ? "Swipe to rename or delete. Hold and drag to reorder. Switched-off categories don't show in the "
+                + "library on this device; their series stay in them."
+                : "Swipe to rename or delete. Hold and drag to reorder.")
         }
         .themedRows()
         .alert("Rename category", isPresented: Binding(get: { renaming != nil }, set: {
@@ -218,6 +229,24 @@ struct CategoriesEditor: View {
                     Task { try? await app.database.renameCategory(id: id, to: renameText) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func visibilityRow(_ label: some View, id: Int64?) -> some View {
+        if showsVisibility, let id {
+            let store = SmartCategoryStore.shared
+            HStack {
+                label.foregroundStyle(store.hiddenCategoryIDs.contains(id) ? Color.secondary : Color.primary)
+                Spacer(minLength: 8)
+                Toggle("Show in library", isOn: Binding(
+                    get: { !store.hiddenCategoryIDs.contains(id) },
+                    set: { store.setCategoryHidden(!$0, id: id) }
+                ))
+                .labelsHidden()
+            }
+        } else {
+            label
         }
     }
 

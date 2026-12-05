@@ -3,6 +3,7 @@ import type { TrackingApi } from './api';
 import type {
   Choice,
   DiscoverCard,
+  ImportProgress,
   LoginEvent,
   SearchHit,
   TitleTracking,
@@ -13,6 +14,8 @@ import type {
   TrackLink,
   TrackToast,
 } from './types';
+
+const importListeners = new Set<(p: ImportProgress) => void>();
 
 /** The browser mock: logins succeed at once, links live in memory, Discover shows open titles. */
 const TRACKERS: Omit<TrackerInfo, 'loggedIn' | 'username'>[] = [
@@ -312,6 +315,52 @@ export const mockTrackingApi: TrackingApi = {
   retryAll: async () => {},
   catchUp: async () => 0,
   importLibrary: async (t) => ({ tracker: t, matched: 3, unmatched: ['Nothing Found Here'], listOnly: 12 }),
+  importPreview: async () => ({
+    items: [
+      ['manga', 'Reading', 'Frieren: Beyond Journey’s End', 120],
+      ['manga', 'Plan to read', 'Dandadan', 0],
+      ['manga', 'Completed', 'Nothing Found Here', 50],
+      ['anime', 'Watching', 'Frieren', 12],
+      ['anime', 'Completed', 'Cowboy Bebop', 26],
+      ['movie', 'Completed', 'Dune: Part Two', 1],
+      ['tv', 'Watching', 'Severance', 1005],
+    ].map(([kind, bucket, title, progress], i) => ({
+      key: `${kind}:mock:${i}`,
+      kind: kind as TrackKind,
+      bucket: bucket as string,
+      title: title as string,
+      names: [title as string],
+      coverUrl: null,
+      progress: progress as number,
+      ids: [],
+      links: [],
+    })),
+    failed: [],
+  }),
+  importRun: async (items) => {
+    const out = [];
+    for (const [n, i] of items.entries()) {
+      await new Promise((r) => setTimeout(r, 150));
+      importListeners.forEach((f) => f({ done: n + 1, total: items.length, title: i.title }));
+      out.push({
+        key: i.key,
+        title: i.title,
+        kind: i.kind,
+        outcome: i.title.startsWith('Nothing')
+          ? ('notFound' as const)
+          : n % 3
+            ? ('added' as const)
+            : ('linked' as const),
+        owner: null,
+        localId: null,
+      });
+    }
+    return out;
+  },
+  onImportProgress: async (fn) => {
+    importListeners.add(fn);
+    return () => importListeners.delete(fn);
+  },
   dashboard: async () => ({
     items: [...links].map(([key, m]) => {
       const [owner, id] = key.split(':');

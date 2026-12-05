@@ -39,6 +39,17 @@ class LibraryExtrasPreferences(preferenceStore: PreferenceStore) {
 
     val trackerBadges: Preference<Boolean> = preferenceStore.getBoolean("library_tracker_badges", false)
 
+    val categoryLayout: Preference<CategoryLayout> = preferenceStore.getEnum(
+        "library_category_layout",
+        CategoryLayout.Tabs,
+    )
+
+    /** IDs of stored categories (Default is 0) left out of the library; a local display preference. */
+    val hiddenCategories: Preference<Set<String>> = preferenceStore.getStringSet("library_hidden_categories")
+
+    /** IDs of the categories folded up in the Sections layout. */
+    val collapsedSections: Preference<Set<String>> = preferenceStore.getStringSet("library_collapsed_sections")
+
     companion object {
         val DAY_CHOICES = listOf(3, 7, 14, 30)
         val STALLED_CHOICES = listOf(0, 14, 30, 60, 90)

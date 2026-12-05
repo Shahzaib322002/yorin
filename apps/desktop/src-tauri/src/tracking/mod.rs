@@ -4,6 +4,7 @@
 
 pub mod commands;
 pub mod discover;
+pub mod import;
 pub mod titles;
 
 use std::{

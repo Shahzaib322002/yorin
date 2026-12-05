@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track.myanimelist
 import android.net.Uri
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.anime.AnimeListEntry
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALListItem
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALListItemStatus
@@ -10,6 +11,7 @@ import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALManga
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALOAuth
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALSearchResult
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALUser
+import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALUserList
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -21,6 +23,7 @@ import eu.kanade.tachiyomi.util.PkceUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import mihon.feature.trackerimport.TrackerImportRules
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -186,6 +189,47 @@ class MyAnimeListApi(
             } else {
                 matches
             }
+        }
+    }
+
+    /** The whole manga list, for Import from trackers. */
+    suspend fun mangaList(): List<AnimeListEntry> = withContext(Dispatchers.IO) {
+        val items = buildList {
+            var offset = 0
+            do {
+                val url = "$BASE_API_URL/users/@me/mangalist".toUri().buildUpon()
+                    .appendQueryParameter("fields", "list_status,alternative_titles,num_chapters,main_picture")
+                    .appendQueryParameter("limit", LIST_PAGINATION_AMOUNT.toString())
+                    .appendQueryParameter("offset", offset.toString())
+                    .appendQueryParameter("nsfw", "true")
+                    .build()
+                val page = with(json) { authClient.newCall(GET(url.toString())).awaitSuccess().parseAs<MALUserList>() }
+                addAll(page.data)
+                offset += LIST_PAGINATION_AMOUNT
+            } while (!page.paging.next.isNullOrBlank())
+        }
+        items.map { item ->
+            val node = item.node
+            val alt = node.alternativeTitles
+            AnimeListEntry(
+                remoteId = node.id,
+                libraryId = null,
+                title = node.title,
+                status = TrackerImportRules.malStatus(item.listStatus.status, item.listStatus.isRereading),
+                progress = item.listStatus.numChaptersRead.toInt(),
+                totalEpisodes = node.numChapters.toInt(),
+                score = item.listStatus.score.toDouble(),
+                startDate = 0,
+                finishDate = 0,
+                updatedAt = 0,
+                private = false,
+                remoteUrl = "https://myanimelist.net/manga/${node.id}",
+                altTitles = (listOfNotNull(alt?.en, alt?.ja) + alt?.synonyms.orEmpty())
+                    .filter { it.isNotBlank() && it != node.title }
+                    .distinct(),
+                malId = node.id,
+                cover = node.covers?.large?.takeIf { it.isNotBlank() },
+            )
         }
     }
 

@@ -15,6 +15,7 @@ sha2 = "0.10"
 getrandom = "0.3"
 url = "2"
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+yorin-media-core = { path = "../yorin-media-core" }
 yorin-core = { path = "../yorin-core" }
 
 [dev-dependencies]

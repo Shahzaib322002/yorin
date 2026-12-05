@@ -15,6 +15,7 @@
   import FilterSheet from '$lib/manga/FilterSheet.svelte';
   import MangaCard from '$lib/manga/MangaCard.svelte';
   import SourceIcon from '$lib/manga/SourceIcon.svelte';
+  import SourceSettingsSheet from '$lib/manga/SourceSettingsSheet.svelte';
   import VirtualGrid from '$lib/manga/VirtualGrid.svelte';
   import { changedCount } from '$lib/manga/filters';
   import { langName } from '$lib/manga/format';
@@ -31,6 +32,7 @@
   let defaults = $state<FilterList>([]);
   let filters = $state<FilterList>([]);
   let filterOpen = $state(false);
+  let settingsOpen = $state(false);
   let searchEl = $state<HTMLInputElement>();
 
   let items = $state<Card[]>([]);
@@ -153,6 +155,9 @@
         onclick={() => (filterOpen = true)}
       />
     {/if}
+    {#if source?.hasSettings}
+      <IconButton icon="settings" label="Source settings" onclick={() => (settingsOpen = true)} />
+    {/if}
     {#if source && !source.isLocal}
       <IconButton
         icon="external"
@@ -259,6 +264,10 @@
     <p class="end t-footnote t-3">That's everything from {source?.name ?? 'this source'}.</p>
   {/if}
 </Page>
+
+{#if source?.hasSettings}
+  <SourceSettingsSheet bind:open={settingsOpen} {sourceId} name={source.name} />
+{/if}
 
 <FilterSheet bind:open={filterOpen} {filters} {defaults} onapply={applyFilters} />
 

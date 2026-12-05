@@ -1,3 +1,4 @@
+import MangaCore
 import MediaCore
 import SwiftUI
 
@@ -384,12 +385,20 @@ struct NuvioAddRepositorySheet: View {
         previews = []
         skipped = []
         defer { loading = false }
+        if let kind = RepositoryLinkCheck.kind(url: text) {
+            error = RepositoryLinkCheck.message(kind, field: .plugins)
+            return
+        }
         do {
             for (link, result) in try await app.media.plugins.previews(text) {
                 switch result {
                 case let .success(preview): previews.append(preview)
                 case let .failure(why): skipped.append((link, why.localizedDescription))
                 }
+            }
+            if previews.isEmpty {
+                error = skipped.isEmpty ? RepositoryLinkCheck.message(.unusable, field: .plugins)
+                    : skipped.map { "\($0.link): \($0.why)" }.joined(separator: "\n")
             }
         } catch {
             self.error = error.localizedDescription

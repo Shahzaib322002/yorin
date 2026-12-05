@@ -728,11 +728,26 @@ pub async fn track_catch_up<R: Runtime>(
     let owner = self::owner(&owner)?;
     let id = local_id as i64;
     let conn = state.conn();
-    let n = match owner {
+    let n = mark_up_to(&conn, owner, id, progress)?;
+    drop(conn);
+    changed(&app);
+    let _ = app.emit(crate::manga::commands::EVENT_LIBRARY_CHANGED, ());
+    let _ = app.emit(crate::media::commands::EVENT_MEDIA_CHANGED, ());
+    Ok(n as u32)
+}
+
+/// Marks the chapters / episodes up to `progress` (the tracker's units) read / watched, only forward; how many.
+pub fn mark_up_to(
+    conn: &yorin_db::rusqlite::Connection,
+    owner: Owner,
+    id: i64,
+    progress: f64,
+) -> Result<usize, yorin_db::rusqlite::Error> {
+    match owner {
         Owner::Manga => conn.execute(
             "UPDATE chapters SET read = 1 WHERE manga_id = ?1 AND read = 0 AND chapter_number > 0 AND chapter_number <= ?2",
             yorin_db::rusqlite::params![id, progress],
-        )?,
+        ),
         Owner::Media => conn.execute(
             "UPDATE media_episode SET seen = 1 WHERE media_id = ?1 AND seen = 0 AND episode_number >= 1 AND \
              (CASE (SELECT kind FROM media WHERE _id = ?1) \
@@ -740,13 +755,8 @@ pub async fn track_catch_up<R: Runtime>(
                 WHEN 2 THEN 1 ELSE episode_number END) <= ?2 \
              AND (season_number != 0 OR (SELECT kind FROM media WHERE _id = ?1) != 1)",
             yorin_db::rusqlite::params![id, progress],
-        )?,
-    };
-    drop(conn);
-    changed(&app);
-    let _ = app.emit(crate::manga::commands::EVENT_LIBRARY_CHANGED, ());
-    let _ = app.emit(crate::media::commands::EVENT_MEDIA_CHANGED, ());
-    Ok(n as u32)
+        ),
+    }
 }
 
 // MARK: Track your library

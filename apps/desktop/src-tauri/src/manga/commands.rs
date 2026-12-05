@@ -10,7 +10,7 @@ use yorin_db::manga::{self as db, ChapterRow, LibraryEntry, NetworkChapter, Netw
 use yorin_js::models::{MangasPage, Page, SChapter, SManga};
 
 use super::{
-    local::LocalImportResult, protocol::icon_url, repo_base, suwayomi, IndexSource, LibraryUpdateError,
+    aidoku, local::LocalImportResult, protocol::icon_url, repo_base, suwayomi, IndexSource, LibraryUpdateError,
     LibraryUpdateProgress, MangaState, LOCAL_SOURCE_ID,
 };
 use crate::commands::AppError;
@@ -150,7 +150,15 @@ pub async fn extensions_list(state: St<'_>, refresh: bool) -> Result<Vec<Extensi
                 nsfw: e.nsfw(),
                 version_code: e.version_code as f64,
                 version_name: e.version_name.clone(),
-                icon_url: icon_url(e.icon.as_ref().map(|i| format!("{}{i}", repo_base(&r.url))).as_deref()),
+                icon_url: icon_url(
+                    e.icon
+                        .as_ref()
+                        .map(|i| match i.starts_with("http") {
+                            true => i.clone(),
+                            false => format!("{}{i}", repo_base(&r.url)),
+                        })
+                        .as_deref(),
+                ),
                 repo_url: r.url.clone(),
                 installed: inst.is_some(),
                 installed_version: inst.map(|i| i.version_code as f64),
@@ -219,6 +227,8 @@ pub struct SourceInfo {
     /// A source on a Suwayomi server: the server's id and name ("Suwayomi · <name>").
     pub server_id: Option<String>,
     pub server_name: Option<String>,
+    /// An Aidoku source with a settings screen (`aidoku_settings`).
+    pub has_settings: bool,
 }
 
 #[tauri::command]
@@ -243,9 +253,31 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
                 is_local: false,
                 server_id: None,
                 server_name: None,
+                has_settings: false,
             }
         })
         .collect();
+    let icons: std::collections::HashMap<String, Option<String>> = db::installed_extensions(&state.conn())?
+        .into_iter()
+        .map(|e| (e.pkg, e.icon_url))
+        .collect();
+    out.extend(state.aidoku.all().iter().map(|s| {
+        let pkg = format!("{}{}", aidoku::PKG_PREFIX, s.info.id);
+        SourceInfo {
+            id: s.id.to_string(),
+            name: s.name.clone(),
+            lang: s.lang.clone(),
+            base_url: s.base_url.clone(),
+            supports_latest: s.supports_latest,
+            icon_url: icon_url(icons.get(&pkg).cloned().flatten().as_deref()),
+            pkg,
+            nsfw: s.nsfw,
+            is_local: false,
+            server_id: None,
+            server_name: None,
+            has_settings: !s.settings.is_empty(),
+        }
+    }));
     out.sort_by(|a, b| {
         a.lang
             .cmp(&b.lang)
@@ -265,6 +297,7 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
                 is_local: false,
                 server_id: Some(r.server_id.to_string()),
                 server_name: Some(r.name.clone()),
+                has_settings: false,
             });
         }
     }
@@ -282,6 +315,7 @@ pub async fn sources_list(state: St<'_>) -> Result<Vec<SourceInfo>, AppError> {
             is_local: true,
             server_id: None,
             server_name: None,
+            has_settings: false,
         },
     );
     Ok(out)
@@ -374,6 +408,10 @@ pub async fn source_popular(state: St<'_>, source_id: String, page: u32) -> Resu
         let result = suwayomi::browse(&state, id, BrowseType::Popular, page, None).await?;
         return to_page(&state, id, result);
     }
+    if state.aidoku.is_source(id) {
+        let result = aidoku::browse(&state, id, BrowseType::Popular, page, "", &serde_json::Value::Null).await?;
+        return to_page(&state, id, result);
+    }
     let (ext, idx) = state.source(id)?;
     let result = ext.ext.popular(idx, page).await?;
     to_page(&state, id, result)
@@ -388,6 +426,10 @@ pub async fn source_latest(state: St<'_>, source_id: String, page: u32) -> Resul
     }
     if state.suwayomi.is_source(id) {
         let result = suwayomi::browse(&state, id, BrowseType::Latest, page, None).await?;
+        return to_page(&state, id, result);
+    }
+    if state.aidoku.is_source(id) {
+        let result = aidoku::browse(&state, id, BrowseType::Latest, page, "", &serde_json::Value::Null).await?;
         return to_page(&state, id, result);
     }
     let (ext, idx) = state.source(id)?;
@@ -407,9 +449,19 @@ pub async fn source_search(
     let filters: serde_json::Value = filters_json
         .and_then(|f| serde_json::from_str(&f).ok())
         .unwrap_or_default();
-    let id = sid(&source_id)?;
+    search_page(&state, sid(&source_id)?, page, &query, &filters).await
+}
+
+/// One page of a source's search results (stored as browse rows, as `source_search`).
+pub async fn search_page(
+    state: &MangaState,
+    id: i64,
+    page: u32,
+    query: &str,
+    filters: &serde_json::Value,
+) -> Result<BrowsePage, AppError> {
     if id == LOCAL_SOURCE_ID {
-        return local_page(&state, &query);
+        return local_page(state, query);
     }
     if state.suwayomi.is_source(id) {
         // Suwayomi's search takes a query; a blank one lists popular titles.
@@ -417,12 +469,16 @@ pub async fn source_search(
             "" => (BrowseType::Popular, None),
             q => (BrowseType::Search, Some(q)),
         };
-        let result = suwayomi::browse(&state, id, kind, page, q).await?;
-        return to_page(&state, id, result);
+        let result = suwayomi::browse(state, id, kind, page, q).await?;
+        return to_page(state, id, result);
+    }
+    if state.aidoku.is_source(id) {
+        let result = aidoku::browse(state, id, BrowseType::Search, page, query, filters).await?;
+        return to_page(state, id, result);
     }
     let (ext, idx) = state.source(id)?;
-    let result = ext.ext.search(idx, page, &query, &filters).await?;
-    to_page(&state, id, result)
+    let result = ext.ext.search(idx, page, query, filters).await?;
+    to_page(state, id, result)
 }
 
 #[tauri::command]
@@ -432,6 +488,9 @@ pub async fn source_filters(state: St<'_>, source_id: String) -> Result<String, 
     let id = sid(&source_id)?;
     if id == LOCAL_SOURCE_ID || state.suwayomi.is_source(id) {
         return Ok("[]".into());
+    }
+    if state.aidoku.is_source(id) {
+        return aidoku::filters(&state, id).await;
     }
     let (ext, idx) = state.source(id)?;
     Ok(ext.ext.filters(idx).await?.to_string())
@@ -474,12 +533,16 @@ pub async fn manga_get(state: St<'_>, id: u32) -> Result<MangaDetails, AppError>
             .source(source)
             .ok()
             .map(|(e, i)| e.ext.sources[i].info.base_url.clone())
+            .or_else(|| state.aidoku.get(source).map(|s| s.base_url.clone()))
     };
     let web_url = base
         .as_ref()
         .map(|b| {
             if m.url.starts_with("http") {
                 m.url.clone()
+            } else if state.aidoku.is_source(source) && !m.url.starts_with('/') {
+                // An Aidoku key that isn't a path: the site itself.
+                b.clone()
             } else {
                 format!("{}{}", b.trim_end_matches('/'), m.url)
             }
@@ -539,6 +602,8 @@ pub async fn refresh(state: &MangaState, id: u32, details: bool, manual: bool) -
     let fetch_details = details || !m.initialized;
     let (details, found) = if state.suwayomi.is_source(source) {
         suwayomi::manga_update(state, source, &m.url, fetch_details).await?
+    } else if state.aidoku.is_source(source) {
+        aidoku::manga_update(state, source, &smanga_of(&m), fetch_details).await?
     } else {
         let update = source_update(state, source, &m, fetch_details).await?;
         (fetch_details.then_some(update.manga), update.chapters)
@@ -567,7 +632,12 @@ async fn source_update(
     details: bool,
 ) -> Result<yorin_js::models::MangaUpdate, AppError> {
     let (ext, idx) = state.source(source)?;
-    let manga = SManga {
+    Ok(ext.ext.manga_update(idx, &smanga_of(m), &[], details, true).await?)
+}
+
+/// A stored title as the sources see it.
+fn smanga_of(m: &db::MangaRow) -> SManga {
+    SManga {
         url: m.url.clone(),
         title: m.title.clone(),
         artist: m.artist.clone(),
@@ -578,8 +648,7 @@ async fn source_update(
         thumbnail_url: m.thumbnail_url.clone(),
         update_strategy: 0,
         initialized: m.initialized,
-    };
-    Ok(ext.ext.manga_update(idx, &manga, &[], details, true).await?)
+    }
 }
 
 /// After a check, when the title is next expected to release (the phone's `SyncChaptersWithSource` →
@@ -877,7 +946,6 @@ pub async fn reader_open(state: St<'_>, manga_id: u32, chapter_id: u32) -> Resul
     } else if state.suwayomi.is_source(source) {
         suwayomi::pages(&state, source, &chapter.url).await?
     } else {
-        let (ext, idx) = state.source(source)?;
         let sc = SChapter {
             url: chapter.url.clone(),
             name: chapter.name.clone(),
@@ -885,7 +953,12 @@ pub async fn reader_open(state: St<'_>, manga_id: u32, chapter_id: u32) -> Resul
             chapter_number: chapter.chapter_number,
             scanlator: chapter.scanlator.clone(),
         };
-        ext.ext.page_list(idx, &sc).await?
+        if state.aidoku.is_source(source) {
+            aidoku::pages(&state, source, &sc).await?
+        } else {
+            let (ext, idx) = state.source(source)?;
+            ext.ext.page_list(idx, &sc).await?
+        }
     };
     let base = MangaState::asset_base();
     let reader_pages = (0..pages.len())

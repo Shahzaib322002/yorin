@@ -52,6 +52,8 @@ export interface SourceInfo {
   /** A source on a Suwayomi server: the server's id and name (shown as "Suwayomi · <name>"). */
   serverId?: string | null;
   serverName?: string | null;
+  /** An Aidoku source with a settings screen. */
+  hasSettings?: boolean;
 }
 
 export interface MangaCard {

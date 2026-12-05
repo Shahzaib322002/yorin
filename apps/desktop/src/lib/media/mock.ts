@@ -75,6 +75,7 @@ type Seed = {
   provider: string;
   favorite?: boolean;
   category?: string;
+  extraCategories?: string[];
 };
 
 const person = (name: string, role: string | null = null): CastMember => ({
@@ -141,7 +142,31 @@ const seeds: Seed[] = [
     provider: 'source:7001',
     favorite: true,
     category: 'Watching',
+    extraCategories: ['Seasonal'],
   },
+  ...(
+    [
+      ['coffee-run', 'Coffee Run', 'Airing', ['Seasonal'], 8],
+      ['hero', 'Hero', 'Finished', ['Comfort rewatch'], 12],
+      ['daily-dweebs', 'Daily Dweebs', 'Airing', ['Seasonal', 'Favourites'], 10],
+      ['glass-half', 'Glass Half', 'Finished', [], 6],
+      ['the-boar', 'The Boar Hunt', 'Finished', ['Comfort rewatch'], 4],
+    ] as const
+  ).map(([key, title, status, extra, n]): Seed => ({
+    key,
+    kind: 'anime',
+    title,
+    year: 2020,
+    genres: ['Comedy'],
+    description: `${title}, a short open animated series.`,
+    runtime: 4,
+    status,
+    episodes: Array.from({ length: n }, (_, i) => [1, `Episode ${i + 1}`, 4] as [number, string, number]),
+    stream: 'mux',
+    provider: 'source:7001',
+    favorite: true,
+    extraCategories: [...extra],
+  })),
   {
     key: 'open-movies',
     kind: 'tv',
@@ -348,11 +373,14 @@ const episodes = new Map<number, Episode[]>();
 const lastSeen = new Map<number, number>();
 const remembered = new Map<number, string>();
 let categories: MediaCategory[] = [
-  { id: 1, name: 'Watching', sort: 0 },
-  { id: 2, name: 'Plan to watch', sort: 1 },
-  { id: 3, name: 'Favourites', sort: 2 },
+  { id: 1, name: 'Watching', sort: 0, section: null },
+  { id: 2, name: 'Plan to watch', sort: 1, section: null },
+  { id: 3, name: 'Favourites', sort: 2, section: null },
+  { id: 4, name: 'Seasonal', sort: 3, section: 'anime' },
+  { id: 5, name: 'Comfort rewatch', sort: 4, section: 'anime' },
+  { id: 6, name: 'Shorts', sort: 5, section: 'movies' },
 ];
-let nextCategory = 4;
+let nextCategory = 7;
 
 const art = (seed: string, title: string, w = 200, h = 300) => coverUrl(seed, title, w, h);
 const still = (seed: string) => coverUrl(seed, '', 320, 180);
@@ -392,7 +420,10 @@ for (const s of seeds) {
     id: nextId++,
     seed: s,
     favorite: !!s.favorite,
-    categoryIds: s.category ? [categories.find((c) => c.name === s.category)!.id] : [],
+    categoryIds: [
+      ...(s.category ? [categories.find((c) => c.name === s.category)!.id] : []),
+      ...(s.extraCategories ?? []).map((n) => categories.find((c) => c.name === n)!.id),
+    ],
     dateAdded: T0 - nextId * DAY,
     initialized: true,
   };
@@ -1403,6 +1434,9 @@ export const mockMediaApi: MediaApi = {
           newEpisodes: r.seed.key === 'pepper' ? 1 : 0,
           dateAdded: r.dateAdded,
           lastSeenAt: Math.max(0, ...list.map((e) => lastSeen.get(e.id) ?? 0)),
+          status: r.seed.status === 'Airing' ? 1 : r.seed.status === 'Finished' ? 2 : 0,
+          trackStatuses: r.seed.key === 'caminandes' ? [2] : [],
+          language: r.seed.kind === 'anime' ? (r.seed.key === 'pepper' ? 'dub' : 'sub') : null,
         };
       });
   },
@@ -1446,15 +1480,29 @@ export const mockMediaApi: MediaApi = {
     await latency(40);
     return [...categories].sort((a, b) => a.sort - b.sort);
   },
-  async createCategory(name) {
+  async createCategory(name, section) {
     await latency(40);
     const n = name.trim();
-    if (categories.some((c) => c.name.toLowerCase() === n.toLowerCase()))
+    if (
+      categories.some(
+        (c) => c.name.toLowerCase() === n.toLowerCase() && (!section || !c.section || c.section === section),
+      )
+    )
       fail({ kind: 'Db', message: `A category called “${n}” already exists` });
-    const c = { id: nextCategory++, name: n, sort: categories.length };
+    const c: MediaCategory = {
+      id: nextCategory++,
+      name: n,
+      sort: categories.length,
+      section: section ?? null,
+    };
     categories = [...categories, c];
     changed();
     return c;
+  },
+  async setCategorySection(id, section) {
+    await latency(40);
+    categories = categories.map((c) => (c.id === id ? { ...c, section } : c));
+    changed();
   },
   async renameCategory(id, name) {
     await latency(40);

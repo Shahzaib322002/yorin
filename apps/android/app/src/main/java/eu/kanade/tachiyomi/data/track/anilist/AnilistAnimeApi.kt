@@ -73,6 +73,12 @@ class AnilistAnimeApi(
         return AnilistAnimeRequests.parseList(data)
     }
 
+    /** The user's manga list, for Import from trackers. */
+    suspend fun mangaList(): List<AnimeListEntry> {
+        val data = execute(AnilistAnimeRequests.mangaList(userId))
+        return AnilistAnimeRequests.parseList(data)
+    }
+
     private suspend fun execute(request: Request): JsonObject = withContext(Dispatchers.IO) {
         client.newCall(request).await().use { response ->
             if (response.code == 401) throw AnimeTrackerAuthException("AniList: login expired")
@@ -113,6 +119,9 @@ object AnilistAnimeRequests {
     const val LIST = "query (\$userId: Int) { MediaListCollection(userId: \$userId, type: ANIME) " +
         "{ lists { entries { $ENTRY_FIELDS } } } }"
 
+    /** The manga list in the same shape; its progress is chapters read. */
+    val MANGA_LIST = LIST.replace("type: ANIME", "type: MANGA")
+
     fun search(query: String) = request(SEARCH, buildJsonObject { put("search", query) })
 
     fun entry(userId: Int, mediaId: Long) = request(
@@ -139,6 +148,8 @@ object AnilistAnimeRequests {
     fun delete(libraryId: Long) = request(DELETE, buildJsonObject { put("id", libraryId) })
 
     fun list(userId: Int) = request(LIST, buildJsonObject { put("userId", userId) })
+
+    fun mangaList(userId: Int) = request(MANGA_LIST, buildJsonObject { put("userId", userId) })
 
     fun statusName(status: AnimeStatus): String = when (status) {
         AnimeStatus.WATCHING -> "CURRENT"

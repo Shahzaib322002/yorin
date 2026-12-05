@@ -116,6 +116,7 @@ struct TachiyomiApp: App {
                         await ReaderDebugSeed.runIfRequested(app: model, preferences: preferences)
                         await RecapDebugSeed.runIfRequested(app: model)
                         await LibraryTrackingDebugSeed.runIfRequested(app: model)
+                        await LibraryNavDebugSeed.runIfRequested(app: model, preferences: preferences)
                         await MediaDebugSeed.runIfRequested(app: model)
                         await BrowseDebugSeed.runIfRequested(app: model, preferences: preferences)
                         await ServersDebugSeed.runIfRequested(app: model)

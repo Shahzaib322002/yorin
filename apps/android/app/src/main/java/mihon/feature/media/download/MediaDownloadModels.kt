@@ -242,7 +242,10 @@ object DownloadStreamFilter {
 
     fun downloadable(stream: MediaStream): Boolean =
         stream.torrent == null &&
-            (stream.debrid != null || stream.url.startsWith("https://") || stream.url.startsWith("http://"))
+            (
+                stream.debrid != null || stream.pending != null ||
+                    stream.url.startsWith("https://") || stream.url.startsWith("http://")
+                )
 
     fun streams(offer: StreamOffer): List<MediaStream> = offer.streams.filter(::downloadable)
 

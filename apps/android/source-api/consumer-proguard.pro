@@ -30,3 +30,11 @@
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.SpecificHostRateLimitInterceptorKt { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.util.JsoupExtensionsKt { public protected *; }
+
+# Aniyomi anime extensions
+-keep class eu.kanade.tachiyomi.animesource.** { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.util.JsonExtensionsKt { public protected *; }
+-keep,allowoptimization class eu.kanade.tachiyomi.util.RxExtensionKt { public protected *; }
+-keep class eu.kanade.tachiyomi.util.Video { public protected *; }
+-keep class eu.kanade.tachiyomi.util.VideoUrl { public protected *; }
+-keep,allowoptimization class fi.iki.elonen.** { public protected *; }

@@ -550,6 +550,38 @@ internal val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_69_fixes,
         ),
     ),
+    70 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFFAF52DE),
+            MR.strings.whats_new_70_aniyomi_title,
+            MR.strings.whats_new_70_aniyomi,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.LocalLibrary,
+            Color(0xFF007AFF),
+            MR.strings.whats_new_70_layouts_title,
+            MR.strings.whats_new_70_layouts,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.VideoLibrary,
+            Color(0xFF5856D6),
+            MR.strings.whats_new_70_show_in_library_title,
+            MR.strings.whats_new_70_show_in_library,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Info,
+            Color(0xFFFF9500),
+            MR.strings.whats_new_70_repo_links_title,
+            MR.strings.whats_new_70_repo_links,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.LocalLibrary,
+            Color(0xFF34C759),
+            MR.strings.whats_new_70_tracker_import_title,
+            MR.strings.whats_new_70_tracker_import,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */
