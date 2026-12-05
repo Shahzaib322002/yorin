@@ -105,6 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           app="$PWD/build/DerivedData/Build/Products/Release-iphoneos/Yorin.app"
+          ios_dir="$PWD"
           test -d "$app"
           test -f "$app/Yorin"
           plutil -lint "$app/Info.plist"
@@ -117,7 +118,7 @@ jobs:
           ditto "$app" "$package_root/Payload/Yorin.app"
           (
             cd "$package_root"
-            /usr/bin/zip -qry "$PWD/artifacts/Yorin-unsigned.ipa" Payload
+            /usr/bin/zip -qry "$ios_dir/artifacts/Yorin-unsigned.ipa" Payload
           )
           /usr/bin/unzip -t artifacts/Yorin-unsigned.ipa
           ./scripts/leak-guard.sh artifacts/Yorin-unsigned.ipa
