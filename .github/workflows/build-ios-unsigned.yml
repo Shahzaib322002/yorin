@@ -1,0 +1,145 @@
+# Unsigned iOS build for Sher's private fork — manual only, no publishing.
+#
+# Builds the main Yorin app (bundle app.yorin.ios) as an unsigned IPA, the same
+# steps as apps/ios/scripts/build-ipas.sh for the Yorin scheme only: Rust torrent
+# library (device slice), xcodegen, xcodebuild unsigned, package Payload as
+# Yorin-unsigned.ipa, leak guard. No secrets, no release environment, nothing is
+# published or pushed anywhere — the IPA is kept as a run artifact (90 days).
+#
+# Run it from the Actions tab ("Build iOS unsigned IPA" > Run workflow) or via
+# the API: POST /repos/Shahzaib322002/yorin/actions/workflows/build-ios-unsigned.yml/dispatches
+# with {"ref": "main"}. The repo's release-ios.yml does NOT run here (it is
+# guarded to yorinapp/yorin and needs the owner's release secrets).
+name: Build iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    # Same hosted Xcode 27 image as release-ios.yml (macOS 27, Xcode 27.x):
+    # the project needs the iOS 26+ SDK (Swift 6.4).
+    runs-on: xcode-27
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check tools and Xcode
+        run: |
+          set -euo pipefail
+          test -f project.yml
+          test -f scripts/build-torrent-core.sh
+          test -f scripts/leak-guard.sh
+          test -f App/Info.plist
+          xcodebuild -version
+          # Xcode 27 is required (Swift 6.4, iOS 26+ SDK). Fail early if the
+          # image is older, instead of failing deep in the compile.
+          xcode_major=$(xcodebuild -version | head -1 | sed -E 's/^Xcode ([0-9]+)\..*/\1/')
+          if [ "$xcode_major" -lt 27 ]; then
+            echo "ERROR: Xcode $xcode_major is too old for this project (needs Xcode 27)." >&2
+            exit 1
+          fi
+          if ! command -v xcodegen >/dev/null; then
+            echo "xcodegen missing, installing via Homebrew"
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Ensure Rust toolchain
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo >/dev/null; then
+            echo "cargo missing, installing Rust via rustup"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          cargo --version
+          if command -v rustup >/dev/null; then
+            rustup target add aarch64-apple-ios
+          fi
+
+      - name: Build torrent library (device slice)
+        run: |
+          set -euo pipefail
+          ./scripts/build-torrent-core.sh ios
+
+      - name: Generate project and compile unsigned iPhone app
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts
+          xcodegen generate --quiet
+          test -f Tachiyomi.xcodeproj/project.pbxproj
+          xcodebuild build \
+            -project Tachiyomi.xcodeproj \
+            -scheme Yorin \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            -resultBundlePath "$PWD/build/Yorin.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            2>&1 | tee build/xcodebuild.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -n -B 3 -A 5 -E '(^|[[:space:]])(error|fatal error):|Undefined symbols|duplicate symbol|ld: |BUILD FAILED|The following build commands failed' \
+              build/xcodebuild.log > build/compiler-errors.txt || true
+            cat build/compiler-errors.txt
+          fi
+          exit "$status"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="$PWD/build/DerivedData/Build/Products/Release-iphoneos/Yorin.app"
+          test -d "$app"
+          test -f "$app/Yorin"
+          plutil -lint "$app/Info.plist"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          test "$bundle" = "app.yorin.ios"
+          xcrun lipo "$app/Yorin" -verify_arch arm64
+          package_root="$(mktemp -d)"
+          mkdir -p "$package_root/Payload" artifacts
+          ditto "$app" "$package_root/Payload/Yorin.app"
+          (
+            cd "$package_root"
+            /usr/bin/zip -qry "$PWD/artifacts/Yorin-unsigned.ipa" Payload
+          )
+          /usr/bin/unzip -t artifacts/Yorin-unsigned.ipa
+          ./scripts/leak-guard.sh artifacts/Yorin-unsigned.ipa
+          {
+            echo "Yorin version: $version"
+            echo "Bundle: $bundle"
+            echo "Source commit: $GITHUB_SHA"
+            echo "GitHub run: $GITHUB_RUN_ID"
+            echo "Includes: HLS downloads remux to a single video.mp4 on finish; download speed + time remaining; background downloads."
+            echo 'After signing and installing, re-download an HLS episode and confirm it plays offline.'
+          } > artifacts/build-info.txt
+          echo "Yorin unsigned IPA is ready: version $version, commit $GITHUB_SHA"
+
+      - name: Upload IPA and logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Yorin-unsigned-ipa
+          path: |
+            apps/ios/artifacts/Yorin-unsigned.ipa
+            apps/ios/artifacts/build-info.txt
+            apps/ios/build/xcodebuild.log
+            apps/ios/build/compiler-errors.txt
+          if-no-files-found: warn
+          retention-days: 90
