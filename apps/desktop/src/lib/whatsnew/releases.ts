@@ -19,6 +19,21 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    id: '2026-12-desktop-0.1.12',
+    version: '0.1.12',
+    title: 'Video plays again on Mac',
+    date: 'December 2026',
+    highlights: [
+      {
+        icon: 'play',
+        color: 'green',
+        title: 'Video plays again on Mac',
+        detail:
+          'On macOS, 0.1.11 couldn’t start any movie, show or anime (“Couldn’t play this · loading failed”). The built-in player now trusts your Mac’s certificates, so everything plays again.',
+      },
+    ],
+  },
+  {
     id: '2026-12-desktop-0.1.11',
     version: '0.1.11',
     title: 'Torrents on by default',

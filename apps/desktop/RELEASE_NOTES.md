@@ -1,3 +1,7 @@
+**Fixed on macOS:** in 0.1.11 every movie, show and anime failed to start on a Mac with "Couldn't play this · loading failed". The built-in player now trusts your Mac's certificates, so everything plays again. Windows and Linux were not affected.
+
+### Everything new since 0.1.10
+
 The biggest update yet: torrent streaming, your own servers, plugins, a new title page, search like Stremio and a smarter Play button.
 
 ### New

@@ -1,6 +1,6 @@
 {
   "name": "yorin-desktop",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.23.0",

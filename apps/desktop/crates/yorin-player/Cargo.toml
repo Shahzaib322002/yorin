@@ -15,8 +15,9 @@ specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 # (LGPL §6). Plan §7.4.
 libloading = "0.9"
 
-[target.'cfg(windows)'.dependencies]
-# Windows' trusted roots for mpv's tls-ca-file (its mbedtls has no root store).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# The system's trusted roots for mpv's tls-ca-file: the bundled Windows and macOS libmpv use mbedtls, which has no
+# root store of its own.
 rustls-native-certs = "0.8"
 
 [dev-dependencies]

@@ -10,7 +10,7 @@
 mod ffi;
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod x509;
 
 use std::collections::HashMap;
@@ -639,11 +639,12 @@ pub struct Player {
     thread: Option<JoinHandle<()>>,
 }
 
-/// A PEM bundle of the system's trusted roots for mpv's `tls-ca-file`, written once per run. Only Windows needs it
-/// (its libmpv's TLS has no root store); elsewhere mpv's own default works, so this returns None. Roots mbedtls can't
-/// load are left out: a single one fails every https stream (`x509.rs`).
+/// A PEM bundle of the system's trusted roots for mpv's `tls-ca-file`, written once per run. The bundled Windows and
+/// macOS libmpv use mbedtls, which has no root store: without this every https stream fails with "loading failed"
+/// (macOS falls back to the system's /etc/ssl/cert.pem). Linux plays through the webview, so it returns None there.
+/// Roots mbedtls can't load are left out: a single one fails every https stream (`x509.rs`).
 fn ca_file() -> Option<&'static str> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         static CA: OnceLock<Option<String>> = OnceLock::new();
         CA.get_or_init(|| {
@@ -662,7 +663,7 @@ fn ca_file() -> Option<&'static str> {
                 );
             }
             if kept.is_empty() {
-                return None;
+                return system_bundle();
             }
             let mut pem = String::new();
             for c in &kept {
@@ -674,18 +675,27 @@ fn ca_file() -> Option<&'static str> {
                 pem.push_str("-----END CERTIFICATE-----\n");
             }
             let path = std::env::temp_dir().join("yorin-mpv-roots.pem");
-            std::fs::write(&path, pem).ok()?;
-            path.to_str().map(str::to_owned)
+            match std::fs::write(&path, pem) {
+                Ok(()) => path.to_str().map(str::to_owned),
+                Err(_) => system_bundle(),
+            }
         })
         .as_deref()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
 }
 
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+/// The OS's own PEM bundle, when it has one (macOS ships /etc/ssl/cert.pem).
+#[cfg(any(windows, target_os = "macos"))]
+fn system_bundle() -> Option<String> {
+    let path = std::path::Path::new("/etc/ssl/cert.pem");
+    (cfg!(target_os = "macos") && path.is_file()).then(|| path.to_string_lossy().into_owned())
+}
+
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
 fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
