@@ -42,12 +42,23 @@ struct MediaDownloadRemuxer {
 
     /// Exports the entry playlist to `video.mp4` in `folder`. Removes a stale `video.mp4` first: an export
     /// session refuses to write over an existing file. Throws on any failure; the segmented files are untouched.
+    ///
+    /// The playlist is read over local HTTP through the loopback proxy, not as a file URL: AVFoundation does
+    /// not open a local file playlist reliably — the player serves downloaded HLS through the same proxy for
+    /// the same reason — and a file-URL export fails here while the segments sit on disk untouched. If the
+    /// proxy cannot start, the file URL is the fallback.
     func remux(folder: URL, entryPath: String) async throws -> URL {
         let playlist = folder.appendingPathComponent(entryPath)
         guard FileManager.default.fileExists(atPath: playlist.path) else {
             throw MediaDownloadRemuxError.missingPlaylist
         }
-        let asset = AVURLAsset(url: playlist)
+        let assetURL: URL
+        if let proxied = try? await LoopbackProxy.shared.url(for: playlist, headers: [:]) {
+            assetURL = proxied
+        } else {
+            assetURL = playlist
+        }
+        let asset = AVURLAsset(url: assetURL)
         guard try await asset.load(.isPlayable) else {
             throw MediaDownloadRemuxError.notPlayable
         }

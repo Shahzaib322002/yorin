@@ -149,6 +149,11 @@ final class MediaDownloadCenter {
             default: break
             }
         }
+        // Downloads finished before the remux existed (or whose remux failed) are still segments; convert
+        // them now so they play offline as one file, without re-downloading.
+        for item in queue.items where item.phase == .downloaded {
+            remuxCompletedItem(item.id)
+        }
         schedule()
         onReconnect.append { [weak app] in
             guard let app else { return }
@@ -500,8 +505,25 @@ final class MediaDownloadCenter {
             completeDownload(id)
             return
         }
+        remux(id: id, folder: engine.folder(for: id), entry: entry, finishing: true)
+    }
+
+    /// Remuxes an already-downloaded HLS copy that is still segments — finished before the remux existed, or
+    /// whose remux failed and was completed as segments. The item stays downloaded; on success it points at
+    /// the single MP4 and the segments are deleted, so it plays offline without re-downloading. On failure it
+    /// is left exactly as it is, and the next launch tries again.
+    private func remuxCompletedItem(_ id: String) {
+        guard let item = queue[id], item.phase == .downloaded,
+              let entry = item.entryPath,
+              MediaDownloadRemuxer.isEligible(entryPath: entry)
+        else { return }
+        remux(id: id, folder: engine.folder(for: id), entry: entry, finishing: false)
+    }
+
+    /// The shared export: runs the remux, then points the item at the single MP4 and deletes the segments.
+    /// `finishing` items are completed afterwards; already-downloaded items are just saved.
+    private func remux(id: String, folder: URL, entry: String, finishing: Bool) {
         guard !remuxing.contains(id) else { return }
-        let folder = engine.folder(for: id)
         let remuxer = MediaDownloadRemuxer()
         remuxing.insert(id)
         remuxesInFlight += 1
@@ -523,7 +545,10 @@ final class MediaDownloadCenter {
             }
             do {
                 let output = try await remuxer.remux(folder: folder, entryPath: entry)
-                guard let current = queue[id], current.phase == .downloading, current.entryPath == entry else {
+                guard let current = queue[id],
+                      finishing ? current.phase == .downloading : current.phase == .downloaded,
+                      current.entryPath == entry
+                else {
                     return
                 }
                 let size = (try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize)
@@ -541,7 +566,11 @@ final class MediaDownloadCenter {
                     "Remux failed, keeping segmented copy: \(error.localizedDescription, privacy: .public)"
                 )
             }
-            completeDownload(id)
+            if finishing {
+                completeDownload(id)
+            } else {
+                save()
+            }
         }
     }
 
