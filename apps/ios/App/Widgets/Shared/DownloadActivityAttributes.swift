@@ -5,7 +5,7 @@ import Foundation
 /// and the app updates it as the download moves. Started when a download starts, ended when it finishes, fails
 /// or pauses. Shared between the app (which starts it) and the widget extension (which draws it).
 public struct DownloadActivityAttributes: ActivityAttributes {
-    public struct ContentState: Codable, Hashable {
+    public struct ContentState: Codable, Hashable, Sendable {
         /// 0…1 downloaded.
         public var progress: Double
         /// "2.4 MB/s", when the speed is known.

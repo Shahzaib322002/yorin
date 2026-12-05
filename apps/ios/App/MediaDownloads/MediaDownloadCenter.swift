@@ -633,7 +633,9 @@ final class MediaDownloadCenter {
         let item = queue.items.first { $0.phase == .downloading }
         let rate = item.flatMap { speedBytesPerSecond(for: $0.id) }
         let eta = item.flatMap { item in rate.flatMap { DownloadETA.secondsRemaining(for: item, bytesPerSecond: $0) } }
-        DownloadLiveActivity.sync(item: item, rate: rate, etaSeconds: eta)
+        // The activity itself is not Sendable, so it is never sent into a task: only Sendable values
+        // (the item, the rate, the ETA) cross into this Task, and the async sync awaits on the MainActor.
+        Task { await DownloadLiveActivity.sync(item: item, rate: rate, etaSeconds: eta) }
     }
 
     private func schedule() {

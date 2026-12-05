@@ -23,10 +23,13 @@ enum DownloadLiveActivity {
     /// Starts the activity for the first downloading item, updates it, or ends it when nothing is downloading.
     /// Called from the download center whenever downloads change. A refused request (Live Activities off in
     /// Settings) is left alone: the widget still shows the download.
-    static func sync(item: MediaDownloadItem?, rate: Double?, etaSeconds: TimeInterval?) {
+    ///
+    /// Async (not a Task) on purpose: the activity is not Sendable, so it must never be sent into a task —
+    /// Swift 6 refuses that as a data race. The caller wraps this in a Task carrying only Sendable values.
+    static func sync(item: MediaDownloadItem?, rate: Double?, etaSeconds: TimeInterval?) async {
         guard isAvailable else { return }
         guard let item, item.phase == .downloading else {
-            end()
+            await end()
             return
         }
         let state = DownloadActivityAttributes.ContentState(
@@ -36,14 +39,14 @@ enum DownloadLiveActivity {
         )
         if let activity {
             guard activity.attributes.downloadID == item.id else {
-                Task { await activity.end(nil, dismissalPolicy: .immediate) }
+                await activity.end(nil, dismissalPolicy: .immediate)
                 self.activity = nil
                 start(item: item, state: state)
                 return
             }
             guard Date().timeIntervalSince(lastUpdate) >= Self.updateThrottle else { return }
             lastUpdate = Date()
-            Task { await activity.update(using: state) }
+            await activity.update(using: state)
             return
         }
         start(item: item, state: state)
@@ -63,9 +66,9 @@ enum DownloadLiveActivity {
     }
 
     /// Ends the activity, if one is running (completion, failure, pause, or nothing downloading).
-    static func end() {
+    static func end() async {
         guard let activity else { return }
         self.activity = nil
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        await activity.end(nil, dismissalPolicy: .immediate)
     }
 }
