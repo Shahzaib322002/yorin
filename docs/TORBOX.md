@@ -17,11 +17,13 @@ every platform tests against). Nothing here was tried against a real TorBox acco
   `Authorization: Bearer` header, except for `requestdl`, which TorBox only accepts with `token=<key>` in the query:
   that one request goes straight to TorBox over HTTPS and its URL is never stored, logged, shown or given to the
   player (the player gets the CDN link TorBox answers with). Transport errors are reported without the URL.
-- **Cached first, lazily resolved.** A cached torrent becomes a debrid stream ("TB ⚡") ranked with web and debrid
-  streams, before every P2P torrent. Its link is only fetched when it plays. Uncached torrents stay as they are
-  (P2P when torrent streaming is on, else counted as hidden).
-- **Failures never cost a stream list.** When TorBox is slow, down or rejects the key, the list is the one without
-  TorBox; a TorBox stream that fails to resolve fails over to the next stream like any other.
+- **Cached first, user-queued when uncached.** Cached torrents become playable TorBox rows ("TB ⚡"). On iOS, every
+  torrent also has a TorBox choice: tapping an uncached one explicitly adds its magnet to the user's TorBox account
+  with `add_only_if_cached=false`; it is not played until a later cache check confirms it is ready. Uncached additions
+  consume TorBox's uncached-add quota (60/hour). Other platforms still show only cached TorBox rows.
+- **Failures never hide other streams.** A slow or failed cache check leaves web and P2P choices intact; TorBox
+  rows may be marked uncached and an explicit enqueue will surface its error. A TorBox stream that fails to resolve
+  fails over to the next stream like any other.
 
 ## Settings
 
@@ -48,8 +50,9 @@ Base `https://api.torbox.app/v1/api`. Exact requests are in `expected.json › r
 | --- | --- |
 | Validate the key, the plan | `GET /user/me` → `data.plan` (0 Free, 1 Essential, 2 Pro, 3 Standard), `data.premium_expires_at` |
 | Which torrents are cached | `POST /torrents/checkcached?format=list&list_files=false`, JSON `{"hashes": [...]}` (POST takes any number; one call per stream lookup) → `data`: the cached ones only, `[{name, size, hash}]` (an object keyed by hash with `format=object`; both parse) |
-| Find it in the account | `GET /torrents/mylist` → `data[]` with `id`, `hash`, `files[] {id, name, short_name, size}` |
-| Add it | `POST /torrents/createtorrent`, multipart `magnet=magnet:?xt=urn:btih:<hash>`, `add_only_if_cached=true` → `data.torrent_id` (`404 DOWNLOAD_NOT_CACHED` when it is no longer cached; adding only when cached never counts against the 60 uncached torrents an hour) |
+| Find it in the account | `GET /torrents/mylist` → `data[]` with `id`, `hash`, `files[] {id, name, short_name, size}`; queue checks use `bypass_cache=true` to avoid duplicates |
+| Add cached for playback | `POST /torrents/createtorrent`, multipart `magnet=magnet:?xt=urn:btih:<hash>`, `add_only_if_cached=true` → `data.torrent_id` (no uncached quota) |
+| Explicitly queue an uncached torrent (iOS) | The same `createtorrent` call with `add_only_if_cached=false` → `data.torrent_id`; starts TorBox caching and counts against the shared 60 uncached additions/hour |
 | Its files after adding | `GET /torrents/mylist?id=<torrent_id>&bypass_cache=true` → `data` is the torrent |
 | The link | `GET /torrents/requestdl?token=<key>&torrent_id=<id>&file_id=<file>` → `data` is the CDN URL (open for 3 hours) |
 
@@ -60,13 +63,13 @@ anything else is not asked about. The cached list is matched back case-insensiti
 
 1. The stream list asks the add-ons as today. When a key is set and they returned torrents, one `checkcached` call
    (8 s timeout) asks about all of them.
-2. Each cached torrent becomes a TorBox stream: label `TorBox · <add-on name>`, the add-on's text, `debrid: TB`,
-   `cached: true` (the "TB ⚡" chip), source `debrid`, not P2P. It replaces that torrent's P2P row, and is listed
-   whether torrent streaming is on or off. Its URL is a placeholder that nothing but the player's offer path opens
-   (desktop: the `Resolved` carries the torrent as `Offer::TorBox`; iOS `yorin-torbox://<hash>:<fileIdx>`; Android
-   `yorin-torbox://<hash>/<fileIdx>` with a `DebridRef`).
-3. When it plays (Play, the list, failover): find the torrent in `mylist` by hash; else `createtorrent` with
-   `add_only_if_cached`, then `mylist?id=` for its files; pick the file; `requestdl`; play the CDN URL as a normal
+2. Each cached torrent becomes a playable TorBox stream: label `TorBox · <add-on name>`, the add-on's text,
+   `debrid: TB`, `cached: true` (the "TB ⚡" chip). It replaces that torrent's P2P row and is listed whether torrent
+   streaming is on or off. On iOS, each uncached torrent also appears as `TB +`; tapping it sends the magnet with
+   `add_only_if_cached=false` and confirms it was added. It does not start playback while downloading. After TorBox
+   caches it, reopen the stream list: `checkcached` marks it `TB ⚡` and the usual playback path becomes available.
+3. For cached playback (Play, the list, failover): find the torrent in `mylist` by hash; else `createtorrent` with
+   `add_only_if_cached=true`, then `mylist?id=` for its files; pick the file; `requestdl`; play the CDN URL as a normal
    HTTPS stream. Torrent ids and files are remembered for the app session, so the next episode of a season pack
    needs only `requestdl`.
 4. The file: the add-on's `filename` when a video file has that name; else the video whose TorBox `id` is the
@@ -83,8 +86,8 @@ on TorBox"; 429 → "TorBox is busy, try again in a minute"; no video file → "
 stream"; other statuses → "TorBox answered HTTP <n>".
 
 Downloads keep not using torrents, TorBox included (a later step could download TorBox links like web streams).
-"Download in TorBox" (add an uncached torrent to the account) is not built: it spends the user's uncached quota and
-needs a status UI.
+Uncached queueing is available on iOS only: it uses TorBox's 60/hour uncached-add allowance and reports that the user
+must reopen the picker after the download is cached. Desktop and Android still list cached TorBox streams only.
 
 ## Tests
 

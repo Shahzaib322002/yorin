@@ -11,9 +11,9 @@ import SwiftUI
 ///
 /// Torrent streams are listed only with torrent streaming on and its VPN rule met (`TorrentPickerState`): after every
 /// web/debrid stream, with a P2P chip; picking one starts it (nothing about torrents is automatic). Otherwise they
-/// stay counted in the hidden line. With a TorBox key, the torrents TorBox has cached are TorBox streams instead
-/// ("TB ⚡", listed whatever torrent streaming's state, `docs/TORBOX.md`); picking one plays TorBox's link. With a
-/// Real-Debrid key, the torrents Real-Debrid has cached are Real-Debrid streams instead ("RD ⚡"); picking one plays
+/// stay counted in the hidden line. With a TorBox key, every torrent has a TorBox choice: cached ones play as
+/// "TB ⚡"; uncached ones are added only on tap and can play after caching (`docs/TORBOX.md`). With a Real-Debrid key,
+/// the torrents Real-Debrid has cached are Real-Debrid streams instead ("RD ⚡"); picking one plays
 /// Real-Debrid's link. A torrent both services have cached is listed once, as TorBox.
 struct StremioStreamPicker: View {
     let title: String
@@ -39,10 +39,13 @@ struct StremioStreamPicker: View {
     @State private var torrentAvailability: TorrentAvailability = .off
     /// The info hashes TorBox has cached (asked once the list is shown; empty without a key).
     @State private var torBoxCached: Set<String> = []
+    @State private var torBoxAvailabilityChecked = false
     /// The info hashes Real-Debrid has cached (asked once the list is shown; empty without a key).
     @State private var realDebridCached: Set<String> = []
     /// The torrent being started (its key), while the engine takes it.
     @State private var startingTorrent: String?
+    @State private var startingTorBox = false
+    @State private var torrentAlertTitle = "Couldn't start the torrent"
     @State private var torrentError: String?
     /// The first torrent picked, waiting for the one-time explanation.
     @State private var explainingTorrent: StremioTorrent?
@@ -62,12 +65,14 @@ struct StremioStreamPicker: View {
                     result,
                     availability: torrentAvailability,
                     torBoxCached: torBoxCached,
+                    torBoxEnabled: TorBoxService.shared.connected && torBoxAvailabilityChecked,
                     realDebridCached: realDebridCached
                 )
                 let groups = StremioStreamGroups.groups(
                     playable: result.playable,
                     torrents: torrentState.torrents,
                     torbox: torrentState.torbox,
+                    torboxCached: torrentState.torBoxCached,
                     realDebrid: torrentState.realDebrid
                 )
                 if !groups.isEmpty {
@@ -130,7 +135,7 @@ struct StremioStreamPicker: View {
             if lookup == nil {
                 ProgressView()
             } else if startingTorrent != nil {
-                ProgressView("Starting the torrent…")
+                ProgressView(startingTorBox ? "Sending to TorBox…" : "Starting the torrent…")
                     .padding(20)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
@@ -150,13 +155,15 @@ struct StremioStreamPicker: View {
         .task(id: lookup?.result.torrents.count ?? 0) {
             // TorBox and Real-Debrid are asked about the torrents found so far, again whenever more arrive.
             guard let torrents = lookup?.result.torrents, !torrents.isEmpty else { return }
+            torBoxAvailabilityChecked = false
             async let torbox = TorBoxService.shared.cached(torrents)
             async let realDebrid = RealDebridService.shared.cached(torrents)
             torBoxCached = await torbox
             realDebridCached = await realDebrid
+            torBoxAvailabilityChecked = true
         }
         .alert(
-            "Couldn't start the torrent",
+            torrentAlertTitle,
             isPresented: Binding { torrentError != nil } set: {
                 if !$0 {
                     torrentError = nil
@@ -327,8 +334,8 @@ struct StremioStreamPicker: View {
                             .padding(.vertical, 2)
                             .background(.primary.opacity(0.08), in: Capsule())
                     }
-                case .torbox:
-                    TorBoxChip()
+                case let .torbox(torrent):
+                    TorBoxChip(cached: torBoxCached.contains(torrent.infoHash))
                 case .realDebrid:
                     RealDebridChip()
                 case .torrent:
@@ -341,7 +348,10 @@ struct StremioStreamPicker: View {
                     Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             case let .torbox(torrent):
-                Text(TorBoxStreams.label(addonName: torrent.addonName) + " · " + torrent.detailLine)
+                let cached = torBoxCached.contains(torrent.infoHash)
+                Text(cached
+                    ? TorBoxStreams.label(addonName: torrent.addonName) + " · " + torrent.detailLine
+                    : TorBoxStreams.label(addonName: torrent.addonName) + " · Not cached; tap to send to TorBox")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             case let .realDebrid(torrent):
                 Text(RealDebridStreams.label(addonName: torrent.addonName) + " · " + torrent.detailLine)
@@ -374,10 +384,14 @@ struct StremioStreamPicker: View {
         if purpose == .download {
             return switch item {
             case let .web(web): DownloadSources.isDownloadable(web.stream)
-            case let .torbox(torrent): torrent.container != .mkv
+            case let .torbox(torrent):
+                torBoxCached.contains(torrent.infoHash) && torrent.container != .mkv
             case let .realDebrid(torrent): torrent.container != .mkv
             case .torrent: false
             }
+        }
+        if case let .torbox(torrent) = item, !torBoxCached.contains(torrent.infoHash) {
+            return true // Queueing does not play the container yet.
         }
         let container = switch item {
         case let .web(web): web.stream.container
@@ -404,9 +418,38 @@ struct StremioStreamPicker: View {
     private func choose(_ item: StremioPick, addon: String, all: [MediaStream]) {
         switch item {
         case let .web(web): pick(web, addon: addon, all: all)
-        case let .torbox(torrent): pickTorBox(torrent, all: all)
+        case let .torbox(torrent):
+            if torBoxCached.contains(torrent.infoHash) {
+                pickTorBox(torrent, all: all)
+            } else {
+                enqueueTorBox(torrent)
+            }
         case let .realDebrid(torrent): pickRealDebrid(torrent, all: all)
         case let .torrent(torrent): start(torrent)
+        }
+    }
+
+    /// An uncached TorBox choice is an explicit queue action, not playback. After TorBox finishes, reopening the
+    /// stream list checks availability again and the cached row plays through TorBox's CDN link.
+    private func enqueueTorBox(_ torrent: StremioTorrent) {
+        Haptics.play(.press)
+        startingTorrent = torrent.key
+        startingTorBox = true
+        Task {
+            defer {
+                startingTorrent = nil
+                startingTorBox = false
+            }
+            do {
+                let added = try await TorBoxService.shared.enqueue(torrent)
+                torrentAlertTitle = added ? "Sent to TorBox" : "Already in TorBox"
+                torrentError = added
+                    ? "TorBox accepted this torrent. It will download when your account has a slot. Once it is cached, reopen the stream list and choose its TB ⚡ row to play. This uses one of TorBox's 60 uncached additions per hour."
+                    : "This torrent is already in your TorBox account. Once it is cached, reopen the stream list and choose its TB ⚡ row to play."
+            } catch {
+                torrentAlertTitle = "Couldn't add to TorBox"
+                torrentError = error.localizedDescription
+            }
         }
     }
 
@@ -453,6 +496,7 @@ struct StremioStreamPicker: View {
         Haptics.play(.press)
         // Picked although it doesn't fit: the reason now, nothing starts.
         if let problem = TorrentStreaming.shared.spaceProblem(torrent) {
+            torrentAlertTitle = "Couldn't start the torrent"
             torrentError = problem
             return
         }
@@ -468,6 +512,7 @@ struct StremioStreamPicker: View {
                 onPick([stream])
             } catch {
                 torrentAvailability = TorrentStreaming.shared.availability
+                torrentAlertTitle = "Couldn't start the torrent"
                 torrentError = error.localizedDescription
             }
         }
@@ -479,7 +524,9 @@ extension StremioStreamPicker {
     func downloadUnavailable(_ result: StremioStreamResult, torrentState: TorrentPickerState)
         -> DownloadSources.Unavailable? {
         let saveable = result.streams.contains(where: DownloadSources.isDownloadable)
-            || torrentState.torbox.contains { $0.container != .mkv }
+            || torrentState.torbox.contains {
+                torrentState.torBoxCached.contains($0.infoHash) && $0.container != .mkv
+            }
             || torrentState.realDebrid.contains { $0.container != .mkv }
         guard !saveable else { return nil }
         return DownloadSources.unavailable(result.streams, torrents: result.hiddenTorrents)
@@ -492,16 +539,18 @@ enum StreamPickerPurpose {
     case download
 }
 
-/// The "TB ⚡" chip on TorBox rows (the desktop's debrid chip).
+/// Cached torrents are playable now; uncached ones can be explicitly queued in TorBox.
 struct TorBoxChip: View {
+    var cached: Bool
+
     var body: some View {
-        Text("\(TorBoxStreams.debridCode) ⚡")
+        Text(cached ? "\(TorBoxStreams.debridCode) ⚡" : "\(TorBoxStreams.debridCode) +")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.green)
+            .foregroundStyle(cached ? Color.green : Color.orange)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(.green.opacity(0.14), in: Capsule())
-            .accessibilityLabel("TorBox, cached")
+            .background((cached ? Color.green : Color.orange).opacity(0.14), in: Capsule())
+            .accessibilityLabel(cached ? "TorBox, cached" : "Add torrent to TorBox")
     }
 }
 

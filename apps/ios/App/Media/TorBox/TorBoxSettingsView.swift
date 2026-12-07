@@ -2,8 +2,9 @@ import MediaCore
 import SwiftUI
 
 /// Settings › Watching › TorBox (the desktop's Debrid › TorBox, `docs/TORBOX.md`): paste the API key, it is checked
-/// with TorBox and kept in the Keychain; the page then shows the plan. With a key, the add-ons' torrents TorBox has
-/// cached play as "TB ⚡" web streams, before every P2P torrent. Settings search finds it ("TorBox", "debrid").
+/// with TorBox and kept in the Keychain; the page then shows the plan. With a key, cached torrents play as "TB ⚡";
+/// an uncached torrent can be sent to TorBox from its stream row, then played once cached. Settings search finds
+/// this page ("TorBox", "debrid").
 struct TorBoxSettingsView: View {
     private let torbox = TorBoxService.shared
     @State private var key = ""

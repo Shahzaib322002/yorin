@@ -21,7 +21,11 @@ public enum TorBoxAPI {
     }
 
     public static var myListURL: String {
-        "\(base)/torrents/mylist"
+        myListURL(bypassCache: false)
+    }
+
+    public static func myListURL(bypassCache: Bool) -> String {
+        "\(base)/torrents/mylist" + (bypassCache ? "?bypass_cache=true" : "")
     }
 
     public static func torrentURL(_ id: Int64) -> String {
@@ -51,9 +55,10 @@ public enum TorBoxAPI {
         (try? JSONSerialization.data(withJSONObject: ["hashes": hashes])) ?? Data()
     }
 
-    /// The `createtorrent` form: the bare magnet, added only when it is cached.
-    public static func createForm(hash: String) -> [(name: String, value: String)] {
-        [("magnet", "magnet:?xt=urn:btih:\(hash)"), ("add_only_if_cached", "true")]
+    /// The createtorrent form. Cached playback adds only if cached (no uncached quota); a user-requested queue
+    /// explicitly sets this false so TorBox accepts the magnet and starts caching it.
+    public static func createForm(hash: String, addOnlyIfCached: Bool = true) -> [(name: String, value: String)] {
+        [("magnet", "magnet:?xt=urn:btih:\(hash)"), ("add_only_if_cached", addOnlyIfCached ? "true" : "false")]
     }
 
     /// A `multipart/form-data` body for `createForm`'s fields (boundary `boundary`).

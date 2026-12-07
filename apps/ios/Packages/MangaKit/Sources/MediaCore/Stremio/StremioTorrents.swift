@@ -181,45 +181,52 @@ public enum TorrentAvailability: Sendable, Hashable {
     }
 }
 
-/// What the stream picker shows for a result: the torrent rows (only when allowed), or the quiet hidden line.
+/// What the stream picker shows for a result: torrent rows (only when allowed), TorBox choices, and the quiet
+/// hidden line. TorBox choices cover cached and uncached torrent hashes; only an explicit tap enqueues an uncached one.
 public struct TorrentPickerState: Sendable, Hashable {
     public var torrents: [StremioTorrent]
-    /// The torrents TorBox has cached (`docs/TORBOX.md`): listed as TorBox streams whatever torrent streaming's
-    /// state, never as P2P.
+    /// All torrent offers when TorBox is connected. `torBoxCached` marks the ones that can play immediately.
     public var torbox: [StremioTorrent]
+    public var torBoxCached: Set<String>
     /// The torrents Real-Debrid has cached: listed as Real-Debrid streams whatever torrent streaming's state,
     /// never as P2P. A torrent both services have cached is listed once, as TorBox.
     public var realDebrid: [StremioTorrent]
     public var hiddenLine: String?
 
-    /// `torBoxCached`: the info hashes TorBox said it has (empty without a key). `realDebridCached`: the same
-    /// from Real-Debrid.
     public init(
         _ result: StremioStreamResult,
         availability: TorrentAvailability,
         torBoxCached: Set<String> = [],
+        torBoxEnabled: Bool = false,
         realDebridCached: Set<String> = []
     ) {
-        torbox = result.torrents.filter { torBoxCached.contains($0.infoHash) }
+        self.torBoxCached = torBoxCached
+        torbox = torBoxEnabled ? result.torrents : []
         realDebrid = result.torrents.filter {
             !torBoxCached.contains($0.infoHash) && realDebridCached.contains($0.infoHash)
         }
         let rest = result.torrents.filter {
             !torBoxCached.contains($0.infoHash) && !realDebridCached.contains($0.infoHash)
         }
-        let hidden = result.hiddenTorrents - torbox.count - realDebrid.count
+        let cachedTorBoxCount = result.torrents.filter { torBoxCached.contains($0.infoHash) }.count
+        let torBoxUncachedCount = torBoxEnabled
+            ? result.torrents.filter {
+                !torBoxCached.contains($0.infoHash) && !realDebridCached.contains($0.infoHash)
+            }.count
+            : 0
+        let hidden = result.hiddenTorrents - cachedTorBoxCount - realDebrid.count - torBoxUncachedCount
         switch availability {
         case .allowed:
             torrents = rest
-            // Torrent streams the engine couldn't play (no valid hash) stay counted.
-            hiddenLine = StremioStreams.hiddenTorrentsText(hidden - rest.count)
+            // Without TorBox, uncached torrents are visible as P2P; with TorBox they also have an add-to-TorBox row.
+            hiddenLine = StremioStreams.hiddenTorrentsText(hidden - (torBoxEnabled ? 0 : rest.count))
         case .off:
             torrents = []
             hiddenLine = StremioStreams.hiddenTorrentsText(hidden)
         case .needsVPN:
             torrents = []
             hiddenLine = StremioStreams.hiddenTorrentsText(hidden).map { line in
-                rest.isEmpty ? line : "\(line): connect a VPN to play them"
+                rest.isEmpty || torBoxEnabled ? line : "\(line): connect a VPN to play them"
             }
         }
     }
@@ -315,22 +322,23 @@ public struct StremioAddonGroup: Sendable, Hashable {
 
 public enum StremioStreamGroups {
     /// Add-on groups in add-on order, every group with a web/debrid stream before the torrent-only ones. Inside a
-    /// group: web streams (best quality first), then TorBox-cached torrents, then Real-Debrid-cached torrents, then
-    /// torrents (best quality, then most seeders). Torrents come only from `torrents` (pass none when torrent
+    /// group: web streams (best quality first), then TorBox choices, Real-Debrid-cached torrents, then P2P torrents.
+    /// Torrents come only from `torrents` (pass none when torrent
     /// streaming is off or blocked).
     public static func groups(
         playable: [StremioPlayable],
         torrents: [StremioTorrent],
         torbox: [StremioTorrent] = [],
+        torboxCached: Set<String> = [],
         realDebrid: [StremioTorrent] = []
     ) -> [StremioAddonGroup] {
         var names: [String] = []
         var web: [String: [StremioPlayable]] = [:]
-        var cached: [String: [StremioTorrent]] = [:]
+        var torboxStreams: [String: [StremioTorrent]] = [:]
         var debrid: [String: [StremioTorrent]] = [:]
         var p2p: [String: [StremioTorrent]] = [:]
         func add(_ name: String) {
-            if web[name] == nil, cached[name] == nil, debrid[name] == nil, p2p[name] == nil {
+            if web[name] == nil, torboxStreams[name] == nil, debrid[name] == nil, p2p[name] == nil {
                 names.append(name)
             }
         }
@@ -341,7 +349,7 @@ public enum StremioStreamGroups {
         }
         for torrent in torbox {
             add(torrent.addonName)
-            cached[torrent.addonName, default: []].append(torrent)
+            torboxStreams[torrent.addonName, default: []].append(torrent)
         }
         for torrent in realDebrid {
             add(torrent.addonName)
@@ -356,9 +364,14 @@ public enum StremioStreamGroups {
             let (left, right) = (height(lhs.quality), height(rhs.quality))
             return left != right ? left > right : (lhs.seeders ?? -1) > (rhs.seeders ?? -1)
         }
+        let torboxOrder = { (lhs: StremioTorrent, rhs: StremioTorrent) in
+            let leftCached = torboxCached.contains(lhs.infoHash)
+            let rightCached = torboxCached.contains(rhs.infoHash)
+            return leftCached != rightCached ? leftCached : byQualityThenSeeders(lhs, rhs)
+        }
         let groups = names.map { name in
             let webPicks = stableSorted(web[name] ?? []) { height($0.stream.quality) > height($1.stream.quality) }
-            let torboxPicks = stableSorted(cached[name] ?? [], by: byQualityThenSeeders)
+            let torboxPicks = stableSorted(torboxStreams[name] ?? [], by: torboxOrder)
             let realDebridPicks = stableSorted(debrid[name] ?? [], by: byQualityThenSeeders)
             let torrentPicks = stableSorted(p2p[name] ?? [], by: byQualityThenSeeders)
             return StremioAddonGroup(

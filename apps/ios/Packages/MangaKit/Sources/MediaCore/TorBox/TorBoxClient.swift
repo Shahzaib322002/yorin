@@ -65,25 +65,43 @@ public actor TorBoxClient: CustomStringConvertible {
         return try TorBoxAPI.cachedHashes(body)
     }
 
-    public func myList() async throws -> [TorBoxTorrent] {
-        try await TorBoxAPI.torrents(send(.get, TorBoxAPI.myListURL, headers: auth))
+    public func myList(bypassCache: Bool = false) async throws -> [TorBoxTorrent] {
+        try await TorBoxAPI.torrents(send(.get, TorBoxAPI.myListURL(bypassCache: bypassCache), headers: auth))
     }
 
     public func torrent(_ id: Int64) async throws -> TorBoxTorrent? {
         try await TorBoxAPI.torrents(send(.get, TorBoxAPI.torrentURL(id), headers: auth)).first
     }
 
-    /// Adds a cached torrent to the account (`add_only_if_cached`); its id.
-    public func create(hash: String) async throws -> Int64 {
+    /// Adds a torrent to the account. The default only accepts cached torrents; queueing explicitly opts into
+    /// uncached downloads, which count toward TorBox's uncached-add limit.
+    public func create(hash: String, addOnlyIfCached: Bool = true) async throws -> Int64 {
         var headers = auth
         headers["Content-Type"] = "multipart/form-data; boundary=\(TorBoxAPI.boundary)"
         let body = try await send(
             .post,
             TorBoxAPI.createURL,
             headers: headers,
-            body: TorBoxAPI.multipart(TorBoxAPI.createForm(hash: hash))
+            body: TorBoxAPI.multipart(TorBoxAPI.createForm(hash: hash, addOnlyIfCached: addOnlyIfCached))
         )
         return try TorBoxAPI.createdID(body)
+    }
+
+    /// Sends an uncached torrent to the account when the user explicitly picks its TorBox row. A fresh list check
+    /// avoids adding duplicates; the returned Bool is true only when this call actually added it.
+    public func enqueue(hash raw: String) async throws -> Bool {
+        guard let hash = TorBoxAPI.normalizeHash(raw) else { throw TorBoxError.invalidHash }
+        let list = try await myList(bypassCache: true)
+        if TorBoxAPI.find(list, hash: hash) != nil {
+            return false
+        }
+        do {
+            _ = try await create(hash: hash, addOnlyIfCached: false)
+            return true
+        } catch TorBoxError.http(status: 409) {
+            // Another device may have added the same hash between the list check and create.
+            return false
+        }
     }
 
     /// The CDN link of one file.

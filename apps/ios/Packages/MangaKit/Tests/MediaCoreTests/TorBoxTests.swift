@@ -33,6 +33,7 @@ struct TorBoxTests {
         #expect(TorBoxAPI.userURL == s(requests["user"], "url"))
         #expect(TorBoxAPI.checkCachedURL == s(requests["checkCached"], "url"))
         #expect(TorBoxAPI.myListURL == s(requests["myList"], "url"))
+        #expect(TorBoxAPI.myListURL(bypassCache: true) == "\(TorBoxAPI.base)/torrents/mylist?bypass_cache=true")
         #expect(TorBoxAPI.torrentURL(5_550_003) == s(requests["myListById"], "url"))
         #expect(TorBoxAPI.createURL == s(requests["createTorrent"], "url"))
         #expect(TorBoxAPI.requestDownloadURL(key: key, torrentID: 5_550_001, fileID: 1) == s(
@@ -44,6 +45,10 @@ struct TorBoxTests {
         let form = Dictionary(uniqueKeysWithValues: TorBoxAPI.createForm(hash: hash).map { ($0.name, $0.value) })
         let wantForm = (requests["createTorrent"] as? [String: Any])?["form"] as? [String: String]
         #expect(form == wantForm)
+        let queuedForm = Dictionary(uniqueKeysWithValues: TorBoxAPI.createForm(hash: hash, addOnlyIfCached: false)
+            .map { ($0.name, $0.value) })
+        #expect(queuedForm["magnet"] == "magnet:?xt=urn:btih:\(hash)")
+        #expect(queuedForm["add_only_if_cached"] == "false")
 
         let check = e["checkCached"] as? [String: Any] ?? [:]
         let asked = JSONValue.array(check["asked"]).compactMap { $0 as? String }
@@ -180,6 +185,22 @@ struct TorBoxTests {
         }
     }
 
+    @Test func anUncachedTorrentIsEnqueuedOnlyAfterTheUserChoosesTorBox() async throws {
+        let http = TorBoxStubHTTP(list: "mylist.json")
+        let client = TorBoxClient(http: http, key: e["apiKey"] as? String ?? "")
+        let added = try await client.enqueue(hash: "fedcba9876543210fedcba9876543210fedcba98")
+        #expect(added)
+        let create = try #require(http.sent.first { $0.url.contains("/createtorrent") })
+        let form = String(bytes: create.body ?? Data(), encoding: .utf8) ?? ""
+        #expect(form.contains("name=\"add_only_if_cached\"\r\n\r\nfalse\r\n"))
+        let key = e["apiKey"] as? String ?? ""
+        #expect(create.headers["Authorization"] == "Bearer \(key)")
+
+        let alreadyAdded = try await client.enqueue(hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678")
+        #expect(!alreadyAdded, "a torrent already in mylist is not added again")
+        #expect(http.sent.filter { $0.url.contains("/createtorrent") }.count == 1)
+    }
+
     @Test func failuresAreErrorsWithoutTheURL() async {
         let client = TorBoxClient(http: TorBoxStubHTTP(list: "", down: true), key: "synthetic-torbox-key-0000")
         do {
@@ -210,9 +231,9 @@ struct TorBoxTests {
         #expect(TorBoxStreams.detailLine(torrent).hasPrefix("TB ⚡ · "))
     }
 
-    /// TorBox-cached torrents list as TorBox streams whatever torrent streaming's state, before P2P torrents, and
-    /// are not counted as hidden.
-    @Test func pickerListsCachedTorrentsAsTorBox() {
+    /// When connected, every torrent gets a TorBox choice; cached ones sort first, and uncached ones remain available
+    /// as P2P when the torrent engine is enabled.
+    @Test func pickerListsCachedAndUncachedTorBoxChoices() {
         let cached = StremioTorrent(
             infoHash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
             quality: "1080p",
@@ -224,14 +245,21 @@ struct TorBoxTests {
             addonName: "Example Torrents"
         )
         let result = StremioStreamResult(hiddenTorrents: 2, torrents: [other, cached])
-        let off = TorrentPickerState(result, availability: .off, torBoxCached: [cached.infoHash])
-        #expect(off.torbox == [cached] && off.torrents.isEmpty)
-        #expect(off.hiddenLine == "1 torrent stream hidden")
-        let on = TorrentPickerState(result, availability: .allowed, torBoxCached: [cached.infoHash])
-        #expect(on.torbox == [cached] && on.torrents == [other] && on.hiddenLine == nil)
-        let groups = StremioStreamGroups.groups(playable: [], torrents: on.torrents, torbox: on.torbox)
+        #expect(TorrentPickerState(result, availability: .allowed).torbox.isEmpty, "no TorBox rows without a key")
+        let off = TorrentPickerState(
+            result, availability: .off, torBoxCached: [cached.infoHash], torBoxEnabled: true
+        )
+        #expect(off.torbox == [other, cached] && off.torrents.isEmpty)
+        #expect(off.hiddenLine == nil, "both torrent hashes have TorBox choices even with P2P off")
+        let on = TorrentPickerState(
+            result, availability: .allowed, torBoxCached: [cached.infoHash], torBoxEnabled: true
+        )
+        #expect(on.torbox == [other, cached] && on.torrents == [other] && on.hiddenLine == nil)
+        let groups = StremioStreamGroups.groups(
+            playable: [], torrents: on.torrents, torbox: on.torbox, torboxCached: on.torBoxCached
+        )
         #expect(groups.count == 1)
-        #expect(groups.first?.picks == [.torbox(cached), .torrent(other)])
+        #expect(groups.first?.picks == [.torbox(cached), .torbox(other), .torrent(other)])
         #expect(groups.first?.hasWeb == true, "TorBox streams are web streams")
     }
 }

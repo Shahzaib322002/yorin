@@ -6,8 +6,9 @@ import Observation
 /// Settings › Watching › TorBox, the cache check over the add-ons' torrents, and the HTTPS link a TorBox stream plays.
 ///
 /// The key never leaves the Keychain except into TorBox requests: never logged, never in `UserDefaults`, a backup or
-/// sync. With a key, the add-ons' torrents TorBox has cached become `TorBoxStreams` placeholders (one `checkcached`
-/// call per lookup), resolved only when one plays.
+/// sync. With a key, every add-on torrent can be shown as a TorBox choice. Cached ones become `TorBoxStreams`
+/// placeholders (one `checkcached` call per lookup), resolved only when one plays; uncached ones are submitted only
+/// when the user explicitly taps their TorBox row.
 @MainActor
 @Observable
 final class TorBoxService {
@@ -79,16 +80,15 @@ final class TorBoxService {
 
     // MARK: Streams
 
-    /// The info hashes among `torrents` TorBox has cached; empty without a key, or when TorBox doesn't answer in time
-    /// (the list is then the one without TorBox).
+    /// The info hashes among `torrents` TorBox has cached; empty without a key, or if TorBox doesn't answer in time.
     func cached(_ torrents: [StremioTorrent]) async -> Set<String> {
         guard let client, !torrents.isEmpty else { return [] }
         let hashes = torrents.map(\.infoHash)
         return await (try? withTimeout(Self.checkSeconds) { try await client.cached(hashes) }) ?? []
     }
 
-    /// The player's placeholders for the torrents TorBox has cached, and the torrents left for P2P. Nothing is
-    /// resolved here.
+    /// Creates a play placeholder for a torrent already verified cached. Uncached torrents use `enqueue` instead;
+    /// nothing is resolved here.
     func offers(
         _ torrents: [StremioTorrent],
         episode: (season: Int, number: Int)?
@@ -107,6 +107,13 @@ final class TorBoxService {
             streams.append(stream)
         }
         return (streams, rest)
+    }
+
+    /// Adds an uncached torrent only after the user explicitly picks its TorBox row. Returns false if it was
+    /// already in the account; it is not started for playback until a later cache check confirms availability.
+    func enqueue(_ torrent: StremioTorrent) async throws -> Bool {
+        guard let client else { throw TorBoxServiceError.notConnected }
+        return try await client.enqueue(hash: torrent.infoHash)
     }
 
     /// A placeholder for a torrent picked in the stream picker (already known to be cached).
