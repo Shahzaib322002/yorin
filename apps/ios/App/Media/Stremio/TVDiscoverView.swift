@@ -431,7 +431,10 @@ struct TVCatalogGridView: View {
                     ForEach(items, id: \.ref) { item in
                         TVPosterButton(item: item)
                             .onAppear {
-                                if item.ref == items.last?.ref {
+                                // Prefetch while the user is near the end instead of waiting for the exact last
+                                // cell. This is more reliable with LazyVGrid's appearance batching on iOS.
+                                if let index = items.firstIndex(where: { $0.ref == item.ref }),
+                                   index >= max(0, items.count - 8) {
                                     Task { await loadMore() }
                                 }
                             }
@@ -440,8 +443,16 @@ struct TVCatalogGridView: View {
                 .padding(.horizontal, 16)
                 if loading {
                     ProgressView().frame(maxWidth: .infinity).padding()
-                } else if let failed, items.isEmpty {
-                    RowFailedLine(title: failed) { Task { await reload() } }
+                } else if let failed {
+                    RowFailedLine(title: items.isEmpty ? failed : "more results (\(failed))") {
+                        Task {
+                            if items.isEmpty {
+                                await reload()
+                            } else {
+                                await loadMore()
+                            }
+                        }
+                    }
                 }
             }
             .padding(.vertical, 10)
@@ -551,6 +562,7 @@ struct TVCatalogGridView: View {
     private func loadMore() async {
         guard !loading, !exhausted, let addon, let catalog else { return }
         loading = true
+        failed = nil
         defer { loading = false }
         var extras: [StremioExtraValue] = []
         if let genre = query.genre {
