@@ -56,6 +56,11 @@ struct RealDebridTests {
 
     @Test func realDebridParsersAcceptWrappedListsAndNumericIDs() throws {
         let hash = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        #expect(try RealDebridAPI.torrentListCount(Data("[]".utf8)) == 0)
+        #expect(try RealDebridAPI.torrentListCount(Data("null".utf8)) == 0)
+        #expect(try RealDebridAPI.torrentListCount(Data("{}".utf8)) == 0)
+        let singleton = try JSONSerialization.data(withJSONObject: ["hash": hash, "status": "downloaded"])
+        #expect(try RealDebridAPI.downloadedTorrentHashes(singleton) == [hash])
         let wrappedList = try JSONSerialization.data(withJSONObject: [
             "data": [["hash": hash, "status": "downloaded"]],
         ])

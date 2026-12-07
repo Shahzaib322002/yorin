@@ -25,17 +25,50 @@ public enum RealDebridAPI {
         "\(base)/torrents?limit=\(max(1, min(limit, 5000)))&offset=\(max(0, offset))"
     }
 
-    /// Account list entries. RD normally returns a top-level array; accept common `data`/`torrents` wrappers too.
+    /// Account list entries. RD normally returns a top-level array; accept common wrappers, singleton objects,
+    /// keyed maps, and an empty-list response.
     private static func torrentList(_ body: Data) throws -> [[String: Any]] {
-        guard let value = try? JSONSerialization.jsonObject(with: body) else { throw RealDebridError.badAnswer }
-        if let list = value as? [[String: Any]] { return list }
-        if let object = value as? [String: Any] {
-            if let list = object["data"] as? [[String: Any]] { return list }
-            if let list = object["torrents"] as? [[String: Any]] { return list }
-            if let data = object["data"] as? [String: Any],
-               let list = data["torrents"] as? [[String: Any]] { return list }
+        guard let value = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed]) else {
+            throw RealDebridError.api("The /torrents response was not valid JSON (\(body.count) bytes).")
         }
-        throw RealDebridError.badAnswer
+        func rows(from object: [String: Any]) -> [[String: Any]]? {
+            for key in ["data", "torrents", "items", "results"] {
+                if let list = object[key] as? [Any] {
+                    let entries = list.compactMap { $0 as? [String: Any] }
+                    return entries.count == list.count ? entries : nil
+                }
+                if let nested = object[key] as? [String: Any] {
+                    if nested["hash"] != nil || nested["id"] != nil { return [nested] }
+                    if let entries = rows(from: nested) { return entries }
+                    let entries = Array(nested.values).compactMap { $0 as? [String: Any] }
+                    if entries.count == nested.count { return entries }
+                }
+                if object[key] is NSNull { return [] }
+            }
+            if object["hash"] != nil || object["id"] != nil { return [object] }
+            if object.isEmpty { return [] }
+            let entries = Array(object.values).compactMap { $0 as? [String: Any] }
+            return entries.count == object.count ? entries : nil
+        }
+        if value is NSNull { return [] }
+        if let list = value as? [Any] {
+            let entries = list.compactMap { $0 as? [String: Any] }
+            guard entries.count == list.count else {
+                throw RealDebridError.api("The /torrents response was an array with non-object entries.")
+            }
+            return entries
+        }
+        if let object = value as? [String: Any], let entries = rows(from: object) { return entries }
+        if let object = value as? [String: Any] {
+            let known = object.keys.filter {
+                ["data", "torrents", "items", "results", "total", "count", "error", "detail"].contains($0)
+            }.sorted().joined(separator: ", ")
+            throw RealDebridError.api(
+                "The /torrents response was a JSON object with \(object.count) fields"
+                    + (known.isEmpty ? "." : " (recognized keys: \(known)).")
+            )
+        }
+        throw RealDebridError.api("The /torrents response was JSON, but not a list or object.")
     }
 
     /// Hashes of torrents already downloaded in this account; ignore incomplete, queued, errored, or malformed rows.
