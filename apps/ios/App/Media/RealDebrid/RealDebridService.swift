@@ -2,13 +2,13 @@ import Foundation
 import MediaCore
 import Observation
 
-/// Real-Debrid, a debrid service (https://api.real-debrid.com/): the API key in the Keychain, Settings › Watching ›
-/// Real-Debrid, account-torrent matching, and direct-link playback. The global instant-availability endpoint is
-/// disabled, so Yorin can identify only downloaded torrents already present in the user's RD account—not everything
-/// available in RD's shared cache. A hash not found in the account remains a P2P offer.
+/// Real-Debrid (https://api.real-debrid.com/): Keychain API key, account-torrent matching, explicit add/cache action,
+/// and direct-link playback. RD's global instant-availability endpoint is disabled, so Yorin can't automatically
+/// identify arbitrary shared-cache hits. It can list downloaded torrents already in the account and add any returned
+/// torrent when the user taps RD +; after the account reports it downloaded, playback uses an RD placeholder.
 ///
-/// The key never leaves the Keychain except into Real-Debrid requests: never logged, never in `UserDefaults`, a
-/// backup or sync. Matching entries become `RealDebridStreams` placeholders and are resolved only when one plays.
+/// The key never leaves Keychain except into Real-Debrid requests: never logged, never in `UserDefaults`, a backup or
+/// sync. Matching downloaded entries become `RealDebridStreams` placeholders and resolve only when one plays.
 @MainActor
 @Observable
 final class RealDebridService {
@@ -80,16 +80,27 @@ final class RealDebridService {
 
     // MARK: Streams
 
-    /// The info hashes among `torrents` Real-Debrid has cached; empty without a key, or when Real-Debrid doesn't
-    /// answer in time (the list is then the one without Real-Debrid).
+    /// The hashes among `torrents` already downloaded in this account. This is not a shared/global cache probe;
+    /// empty without a key or when RD doesn't answer in time.
     func cached(_ torrents: [StremioTorrent]) async -> Set<String> {
         guard let client, !torrents.isEmpty else { return [] }
         let hashes = torrents.map(\.infoHash)
         return await (try? withTimeout(Self.checkSeconds) { try await client.cached(hashes) }) ?? []
     }
 
-    /// The player's placeholders for the torrents Real-Debrid has cached, and the torrents left for P2P. Nothing is
-    /// resolved here.
+    /// Adds an uncached torrent chosen by the user to the Real-Debrid account and selects its video file.
+    func enqueue(_ torrent: StremioTorrent, episode: (season: Int, number: Int)?) async throws -> Bool {
+        guard let client else { throw RealDebridServiceError.notConnected }
+        return try await client.enqueue(
+            hash: torrent.infoHash,
+            fileIdx: torrent.fileIdx,
+            filename: torrent.filename,
+            episode: episode
+        )
+    }
+
+    /// The player's placeholders for the torrents Real-Debrid has downloaded in the account, and the torrents left
+    /// for P2P. Nothing is resolved here.
     func offers(
         _ torrents: [StremioTorrent],
         episode: (season: Int, number: Int)?

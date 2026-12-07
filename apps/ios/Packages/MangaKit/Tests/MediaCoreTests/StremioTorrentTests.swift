@@ -177,17 +177,26 @@ struct StremioTorrentTests {
         #expect(on.torrents.count == 2)
         #expect(on.hiddenLine == "1 torrent stream hidden", "the one without a valid hash")
 
-        // Real-Debrid cached: both torrents are debrid streams, never P2P.
-        let realdebrid = TorrentPickerState(result, availability: .allowed, realDebridCached: [Self.sintel])
-        #expect(realdebrid.torrents.isEmpty)
+        // RD shows an add row for every hash when connected; only account-downloaded hashes are RD ⚡.
+        let realdebrid = TorrentPickerState(
+            result, availability: .allowed, realDebridCached: [Self.sintel], realDebridEnabled: true
+        )
+        #expect(realdebrid.torrents.count == 1, "the RD-downloaded hash is not duplicated as P2P")
         #expect(realdebrid.realDebrid.count == 2)
+        #expect(realdebrid.realDebridCached == [Self.sintel])
         #expect(realdebrid.hiddenLine == "1 torrent stream hidden")
-        // Both services cached: listed once, as TorBox.
+        // A hash ready in both services is listed once as TorBox; the other hash can still be added to RD.
         let both = TorrentPickerState(
-            result, availability: .allowed, torBoxCached: [Self.sintel], realDebridCached: [Self.sintel]
+            result,
+            availability: .allowed,
+            torBoxCached: [Self.sintel],
+            torBoxEnabled: true,
+            realDebridCached: [Self.sintel],
+            realDebridEnabled: true
         )
         #expect(both.torbox.count == 2)
-        #expect(both.realDebrid.isEmpty)
+        #expect(both.realDebrid.count == 1)
+        #expect(!both.realDebrid.contains { $0.infoHash == Self.sintel })
         #expect(both.hiddenLine == "1 torrent stream hidden")
 
         let none = StremioStreamResult()

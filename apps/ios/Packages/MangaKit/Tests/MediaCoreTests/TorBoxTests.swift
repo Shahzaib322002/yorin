@@ -49,6 +49,14 @@ struct TorBoxTests {
             .map { ($0.name, $0.value) })
         #expect(queuedForm["magnet"] == "magnet:?xt=urn:btih:\(hash)")
         #expect(queuedForm["add_only_if_cached"] == "false")
+        let enriched = Dictionary(uniqueKeysWithValues: TorBoxAPI.createForm(
+            hash: hash,
+            addOnlyIfCached: false,
+            name: "Example Release 1080p",
+            trackers: ["udp://tracker.example:6969/announce", "udp://tracker.example:6969/announce"]
+        ).map { ($0.name, $0.value) })
+        #expect(enriched["magnet"] == "magnet:?xt=urn:btih:\(hash)&dn=Example%20Release%201080p&tr=udp%3A%2F%2Ftracker.example%3A6969%2Fannounce")
+        #expect(enriched["name"] == "Example Release 1080p", "deduplicated tracker and explicit display name")
 
         let check = e["checkCached"] as? [String: Any] ?? [:]
         let asked = JSONValue.array(check["asked"]).compactMap { $0 as? String }

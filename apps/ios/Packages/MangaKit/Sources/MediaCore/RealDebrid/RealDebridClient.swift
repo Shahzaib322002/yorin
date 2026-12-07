@@ -6,10 +6,9 @@ import Foundation
 /// The key travels in the `Authorization` header on every call and nowhere else. Transport errors become `.network`
 /// (their text could hold the URL), and the description never prints the key.
 ///
-/// How a cached torrent plays: `addMagnet` registers it, `info` lists its files, the video file is picked
-/// (the shared `TorBoxFilePicker`), `selectFiles` selects only that file, `info` is polled until `downloaded`,
-/// then the one host link is unrestrict­ed to the direct download URL. A torrent Real-Debrid refuses or that dies
-/// is deleted and added once more; the account's list is otherwise left alone.
+/// An explicit enqueue adds a hash, inspects its files, and selects only the requested video; playback later polls
+/// until downloaded and unrestricts its host link. A torrent Real-Debrid refuses or that dies during playback is
+/// deleted and added once more.
 public actor RealDebridClient: CustomStringConvertible {
     private let http: any MediaHTTP
     private let key: String
@@ -20,7 +19,7 @@ public actor RealDebridClient: CustomStringConvertible {
     /// RD's account torrent list accepts up to 5000 entries per page.
     static let torrentListPageSize = 5000
     /// Avoid downloading the account list again every time the user opens the stream picker.
-    static let torrentListCacheSeconds: TimeInterval = 90
+    static let torrentListCacheSeconds: TimeInterval = 20
     private var accountDownloadedHashes: Set<String>?
     private var accountHashesFetchedAt: Date?
 
@@ -90,6 +89,31 @@ public actor RealDebridClient: CustomStringConvertible {
         accountDownloadedHashes = out
         accountHashesFetchedAt = Date()
         return out
+    }
+
+    /// Adds a selected add-on torrent to the user's RD account and selects the matching video file so RD can cache
+    /// it. There is no global availability probe anymore: adding is the explicit user action. A ready hash already
+    /// listed in the account is not re-added.
+    public func enqueue(
+        hash raw: String,
+        fileIdx: Int?,
+        filename: String?,
+        episode: (season: Int, number: Int)?
+    ) async throws -> Bool {
+        guard let hash = RealDebridAPI.normalizeHash(raw) else { throw RealDebridError.invalidHash }
+        let current = try await downloadedHashesInAccount()
+        if current.contains(hash) {
+            return false
+        }
+        let id = try await addMagnet(hash: hash)
+        let item = try await torrent(id)
+        guard let file = TorBoxFilePicker.pick(item.files, fileIdx: fileIdx, filename: filename, episode: episode)
+        else { throw RealDebridError.noVideo }
+        try await selectFiles(id, fileIDs: [file])
+        known[hash] = item
+        accountDownloadedHashes = nil
+        accountHashesFetchedAt = nil
+        return true
     }
 
     public func torrent(_ id: String) async throws -> RealDebridTorrent {

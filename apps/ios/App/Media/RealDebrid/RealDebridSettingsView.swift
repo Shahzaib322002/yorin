@@ -2,9 +2,8 @@ import MediaCore
 import SwiftUI
 
 /// Settings › Watching › Real-Debrid: paste the API key, it is checked with Real-Debrid and kept in the Keychain;
-/// the page then shows the plan. With a key, the add-ons' torrents Real-Debrid has cached play as "RD ⚡" web
-/// streams, before every P2P torrent. Settings search finds it ("Real-Debrid", "debrid"). Mirrors
-/// `TorBoxSettingsView`.
+/// the page then shows the plan. Downloaded account torrents play as "RD ⚡"; uncached add-on torrents can be
+/// explicitly added via "RD +". Settings search finds it ("Real-Debrid", "debrid"). Mirrors `TorBoxSettingsView`.
 struct RealDebridSettingsView: View {
     private let realdebrid = RealDebridService.shared
     @State private var key = ""
@@ -23,8 +22,8 @@ struct RealDebridSettingsView: View {
                     }
                     .accessibilityIdentifier("settings.realdebrid.remove")
                 } footer: {
-                    Text(accountError ?? "Downloaded torrents already present in your Real-Debrid account can play "
-                        + "as \"RD ⚡\" streams. Real-Debrid no longer provides Yorin a global cache check.")
+                    Text(accountError ?? "Downloaded torrents in your account play as \"RD ⚡\". Tap an \"RD +\" "
+                        + "row to add that add-on torrent to Real-Debrid. RD no longer provides a global cache check.")
                 }
                 .themedRows()
             } else {
@@ -45,9 +44,9 @@ struct RealDebridSettingsView: View {
                     }
                     .disabled(busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
-                    Text(error ?? "Paste your API key from real-debrid.com › API tokens. Yorin can identify and "
-                        + "play downloaded torrents already in your Real-Debrid account. Real-Debrid no longer "
-                        + "provides a global cache check. The key stays in the Keychain and is only sent to Real-Debrid.")
+                    Text(error ?? "Paste your API key from real-debrid.com › API tokens. Yorin can play completed "
+                        + "account torrents and add a selected add-on torrent when you tap RD +. RD no longer provides "
+                        + "a global cache check. The key stays in the Keychain and is only sent to Real-Debrid.")
                 }
                 .themedRows()
             }

@@ -55,10 +55,39 @@ public enum TorBoxAPI {
         (try? JSONSerialization.data(withJSONObject: ["hashes": hashes])) ?? Data()
     }
 
-    /// The createtorrent form. Cached playback adds only if cached (no uncached quota); a user-requested queue
-    /// explicitly sets this false so TorBox accepts the magnet and starts caching it.
-    public static func createForm(hash: String, addOnlyIfCached: Bool = true) -> [(name: String, value: String)] {
-        [("magnet", "magnet:?xt=urn:btih:\(hash)"), ("add_only_if_cached", addOnlyIfCached ? "true" : "false")]
+    /// The createtorrent form. Include the source name and announced trackers when available so TorBox can identify
+    /// a hash-only add-on result without relying solely on DHT. Cached playback still uses the minimal form.
+    public static func createForm(
+        hash: String,
+        addOnlyIfCached: Bool = true,
+        name: String? = nil,
+        trackers: [String] = []
+    ) -> [(name: String, value: String)] {
+        var magnet = "magnet:?xt=urn:btih:\(hash)"
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            magnet += "&dn=\(encodeQueryValue(String(name.prefix(240))))"
+        }
+        var seen: Set<String> = []
+        for tracker in trackers {
+            guard let url = URL(string: tracker),
+                  let scheme = url.scheme?.lowercased(), ["udp", "http", "https", "wss"].contains(scheme),
+                  seen.insert(tracker).inserted else { continue }
+            magnet += "&tr=\(encodeQueryValue(tracker))"
+        }
+        var fields: [(name: String, value: String)] = [
+            ("magnet", magnet),
+            ("add_only_if_cached", addOnlyIfCached ? "true" : "false"),
+        ]
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            fields.append(("name", String(name.prefix(240))))
+        }
+        return fields
+    }
+
+    private static func encodeQueryValue(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
     /// A `multipart/form-data` body for `createForm`'s fields (boundary `boundary`).

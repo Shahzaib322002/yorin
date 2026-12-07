@@ -113,7 +113,11 @@ final class TorBoxService {
     /// already in the account; it is not started for playback until a later cache check confirms availability.
     func enqueue(_ torrent: StremioTorrent) async throws -> Bool {
         guard let client else { throw TorBoxServiceError.notConnected }
-        return try await client.enqueue(hash: torrent.infoHash)
+        let trackers = torrent.sources.compactMap { source -> String? in
+            guard source.lowercased().hasPrefix("tracker:") else { return nil }
+            return String(source.dropFirst("tracker:".count))
+        }
+        return try await client.enqueue(hash: torrent.infoHash, name: torrent.name, trackers: trackers)
     }
 
     /// A placeholder for a torrent picked in the stream picker (already known to be cached).

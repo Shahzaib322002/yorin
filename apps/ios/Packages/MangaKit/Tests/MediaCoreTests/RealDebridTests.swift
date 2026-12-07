@@ -144,6 +144,35 @@ struct RealDebridTests {
         #expect(selectBody == "files=2")
     }
 
+    @Test func enqueueAddsHashAndSelectsOnlyTheChosenVideo() async throws {
+        let http = RealDebridStubHTTP()
+        let client = RealDebridClient(http: http, key: e["apiKey"] as? String ?? "")
+        let added = try await client.enqueue(
+            hash: "fedcba9876543210fedcba9876543210fedcba98",
+            fileIdx: nil,
+            filename: nil,
+            episode: (1, 2)
+        )
+        #expect(added)
+        #expect(http.sent.map(\.url) == [
+            s(requests["torrentList"], "url"),
+            s(requests["addMagnet"], "url"),
+            s(requests["torrentInfo"], "url"),
+            s(requests["selectFiles"], "url"),
+        ])
+        let selection = String(bytes: http.sent.last?.body ?? Data(), encoding: .utf8) ?? ""
+        #expect(selection == "files=2")
+
+        let alreadyDownloaded = RealDebridClient(http: RealDebridStubHTTP(), key: e["apiKey"] as? String ?? "")
+        let duplicate = try await alreadyDownloaded.enqueue(
+            hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            fileIdx: nil,
+            filename: nil,
+            episode: nil
+        )
+        #expect(!duplicate)
+    }
+
     @Test func failuresAreErrorsWithoutTheKey() async throws {
         let client = RealDebridClient(http: RealDebridStubHTTP(down: true), key: "synthetic-realdebrid-key-0000")
         do {

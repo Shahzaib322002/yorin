@@ -18,9 +18,11 @@ every platform tests against). Nothing here was tried against a real TorBox acco
   that one request goes straight to TorBox over HTTPS and its URL is never stored, logged, shown or given to the
   player (the player gets the CDN link TorBox answers with). Transport errors are reported without the URL.
 - **Cached first, user-queued when uncached.** Cached torrents become playable TorBox rows ("TB ⚡"). On iOS, every
-  torrent also has a TorBox choice: tapping an uncached one explicitly adds its magnet to the user's TorBox account
-  with `add_only_if_cached=false`; it is not played until a later cache check confirms it is ready. Uncached additions
-  consume TorBox's uncached-add quota (60/hour). Other platforms still show only cached TorBox rows.
+  torrent also has a TorBox choice: tapping an uncached one explicitly adds its magnet, source display name and
+  available tracker URLs to the user's TorBox account with `add_only_if_cached=false`; TorBox starts it only when
+  the account has a free active slot and the torrent can be resolved. It is not played until a later cache check
+  confirms it is ready. Uncached additions consume TorBox's uncached-add quota (60/hour). Other platforms still show
+  only cached TorBox rows.
 - **Failures never hide other streams.** A slow or failed cache check leaves web and P2P choices intact; TorBox
   rows may be marked uncached and an explicit enqueue will surface its error. A TorBox stream that fails to resolve
   fails over to the next stream like any other.
@@ -52,7 +54,7 @@ Base `https://api.torbox.app/v1/api`. Exact requests are in `expected.json › r
 | Which torrents are cached | `POST /torrents/checkcached?format=list&list_files=false`, JSON `{"hashes": [...]}` (POST takes any number; one call per stream lookup) → `data`: the cached ones only, `[{name, size, hash}]` (an object keyed by hash with `format=object`; both parse) |
 | Find it in the account | `GET /torrents/mylist` → `data[]` with `id`, `hash`, `files[] {id, name, short_name, size}`; queue checks use `bypass_cache=true` to avoid duplicates |
 | Add cached for playback | `POST /torrents/createtorrent`, multipart `magnet=magnet:?xt=urn:btih:<hash>`, `add_only_if_cached=true` → `data.torrent_id` (no uncached quota) |
-| Explicitly queue an uncached torrent (iOS) | The same `createtorrent` call with `add_only_if_cached=false` → `data.torrent_id`; starts TorBox caching and counts against the shared 60 uncached additions/hour |
+| Explicitly queue an uncached torrent (iOS) | The same `createtorrent` call with `add_only_if_cached=false`, source `name`, and a magnet with `dn`/`tr` when available; TorBox may return a successful queue acknowledgment before a torrent ID exists. A successful 2xx API response means accepted; it starts only when a slot is available and counts against the shared 60 uncached additions/hour |
 | Its files after adding | `GET /torrents/mylist?id=<torrent_id>&bypass_cache=true` → `data` is the torrent |
 | The link | `GET /torrents/requestdl?token=<key>&torrent_id=<id>&file_id=<file>` → `data` is the CDN URL (open for 3 hours) |
 

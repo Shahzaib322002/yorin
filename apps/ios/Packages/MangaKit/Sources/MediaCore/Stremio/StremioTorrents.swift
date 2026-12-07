@@ -182,15 +182,16 @@ public enum TorrentAvailability: Sendable, Hashable {
 }
 
 /// What the stream picker shows for a result: torrent rows (only when allowed), TorBox choices, and the quiet
-/// hidden line. TorBox choices cover cached and uncached torrent hashes; only an explicit tap enqueues an uncached one.
+/// hidden line. TorBox and Real-Debrid rows cover cached and uncached torrent hashes; only an explicit tap adds an
+/// uncached hash to that service.
 public struct TorrentPickerState: Sendable, Hashable {
     public var torrents: [StremioTorrent]
     /// All torrent offers when TorBox is connected. `torBoxCached` marks the ones that can play immediately.
     public var torbox: [StremioTorrent]
     public var torBoxCached: Set<String>
-    /// The torrents Real-Debrid has cached: listed as Real-Debrid streams whatever torrent streaming's state,
-    /// never as P2P. A torrent both services have cached is listed once, as TorBox.
+    /// All torrents get a Real-Debrid choice when connected; `realDebridCached` identifies account-ready ones.
     public var realDebrid: [StremioTorrent]
+    public var realDebridCached: Set<String>
     public var hiddenLine: String?
 
     public init(
@@ -198,28 +199,33 @@ public struct TorrentPickerState: Sendable, Hashable {
         availability: TorrentAvailability,
         torBoxCached: Set<String> = [],
         torBoxEnabled: Bool = false,
-        realDebridCached: Set<String> = []
+        realDebridCached: Set<String> = [],
+        realDebridEnabled: Bool = false
     ) {
+        let rdCached = realDebridEnabled ? realDebridCached : []
         self.torBoxCached = torBoxCached
-        torbox = torBoxEnabled ? result.torrents : []
-        realDebrid = result.torrents.filter {
-            !torBoxCached.contains($0.infoHash) && realDebridCached.contains($0.infoHash)
-        }
+        self.realDebridCached = rdCached
+        torbox = torBoxEnabled
+            ? result.torrents.filter { torBoxCached.contains($0.infoHash) || !rdCached.contains($0.infoHash) }
+            : []
+        realDebrid = realDebridEnabled
+            ? result.torrents.filter { !torBoxCached.contains($0.infoHash) }
+            : []
         let rest = result.torrents.filter {
-            !torBoxCached.contains($0.infoHash) && !realDebridCached.contains($0.infoHash)
+            !torBoxCached.contains($0.infoHash) && !rdCached.contains($0.infoHash)
         }
         let cachedTorBoxCount = result.torrents.filter { torBoxCached.contains($0.infoHash) }.count
-        let torBoxUncachedCount = torBoxEnabled
-            ? result.torrents.filter {
-                !torBoxCached.contains($0.infoHash) && !realDebridCached.contains($0.infoHash)
-            }.count
+        let torBoxUncachedCount = torBoxEnabled && !realDebridEnabled
+            ? torbox.filter { !torBoxCached.contains($0.infoHash) }.count
             : 0
         let hidden = result.hiddenTorrents - cachedTorBoxCount - realDebrid.count - torBoxUncachedCount
         switch availability {
         case .allowed:
             torrents = rest
             // Without TorBox, uncached torrents are visible as P2P; with TorBox they also have an add-to-TorBox row.
-            hiddenLine = StremioStreams.hiddenTorrentsText(hidden - (torBoxEnabled ? 0 : rest.count))
+            hiddenLine = StremioStreams.hiddenTorrentsText(
+                hidden - (torBoxEnabled || realDebridEnabled ? 0 : rest.count)
+            )
         case .off:
             torrents = []
             hiddenLine = StremioStreams.hiddenTorrentsText(hidden)
@@ -271,9 +277,9 @@ public enum VPNDetector {
 /// One row of an add-on's stream list.
 public enum StremioPick: Sendable, Hashable {
     case web(StremioPlayable)
-    /// A torrent TorBox has cached: a debrid web stream ("TB ⚡"), resolved when it plays.
+    /// A cached or explicitly addable TorBox choice ("TB ⚡" / "TB +").
     case torbox(StremioTorrent)
-    /// A torrent Real-Debrid has cached: a debrid web stream ("RD ⚡"), resolved when it plays.
+    /// A cached or explicitly addable Real-Debrid choice ("RD ⚡" / "RD +").
     case realDebrid(StremioTorrent)
     case torrent(StremioTorrent)
 
@@ -322,7 +328,7 @@ public struct StremioAddonGroup: Sendable, Hashable {
 
 public enum StremioStreamGroups {
     /// Add-on groups in add-on order, every group with a web/debrid stream before the torrent-only ones. Inside a
-    /// group: web streams (best quality first), then TorBox choices, Real-Debrid-cached torrents, then P2P torrents.
+    /// group: web streams (best quality first), then TorBox choices, Real-Debrid choices, then P2P torrents.
     /// Torrents come only from `torrents` (pass none when torrent
     /// streaming is off or blocked).
     public static func groups(
