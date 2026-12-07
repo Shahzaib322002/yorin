@@ -101,12 +101,27 @@ public actor RealDebridClient: CustomStringConvertible {
         episode: (season: Int, number: Int)?
     ) async throws -> Bool {
         guard let hash = RealDebridAPI.normalizeHash(raw) else { throw RealDebridError.invalidHash }
-        let current = try await downloadedHashesInAccount()
+        let current: Set<String>
+        do {
+            current = try await downloadedHashesInAccount()
+        } catch RealDebridError.badAnswer {
+            throw RealDebridError.api("The /torrents account-list response format was unrecognized.")
+        }
         if current.contains(hash) {
             return false
         }
-        let id = try await addMagnet(hash: hash)
-        let item = try await torrent(id)
+        let id: String
+        do {
+            id = try await addMagnet(hash: hash)
+        } catch RealDebridError.badAnswer {
+            throw RealDebridError.api("The /torrents/addMagnet response was unrecognized.")
+        }
+        let item: RealDebridTorrent
+        do {
+            item = try await torrent(id, expectedHash: hash)
+        } catch RealDebridError.badAnswer {
+            throw RealDebridError.api("The /torrents/info response was incomplete or unrecognized.")
+        }
         guard let file = TorBoxFilePicker.pick(item.files, fileIdx: fileIdx, filename: filename, episode: episode)
         else { throw RealDebridError.noVideo }
         try await selectFiles(id, fileIDs: [file])
@@ -116,8 +131,12 @@ public actor RealDebridClient: CustomStringConvertible {
         return true
     }
 
-    public func torrent(_ id: String) async throws -> RealDebridTorrent {
-        try await RealDebridAPI.torrentInfo(send(.get, RealDebridAPI.infoURL(id), headers: auth))
+    public func torrent(_ id: String, expectedHash: String? = nil) async throws -> RealDebridTorrent {
+        try await RealDebridAPI.torrentInfo(
+            send(.get, RealDebridAPI.infoURL(id), headers: auth),
+            fallbackID: id,
+            fallbackHash: expectedHash
+        )
     }
 
     /// Adds a magnet for a hash; Real-Debrid answers the existing torrent's id when it is already in the account.
@@ -168,17 +187,17 @@ public actor RealDebridClient: CustomStringConvertible {
             return torrent
         }
         let id = try await addMagnet(hash: hash)
-        let torrent = try await torrent(id)
+        let torrent = try await torrent(id, expectedHash: hash)
         known[hash] = torrent
         return torrent
     }
 
     /// Waits until a torrent is `downloaded` (a cached one, after its file is selected); throws `.notCached` when
     /// it will never finish, `.noVideo` when it has no host link.
-    private func waitDownloaded(_ id: String) async throws -> RealDebridTorrent {
+    private func waitDownloaded(_ id: String, expectedHash: String) async throws -> RealDebridTorrent {
         var tries = 0
         while true {
-            let torrent = try await torrent(id)
+            let torrent = try await torrent(id, expectedHash: expectedHash)
             if torrent.isDownloaded {
                 return torrent
             }
@@ -222,7 +241,7 @@ public actor RealDebridClient: CustomStringConvertible {
         guard let file = TorBoxFilePicker.pick(torrent.files, fileIdx: fileIdx, filename: filename, episode: episode)
         else { throw RealDebridError.noVideo }
         try await selectFiles(torrent.id, fileIDs: [file])
-        let done = try await waitDownloaded(torrent.id)
+        let done = try await waitDownloaded(torrent.id, expectedHash: hash)
         known[torrent.hash] = done
         guard let hostLink = done.links.first else { throw RealDebridError.noVideo }
         return try await unrestrict(link: hostLink)

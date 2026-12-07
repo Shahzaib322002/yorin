@@ -54,6 +54,29 @@ struct RealDebridTests {
         #expect(try RealDebridAPI.torrentListCount(body) == JSONValue.int(want["count"]))
     }
 
+    @Test func realDebridParsersAcceptWrappedListsAndNumericIDs() throws {
+        let hash = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        let wrappedList = try JSONSerialization.data(withJSONObject: [
+            "data": [["hash": hash, "status": "downloaded"]],
+        ])
+        #expect(try RealDebridAPI.downloadedTorrentHashes(wrappedList) == [hash])
+        #expect(try RealDebridAPI.torrentListCount(wrappedList) == 1)
+
+        let numericID = try JSONSerialization.data(withJSONObject: ["id": 987654321])
+        #expect(try RealDebridAPI.addedID(numericID) == "987654321")
+        let nestedID = try JSONSerialization.data(withJSONObject: ["data": ["id": "987654321"]])
+        #expect(try RealDebridAPI.addedID(nestedID) == "987654321")
+
+        let infoWithoutHash = try JSONSerialization.data(withJSONObject: [
+            "id": 987654321,
+            "status": "waiting_files_selection",
+            "files": [["id": 1, "path": "/Video.mp4", "bytes": 100]],
+        ])
+        let torrent = try RealDebridAPI.torrentInfo(infoWithoutHash, fallbackID: "987654321", fallbackHash: hash)
+        #expect(torrent.hash == hash)
+        #expect(torrent.id == "987654321")
+    }
+
     @Test func accountAndPlan() throws {
         let want = e["account"] as? [String: Any] ?? [:]
         let account = try RealDebridAPI.account(raw(s(want, "file")))

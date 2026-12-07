@@ -25,13 +25,22 @@ public enum RealDebridAPI {
         "\(base)/torrents?limit=\(max(1, min(limit, 5000)))&offset=\(max(0, offset))"
     }
 
-    /// Hashes of torrents already downloaded in this account. The API returns a top-level array; ignore incomplete,
-    /// queued, errored, or malformed entries.
-    public static func downloadedTorrentHashes(_ body: Data) throws -> Set<String> {
-        guard let list = (try? JSONSerialization.jsonObject(with: body)) as? [[String: Any]] else {
-            throw RealDebridError.badAnswer
+    /// Account list entries. RD normally returns a top-level array; accept common `data`/`torrents` wrappers too.
+    private static func torrentList(_ body: Data) throws -> [[String: Any]] {
+        guard let value = try? JSONSerialization.jsonObject(with: body) else { throw RealDebridError.badAnswer }
+        if let list = value as? [[String: Any]] { return list }
+        if let object = value as? [String: Any] {
+            if let list = object["data"] as? [[String: Any]] { return list }
+            if let list = object["torrents"] as? [[String: Any]] { return list }
+            if let data = object["data"] as? [String: Any],
+               let list = data["torrents"] as? [[String: Any]] { return list }
         }
-        return Set(list.compactMap { item in
+        throw RealDebridError.badAnswer
+    }
+
+    /// Hashes of torrents already downloaded in this account; ignore incomplete, queued, errored, or malformed rows.
+    public static func downloadedTorrentHashes(_ body: Data) throws -> Set<String> {
+        Set(try torrentList(body).compactMap { item in
             guard (item["status"] as? String)?.lowercased() == "downloaded" else { return nil }
             return (item["hash"] as? String).flatMap(normalizeHash)
         })
@@ -39,10 +48,7 @@ public enum RealDebridAPI {
 
     /// The number of entries in a list page, used to know whether another offset is needed.
     public static func torrentListCount(_ body: Data) throws -> Int {
-        guard let list = (try? JSONSerialization.jsonObject(with: body)) as? [Any] else {
-            throw RealDebridError.badAnswer
-        }
-        return list.count
+        try torrentList(body).count
     }
 
     public static var addMagnetURL: String {
@@ -134,13 +140,31 @@ public enum RealDebridAPI {
         return out
     }
 
-    /// `addMagnet`: the new (or already-known) torrent's id. Real-Debrid ids are strings.
+    private static func stringID(_ value: Any?) -> String? {
+        if let value = value as? String, !value.isEmpty { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return nil
+    }
+
+    /// `addMagnet`: the new (or already-known) torrent's id. Accept string or numeric IDs and an optional data wrapper.
     public static func addedID(_ body: Data) throws -> String {
-        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let id = object["id"] as? String, !id.isEmpty else {
+        guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             throw RealDebridError.badAnswer
         }
-        return id
+        let candidates: [[String: Any]]
+        if let object = root["data"] as? [String: Any] {
+            candidates = [object, root]
+        } else if let list = root["data"] as? [[String: Any]] {
+            candidates = list + [root]
+        } else if let list = (try? JSONSerialization.jsonObject(with: body)) as? [[String: Any]] {
+            candidates = list
+        } else {
+            candidates = [root]
+        }
+        for object in candidates {
+            if let id = stringID(object["id"] ?? object["torrent_id"]) { return id }
+        }
+        throw RealDebridError.badAnswer
     }
 
     private static func torrentFile(_ value: Any) -> TorBoxFile? {
@@ -150,11 +174,19 @@ public enum RealDebridAPI {
         return TorBoxFile(id: id, name: path, size: (file["bytes"] as? NSNumber)?.int64Value ?? 0)
     }
 
-    /// `torrents/info`: the torrent, its files (paths start with "/") and its host links.
-    public static func torrentInfo(_ body: Data) throws -> RealDebridTorrent {
-        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let id = object["id"] as? String,
-              let hash = (object["hash"] as? String).flatMap(normalizeHash) else {
+    /// `torrents/info`: the torrent, its files (paths start with "/") and its host links. During magnet conversion,
+    /// some response shapes may omit an ID/hash; callers can supply the values from the preceding request.
+    public static func torrentInfo(
+        _ body: Data,
+        fallbackID: String? = nil,
+        fallbackHash: String? = nil
+    ) throws -> RealDebridTorrent {
+        guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
+            throw RealDebridError.badAnswer
+        }
+        let object = root["data"] as? [String: Any] ?? root
+        guard let id = stringID(object["id"]) ?? fallbackID,
+              let hash = ((object["hash"] as? String).flatMap(normalizeHash) ?? fallbackHash.flatMap(normalizeHash)) else {
             throw RealDebridError.badAnswer
         }
         let files = (object["files"] as? [Any] ?? []).compactMap(torrentFile)
