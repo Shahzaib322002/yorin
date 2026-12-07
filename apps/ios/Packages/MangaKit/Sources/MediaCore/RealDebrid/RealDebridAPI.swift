@@ -28,6 +28,9 @@ public enum RealDebridAPI {
     /// Account list entries. RD normally returns a top-level array; accept common wrappers, singleton objects,
     /// keyed maps, and an empty-list response.
     private static func torrentList(_ body: Data) throws -> [[String: Any]] {
+        // Some successful empty account-list responses (for example HTTP 204) have no JSON body at all.
+        // `send` rejects non-2xx statuses before this parser is called, so an empty body means no rows.
+        if body.isEmpty { return [] }
         guard let value = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed]) else {
             throw RealDebridError.api("The /torrents response was not valid JSON (\(body.count) bytes).")
         }
