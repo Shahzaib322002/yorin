@@ -1,0 +1,23 @@
+[
+  {
+    "id": "SYNTHETIC0001",
+    "filename": "Harbor.Lights.S01.1080p.WEB-DL",
+    "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "progress": 100,
+    "status": "downloaded"
+  },
+  {
+    "id": "SYNTHETIC0002",
+    "filename": "Quiet.Orbit.2019.2160p.WEB-DL",
+    "hash": "0123456789abcdef0123456789abcdef01234567",
+    "progress": 100,
+    "status": "downloaded"
+  },
+  {
+    "id": "SYNTHETIC0003",
+    "filename": "Still.Downloading",
+    "hash": "fedcba9876543210fedcba9876543210fedcba98",
+    "progress": 32,
+    "status": "downloading"
+  }
+]

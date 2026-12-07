@@ -23,8 +23,8 @@ struct RealDebridSettingsView: View {
                     }
                     .accessibilityIdentifier("settings.realdebrid.remove")
                 } footer: {
-                    Text(accountError ?? "Torrents your add-ons return that Real-Debrid has cached play from "
-                        + "Real-Debrid's servers as \"RD ⚡\" streams, before any peer-to-peer torrent.")
+                    Text(accountError ?? "Downloaded torrents already present in your Real-Debrid account can play "
+                        + "as \"RD ⚡\" streams. Real-Debrid no longer provides Yorin a global cache check.")
                 }
                 .themedRows()
             } else {
@@ -45,9 +45,9 @@ struct RealDebridSettingsView: View {
                     }
                     .disabled(busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
-                    Text(error ?? "Paste your API key from real-debrid.com › API tokens. Real-Debrid streams the "
-                        + "torrents your add-ons return from its own servers when it has them cached: fast, and no "
-                        + "peer to peer. The key stays in the Keychain and is only sent to Real-Debrid.")
+                    Text(error ?? "Paste your API key from real-debrid.com › API tokens. Yorin can identify and "
+                        + "play downloaded torrents already in your Real-Debrid account. Real-Debrid no longer "
+                        + "provides a global cache check. The key stays in the Keychain and is only sent to Real-Debrid.")
                 }
                 .themedRows()
             }

@@ -4,10 +4,9 @@ import Foundation
 /// and bodies, parsing of every answer, the error kinds, the plan names. Checked against
 /// `contracts/fixtures/realdebrid`.
 ///
-/// The API key travels in the `Authorization: Bearer` header on every call; no endpoint takes it in the URL. The
-/// instant-availability endpoint is the one exception to trust: Real-Debrid restricts it for some accounts
-/// (`error_code` 37, or HTTP 403), so a restricted answer means "unknown", not "nothing is cached" — the client
-/// turns it into an empty set and the torrents stay P2P.
+/// The API key travels in the `Authorization: Bearer` header on every call; no endpoint takes it in the URL.
+/// Real-Debrid disabled its global instant-availability endpoint, so cache discovery is limited to the user's own
+/// downloaded-torrents list.
 public enum RealDebridAPI {
     public static let base = "https://api.real-debrid.com/rest/1.0"
 
@@ -20,9 +19,30 @@ public enum RealDebridAPI {
         "\(base)/user"
     }
 
-    /// One call for up to 100 hashes (slash-separated, as the API takes them).
-    public static func instantAvailabilityURL(_ hashes: [String]) -> String {
-        "\(base)/torrents/instantAvailability/\(hashes.joined(separator: "/"))"
+    /// Real-Debrid disabled `instantAvailability` for API clients. The supported fallback is the user's own
+    /// torrent list; it can only identify torrents already present in that account, not the global RD cache.
+    public static func torrentsURL(offset: Int = 0, limit: Int = 5000) -> String {
+        "\(base)/torrents?limit=\(max(1, min(limit, 5000)))&offset=\(max(0, offset))"
+    }
+
+    /// Hashes of torrents already downloaded in this account. The API returns a top-level array; ignore incomplete,
+    /// queued, errored, or malformed entries.
+    public static func downloadedTorrentHashes(_ body: Data) throws -> Set<String> {
+        guard let list = (try? JSONSerialization.jsonObject(with: body)) as? [[String: Any]] else {
+            throw RealDebridError.badAnswer
+        }
+        return Set(list.compactMap { item in
+            guard (item["status"] as? String)?.lowercased() == "downloaded" else { return nil }
+            return (item["hash"] as? String).flatMap(normalizeHash)
+        })
+    }
+
+    /// The number of entries in a list page, used to know whether another offset is needed.
+    public static func torrentListCount(_ body: Data) throws -> Int {
+        guard let list = (try? JSONSerialization.jsonObject(with: body)) as? [Any] else {
+            throw RealDebridError.badAnswer
+        }
+        return list.count
     }
 
     public static var addMagnetURL: String {

@@ -17,8 +17,12 @@ public actor RealDebridClient: CustomStringConvertible {
     /// A cached torrent goes `downloaded` fast, but not synchronously: a few polls after selecting its file.
     static let downloadRetries = 4
     static let downloadWait: Duration = .milliseconds(1500)
-    /// One instant-availability call asks about this many hashes (the URL stays short).
-    static let cachedChunkSize = 100
+    /// RD's account torrent list accepts up to 5000 entries per page.
+    static let torrentListPageSize = 5000
+    /// Avoid downloading the account list again every time the user opens the stream picker.
+    static let torrentListCacheSeconds: TimeInterval = 90
+    private var accountDownloadedHashes: Set<String>?
+    private var accountHashesFetchedAt: Date?
 
     public init(http: any MediaHTTP, key: String) {
         self.http = http
@@ -56,26 +60,35 @@ public actor RealDebridClient: CustomStringConvertible {
         try await RealDebridAPI.account(send(.get, RealDebridAPI.userURL, headers: auth))
     }
 
-    /// The hashes among `hashes` Real-Debrid has cached (normalised), in chunked calls; none asked when none is
-    /// valid. A restricted instant-availability endpoint (error 37 / 403) means "unknown", so that chunk counts
-    /// as nothing cached rather than failing the list.
+    /// Finds which requested hashes are already downloaded in this Real-Debrid account. RD disabled its global
+    /// instant-availability endpoint, so this deliberately does not claim knowledge of the wider RD cache.
     public func cached(_ hashes: [String]) async throws -> Set<String> {
-        let asked = hashes.compactMap(RealDebridAPI.normalizeHash)
-        var unique: [String] = []
-        for hash in asked where !unique.contains(hash) {
-            unique.append(hash)
+        let asked = Set(hashes.compactMap(RealDebridAPI.normalizeHash))
+        guard !asked.isEmpty else { return [] }
+        let accountHashes = try await downloadedHashesInAccount()
+        return asked.intersection(accountHashes)
+    }
+
+    private func downloadedHashesInAccount() async throws -> Set<String> {
+        if let accountDownloadedHashes, let accountHashesFetchedAt,
+           Date().timeIntervalSince(accountHashesFetchedAt) < Self.torrentListCacheSeconds {
+            return accountDownloadedHashes
         }
-        guard !unique.isEmpty else { return [] }
         var out: Set<String> = []
-        for chunk in unique.chunked(into: Self.cachedChunkSize) {
-            do {
-                out.formUnion(try await RealDebridAPI.cachedHashes(
-                    send(.get, RealDebridAPI.instantAvailabilityURL(chunk), headers: auth)
-                ))
-            } catch RealDebridError.endpointDisabled, RealDebridError.unauthorized {
-                continue
-            }
+        var offset = 0
+        while true {
+            let body = try await send(
+                .get,
+                RealDebridAPI.torrentsURL(offset: offset, limit: Self.torrentListPageSize),
+                headers: auth
+            )
+            let count = try RealDebridAPI.torrentListCount(body)
+            out.formUnion(try RealDebridAPI.downloadedTorrentHashes(body))
+            guard count == Self.torrentListPageSize else { break }
+            offset += count
         }
+        accountDownloadedHashes = out
+        accountHashesFetchedAt = Date()
         return out
     }
 

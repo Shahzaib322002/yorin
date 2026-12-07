@@ -84,7 +84,7 @@ public actor TorBoxClient: CustomStringConvertible {
             headers: headers,
             body: TorBoxAPI.multipart(TorBoxAPI.createForm(hash: hash, addOnlyIfCached: addOnlyIfCached))
         )
-        return try TorBoxAPI.createdID(body)
+        return try TorBoxAPI.createdID(body, hash: hash)
     }
 
     /// Sends an uncached torrent to the account when the user explicitly picks its TorBox row. A fresh list check

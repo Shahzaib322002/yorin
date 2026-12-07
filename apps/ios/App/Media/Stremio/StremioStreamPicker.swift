@@ -13,8 +13,8 @@ import SwiftUI
 /// web/debrid stream, with a P2P chip; picking one starts it (nothing about torrents is automatic). Otherwise they
 /// stay counted in the hidden line. With a TorBox key, every torrent has a TorBox choice: cached ones play as
 /// "TB ⚡"; uncached ones are added only on tap and can play after caching (`docs/TORBOX.md`). With a Real-Debrid key,
-/// the torrents Real-Debrid has cached are Real-Debrid streams instead ("RD ⚡"); picking one plays
-/// Real-Debrid's link. A torrent both services have cached is listed once, as TorBox.
+/// torrents already downloaded in that account appear as "RD ⚡". RD's global cache-check endpoint is disabled,
+/// so this is not a check of its shared cache. A torrent both services recognize is listed once, as TorBox.
 struct StremioStreamPicker: View {
     let title: String
     /// The title's library url, to remember the add-on picked for it.

@@ -170,12 +170,37 @@ public enum TorBoxAPI {
         return list.first { $0.hash == hash }
     }
 
-    /// `createtorrent`: the new (or existing cached) torrent's id.
-    public static func createdID(_ body: Data) throws -> Int64 {
-        guard let id = try ((data(body) as? [String: Any])?["torrent_id"] as? NSNumber)?.int64Value else {
+    /// `createtorrent`: the new (or existing cached) torrent's id. TorBox has returned `data` as either an object
+    /// or an array, and has used both `torrent_id` and `id` for the identifier. Prefer the matching hash when given.
+    public static func createdID(_ body: Data, hash rawHash: String? = nil) throws -> Int64 {
+        guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             throw TorBoxError.badAnswer
         }
-        return id
+        let data = root["data"]
+        let candidates: [Any]
+        if let list = data as? [Any] {
+            candidates = list
+        } else if let object = data as? [String: Any] {
+            candidates = [object]
+        } else if let object = root["torrent"] as? [String: Any] {
+            candidates = [object]
+        } else {
+            candidates = [root]
+        }
+        let expectedHash = rawHash.flatMap(normalizeHash)
+        let objects = candidates.compactMap { $0 as? [String: Any] }
+        let matching = expectedHash.flatMap { expected in
+            objects.first { (($0["hash"] as? String).flatMap(normalizeHash)) == expected }
+        }
+        let chosen = matching ?? objects.first
+        if let id = ((chosen?["torrent_id"] ?? chosen?["id"]) as? NSNumber)?.int64Value {
+            return id
+        }
+        if let id = ((chosen?["torrent_id"] ?? chosen?["id"]) as? String).flatMap(Int64.init) {
+            return id
+        }
+        let detail = root["detail"] as? String ?? ""
+        throw detail.isEmpty ? TorBoxError.badAnswer : TorBoxError.api(detail)
     }
 
     /// `requestdl`: the CDN link.

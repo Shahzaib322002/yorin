@@ -66,6 +66,16 @@ struct TorBoxTests {
         }
     }
 
+    @Test func createdIDAcceptsTorBoxObjectAndArrayShapes() throws {
+        let expectedHash = "0123456789abcdef0123456789abcdef01234567"
+        let arrayAnswer = Data(
+            #"{"success":true,"detail":"Torrent Added Successfully","data":[{"id":"5550003","hash":"0123456789abcdef0123456789abcdef01234567"}]}"#.utf8
+        )
+        #expect(try TorBoxAPI.createdID(arrayAnswer, hash: expectedHash) == 5_550_003)
+        let objectAnswer = try raw("createtorrent.json")
+        #expect(try TorBoxAPI.createdID(objectAnswer, hash: expectedHash) == 5_550_003)
+    }
+
     @Test func accountAndPlans() throws {
         let want = e["account"] as? [String: Any] ?? [:]
         let account = try TorBoxAPI.account(raw(s(want, "file")))

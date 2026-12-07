@@ -3,13 +3,12 @@ import MediaCore
 import Observation
 
 /// Real-Debrid, a debrid service (https://api.real-debrid.com/): the API key in the Keychain, Settings › Watching ›
-/// Real-Debrid, the cache check over the add-ons' torrents, and the direct link a Real-Debrid stream plays. Mirrors
-/// `TorBoxService` exactly, so the two debrid services behave the same everywhere they appear.
+/// Real-Debrid, account-torrent matching, and direct-link playback. The global instant-availability endpoint is
+/// disabled, so Yorin can identify only downloaded torrents already present in the user's RD account—not everything
+/// available in RD's shared cache. A hash not found in the account remains a P2P offer.
 ///
 /// The key never leaves the Keychain except into Real-Debrid requests: never logged, never in `UserDefaults`, a
-/// backup or sync. With a key, the add-ons' torrents Real-Debrid has cached become `RealDebridStreams` placeholders
-/// (one `instantAvailability` call per lookup), resolved only when one plays. A torrent Real-Debrid doesn't have
-/// cached is never offered as instant — it stays P2P.
+/// backup or sync. Matching entries become `RealDebridStreams` placeholders and are resolved only when one plays.
 @MainActor
 @Observable
 final class RealDebridService {

@@ -25,20 +25,17 @@ struct RealDebridTests {
     @Test func requestURLsAndBodies() throws {
         let key = e["apiKey"] as? String ?? ""
         #expect(RealDebridAPI.userURL == s(requests["user"], "url"))
-        let asked = JSONValue.array((e["instantAvailability"] as? [String: Any])?["asked"]).compactMap { $0 as? String }
-        let normalized = asked.compactMap(RealDebridAPI.normalizeHash)
-        var unique: [String] = []
-        for hash in normalized where !unique.contains(hash) {
-            unique.append(hash)
-        }
-        #expect(RealDebridAPI.instantAvailabilityURL(unique) == s(requests["instantAvailability"], "url"))
+        #expect(RealDebridAPI.torrentsURL() == s(requests["torrentList"], "url"))
         #expect(RealDebridAPI.addMagnetURL == s(requests["addMagnet"], "url"))
         #expect(RealDebridAPI.selectFilesURL("987654321") == s(requests["selectFiles"], "url"))
         #expect(RealDebridAPI.infoURL("987654321") == s(requests["torrentInfo"], "url"))
         #expect(RealDebridAPI.unrestrictURL == s(requests["unrestrict"], "url"))
         #expect(RealDebridAPI.deleteURL("987654321") == s(requests["delete"], "url"))
 
-        let magnetBody = String(bytes: RealDebridAPI.addMagnetBody(hash: normalized[0]), encoding: .utf8) ?? ""
+        let magnetBody = String(
+            bytes: RealDebridAPI.addMagnetBody(hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"),
+            encoding: .utf8
+        ) ?? ""
         let magnetValue = String(magnetBody.dropFirst("magnet=".count)).removingPercentEncoding ?? magnetBody
         let wantMagnet = (requests["addMagnet"] as? [String: Any])?["form"] as? [String: String]
         #expect(magnetValue == wantMagnet?["magnet"])
@@ -49,10 +46,12 @@ struct RealDebridTests {
         _ = key
     }
 
-    @Test func cachedSets() throws {
-        let want = e["instantAvailability"] as? [String: Any] ?? [:]
-        let got = try RealDebridAPI.cachedHashes(raw("instant_availability.json")).sorted()
-        #expect(got == (want["cached"] as? [String] ?? []).sorted())
+    @Test func accountTorrentCacheSets() throws {
+        let want = e["torrentList"] as? [String: Any] ?? [:]
+        let body = try raw(s(want, "file"))
+        let got = try RealDebridAPI.downloadedTorrentHashes(body).sorted()
+        #expect(got == (want["downloadedHashes"] as? [String] ?? []).sorted())
+        #expect(try RealDebridAPI.torrentListCount(body) == JSONValue.int(want["count"]))
     }
 
     @Test func accountAndPlan() throws {
@@ -109,7 +108,11 @@ struct RealDebridTests {
         let http = RealDebridStubHTTP()
         let client = RealDebridClient(http: http, key: key)
         #expect(try await client.account().planName == "Premium")
-        let asked = JSONValue.array((e["instantAvailability"] as? [String: Any])?["asked"]).compactMap { $0 as? String }
+        let asked = [
+            "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678",
+            "0123456789abcdef0123456789abcdef01234567",
+            "fedcba9876543210fedcba9876543210fedcba98",
+        ]
         #expect(try await client.cached(asked).count == 2)
         let url = try await client.link(
             hash: "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678", fileIdx: nil, filename: nil, episode: (1, 2)
@@ -121,7 +124,7 @@ struct RealDebridTests {
         let sent = http.sent
         #expect(sent.map(\.url) == [
             s(requests["user"], "url"),
-            s(requests["instantAvailability"], "url"),
+            s(requests["torrentList"], "url"),
             s(requests["addMagnet"], "url"),
             s(requests["torrentInfo"], "url"),
             s(requests["selectFiles"], "url"),
@@ -203,8 +206,8 @@ private final class RealDebridStubHTTP: MediaHTTP, @unchecked Sendable {
         let file: String
         if url.contains("/user") {
             file = "user.json"
-        } else if url.contains("/instantAvailability/") {
-            file = "instant_availability.json"
+        } else if url.contains("/torrents?limit=") {
+            file = "torrents_list.json"
         } else if url.contains("/addMagnet") {
             file = "add_magnet.json"
         } else if url.contains("/selectFiles/") {
