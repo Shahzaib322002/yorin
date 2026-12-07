@@ -185,12 +185,21 @@ public actor RealDebridClient: CustomStringConvertible {
     public func selectFiles(_ id: String, fileIDs: [Int64]) async throws {
         var headers = auth
         headers["Content-Type"] = "application/x-www-form-urlencoded"
-        _ = try await send(
-            .post,
-            RealDebridAPI.selectFilesURL(id),
-            headers: headers,
-            body: RealDebridAPI.selectFilesBody(fileIDs: fileIDs)
-        )
+        do {
+            _ = try await send(
+                .post,
+                RealDebridAPI.selectFilesURL(id),
+                headers: headers,
+                body: RealDebridAPI.selectFilesBody(fileIDs: fileIDs)
+            )
+        } catch let error as RealDebridError {
+            // RD returns HTTP 202 / error_code 31 when these files have
+            // already been selected. That's an idempotent success, not a
+            // playback failure: continue to poll the torrent and unrestrict
+            // its existing host link.
+            guard case let .api(message) = error,
+                  message == "action_already_done" else { throw error }
+        }
     }
 
     /// Removes a torrent from the account (a dead one, before adding it again).

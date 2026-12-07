@@ -174,6 +174,20 @@ struct RealDebridTests {
         #expect(selectBody == "files=2")
     }
 
+    @Test func playbackTreatsAlreadySelectedFilesAsSuccess() async throws {
+        let http = RealDebridStubHTTP(selectAlreadyDone: true)
+        let client = RealDebridClient(http: http, key: e["apiKey"] as? String ?? "")
+        let url = try await client.link(
+            hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            fileIdx: nil,
+            filename: nil,
+            episode: (1, 2)
+        )
+        #expect(url == "https://download.real-debrid.com/d/SYNTHETIC0002/Harbor.Lights.S01E02.1080p.WEB-DL.mkv")
+        #expect(http.sent.filter { $0.url.contains("/selectFiles/") }.count == 1)
+        #expect(http.sent.last?.url == s(requests["unrestrict"], "url"))
+    }
+
     @Test func enqueueAddsHashAndSelectsOnlyTheChosenVideo() async throws {
         let http = RealDebridStubHTTP()
         let client = RealDebridClient(http: http, key: e["apiKey"] as? String ?? "")
@@ -207,13 +221,13 @@ struct RealDebridTests {
         #expect(http.sent.filter { $0.url.contains("/addMagnet") }.count == 1)
 
         let alreadyDownloaded = RealDebridClient(http: RealDebridStubHTTP(), key: e["apiKey"] as? String ?? "")
-        let duplicate = try await alreadyDownloaded.enqueue(
+        let accountDuplicate = try await alreadyDownloaded.enqueue(
             hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
             fileIdx: nil,
             filename: nil,
             episode: nil
         )
-        #expect(!duplicate)
+        #expect(!accountDuplicate)
     }
 
     @Test func failuresAreErrorsWithoutTheKey() async throws {
@@ -256,9 +270,11 @@ private final class RealDebridStubHTTP: MediaHTTP, @unchecked Sendable {
     private var log: [Sent] = []
     private var infoCalls = 0
     private let down: Bool
+    private let selectAlreadyDone: Bool
 
-    init(down: Bool = false) {
+    init(down: Bool = false, selectAlreadyDone: Bool = false) {
         self.down = down
+        self.selectAlreadyDone = selectAlreadyDone
     }
 
     var sent: [Sent] {
@@ -283,6 +299,12 @@ private final class RealDebridStubHTTP: MediaHTTP, @unchecked Sendable {
         } else if url.contains("/addMagnet") {
             file = "add_magnet.json"
         } else if url.contains("/selectFiles/") {
+            if selectAlreadyDone {
+                return MediaHTTPResponse(
+                    status: 202,
+                    body: Data(#"{"error_code":31,"error":"action_already_done"}"#.utf8)
+                )
+            }
             return MediaHTTPResponse(status: 204, body: Data())
         } else if url.contains("/torrents/info/") {
             lock.withLock { infoCalls += 1 }
