@@ -64,8 +64,27 @@ public actor RealDebridClient: CustomStringConvertible {
     public func cached(_ hashes: [String]) async throws -> Set<String> {
         let asked = Set(hashes.compactMap(RealDebridAPI.normalizeHash))
         guard !asked.isEmpty else { return [] }
-        let accountHashes = try await downloadedHashesInAccount()
-        return asked.intersection(accountHashes)
+
+        // Keep tracking torrents this client explicitly added. The account list can be empty/no-content on a
+        // successful response; querying known IDs lets the picker detect completion without adding the magnet again.
+        let knownHashes = asked.intersection(known.keys)
+        var downloadedKnown: Set<String> = []
+        for hash in knownHashes {
+            guard let prior = known[hash] else { continue }
+            let current = try await torrent(prior.id, expectedHash: hash)
+            known[hash] = current
+            if current.isDownloaded { downloadedKnown.insert(hash) }
+        }
+
+        let untracked = asked.subtracting(knownHashes)
+        guard !untracked.isEmpty else { return downloadedKnown }
+        do {
+            return downloadedKnown.union(untracked.intersection(try await downloadedHashesInAccount()))
+        } catch {
+            // Don't lose a positive info result just because the account-list endpoint failed for other hashes.
+            if !downloadedKnown.isEmpty { return downloadedKnown }
+            throw error
+        }
     }
 
     private func downloadedHashesInAccount() async throws -> Set<String> {
@@ -101,6 +120,17 @@ public actor RealDebridClient: CustomStringConvertible {
         episode: (season: Int, number: Int)?
     ) async throws -> Bool {
         guard let hash = RealDebridAPI.normalizeHash(raw) else { throw RealDebridError.invalidHash }
+        if let existing = known[hash] {
+            let current = try await torrent(existing.id, expectedHash: hash)
+            known[hash] = current
+            if !current.isDead {
+                // Already added in this app session (queued, downloading, or downloaded): don't submit a duplicate.
+                return false
+            }
+            known[hash] = nil
+            try? await delete(existing.id)
+        }
+
         let current: Set<String>
         do {
             current = try await downloadedHashesInAccount()

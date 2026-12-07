@@ -490,7 +490,7 @@ struct StremioStreamPicker: View {
                 torrentAlertTitle = added ? "Sent to Real-Debrid" : "Already in Real-Debrid"
                 torrentError = added
                     ? "Real-Debrid accepted this torrent and the selected video file. It will appear as RD ⚡ after the download finishes; reopen the stream list then. If your account is at its active-download limit, RD may keep it queued."
-                    : "This torrent is already downloaded in your Real-Debrid account. Reopen the stream list and choose its RD ⚡ row."
+                    : "This torrent is already in your Real-Debrid account (possibly queued or downloading). Wait for it to finish, then reopen the stream list and choose its RD ⚡ row."
             } catch {
                 torrentAlertTitle = "Couldn't add to Real-Debrid"
                 torrentError = error.localizedDescription

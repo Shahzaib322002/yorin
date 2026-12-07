@@ -193,6 +193,19 @@ struct RealDebridTests {
         let selection = String(bytes: http.sent.last?.body ?? Data(), encoding: .utf8) ?? ""
         #expect(selection == "files=2")
 
+        // The list response can be empty even though RD accepted the add. Track the returned ID and ask its info
+        // endpoint so a completed torrent becomes playable rather than being submitted a second time.
+        let addedHash = "fedcba9876543210fedcba9876543210fedcba98"
+        #expect(try await client.cached([addedHash]) == [addedHash])
+        let duplicateAdd = try await client.enqueue(
+            hash: addedHash,
+            fileIdx: nil,
+            filename: nil,
+            episode: (1, 2)
+        )
+        #expect(!duplicateAdd)
+        #expect(http.sent.filter { $0.url.contains("/addMagnet") }.count == 1)
+
         let alreadyDownloaded = RealDebridClient(http: RealDebridStubHTTP(), key: e["apiKey"] as? String ?? "")
         let duplicate = try await alreadyDownloaded.enqueue(
             hash: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
