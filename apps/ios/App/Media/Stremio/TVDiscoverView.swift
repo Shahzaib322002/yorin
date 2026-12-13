@@ -516,9 +516,8 @@ struct TVCatalogGridView: View {
                             .buttonStyle(.plain)
                         }
                         if !sorts.isEmpty {
-                            // The server ignores `sort` while a search is active, so the menu stays visible but only
-                            // orders the unsearched listing; the label shows the effective order (first option is
-                            // the catalog's default).
+                            // Sort is sent with searches too; add-ons that do not support search sorting may ignore
+                            // it, while add-ons with native search-sort support can apply it server-side.
                             Menu {
                                 ForEach(sorts, id: \.self) { option in
                                     Button(option) { query.sort = option }
@@ -570,8 +569,8 @@ struct TVCatalogGridView: View {
         }
         if let search = query.search, !search.isEmpty {
             extras.append((name: "search", value: search))
-        } else if let sort = query.sort {
-            // Only the unsearched listing: the server ignores `sort` while searching.
+        }
+        if let sort = query.sort {
             extras.append((name: "sort", value: sort))
         }
         if !items.isEmpty {

@@ -13,8 +13,8 @@ struct TVCatalogQuery: Hashable {
     /// Sort picked in the grid, one of the catalog's `sort` options. Nil means the catalog's default (its first
     /// option, e.g. Latest); the server's plain listing is used until the user picks one.
     var sort: String?
-    /// Text submitted in the grid's search field. Nil means the plain catalog; the server ignores `sort` while a
-    /// search is active, so the sort menu only affects the unsearched listing.
+    /// Text submitted in the grid's search field. Nil means the plain catalog; when present, sort is still sent
+    /// alongside search so add-ons with native search sorting can use both extras.
     var search: String?
 }
 
