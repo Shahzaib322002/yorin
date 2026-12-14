@@ -11,6 +11,7 @@ struct RecentsView: View {
     @Environment(\.navigate) private var navigate
     @AppStorage("recents_view_type") private var viewType: RecentsViewType = .grouped
     @AppStorage(RecentsOptionKeys.historyGrouping) private var historyGrouping: RecentsHistoryGrouping = .byDay
+    @AppStorage(RecentsOptionKeys.updatesGrouping) private var updatesGrouping: RecentsHistoryGrouping = .byDay
     @AppStorage(RecentsOptionKeys.collapseHistory) private var collapseHistory = true
     @AppStorage(RecentsOptionKeys.collapseUpdates) private var collapseUpdates = true
     @AppStorage(RecentsOptionKeys.showReadInAll) private var showReadInAll = false
@@ -20,15 +21,18 @@ struct RecentsView: View {
     @AppStorage(RecentsOptionKeys.showDownloads) private var showDownloads: RecentsDownloadButtons = .all
     @AppStorage(RecentsOptionKeys.showRemoveHistory) private var showRemoveHistory = true
     @AppStorage(RecentsOptionKeys.showReadingStats) private var showReadingStats = true
+    @AppStorage(RecentsOptionKeys.showToday) private var showToday = true
     @State private var model = RecentsModel()
     @State private var query = ""
     /// Rows whose folded chapters are flipped from the default (J2K's `expandedSectionsMap`).
     @State private var toggled: Set<String> = []
     @State private var showingOptions = false
+    @State private var continueOpening = ContinueOnOpening()
 
     private var options: RecentsLogic.Options {
         RecentsLogic.Options(
             historyGrouping: historyGrouping,
+            updatesGrouping: updatesGrouping,
             showRead: showReadInAll,
             sortUpdatesByFetched: sortFetchedTime
         )
@@ -55,6 +59,10 @@ struct RecentsView: View {
     var body: some View {
         let sections = RecentsLogic.sections(type: viewType, input: model.input, query: query, options: options)
         List {
+            if query.isEmpty {
+                ContinueOnSection(opening: continueOpening)
+            }
+
             Picker("View", selection: $viewType) {
                 ForEach(RecentsViewType.allCases) { Text($0.title).tag($0) }
             }
@@ -63,7 +71,7 @@ struct RecentsView: View {
             .listRowSeparator(.hidden)
 
             if query.isEmpty, model.activity.hasHistory {
-                HabitsHeader(showsPickUpAgain: true)
+                HabitsHeader(showsPickUpAgain: true, showsToday: showToday)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 6, trailing: 16))
@@ -142,6 +150,8 @@ struct RecentsView: View {
             }
         }
         .searchable(text: $query, prompt: "Search recents")
+        .modifier(ContinueOnPresenter(opening: continueOpening))
+        .task { await app.continueOn.recompute() }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {

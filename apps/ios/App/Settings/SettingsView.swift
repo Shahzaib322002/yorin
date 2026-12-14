@@ -5,7 +5,9 @@ import SwiftUI
 /// (`SettingsMainController`) in J2K's order, and help and about at the bottom.
 struct SettingsView: View {
     enum Section: String, CaseIterable, Identifiable, Hashable {
-        case general, appearance, library, reader, downloads, browse, tracking, sync, backup, security, advanced, about
+        case general, appearance, library, reader, habits, downloads, browse, tracking, sync, backup, security,
+             advanced,
+             about
 
         var id: Self {
             self
@@ -17,6 +19,7 @@ struct SettingsView: View {
             case .appearance: "Appearance"
             case .library: "Library"
             case .reader: "Reader"
+            case .habits: "Reading habits"
             case .downloads: "Downloads"
             case .browse: "Browse"
             case .tracking: "Tracking"
@@ -34,6 +37,7 @@ struct SettingsView: View {
             case .appearance: "paintbrush.fill"
             case .library: "books.vertical.fill"
             case .reader: "book.fill"
+            case .habits: "flame.fill"
             case .downloads: "arrow.down.circle.fill"
             case .browse: "safari.fill"
             case .tracking: "arrow.triangle.2.circlepath"
@@ -52,6 +56,7 @@ struct SettingsView: View {
             case .appearance: .blue
             case .library: .red
             case .reader: .green
+            case .habits: .orange
             case .downloads: .teal
             case .browse: .cyan
             case .tracking: .orange
@@ -66,7 +71,7 @@ struct SettingsView: View {
         /// Sections in groups, as the iOS Settings app splits its list.
         static let groups: [[Section]] = [
             [.general, .appearance],
-            [.library, .reader, .downloads, .browse],
+            [.library, .reader, .habits, .downloads, .browse],
             [.tracking, .sync, .backup],
             [.security, .advanced],
         ]
@@ -75,10 +80,23 @@ struct SettingsView: View {
         var searchTerms: [String] {
             switch self {
             case .general: [
-                    "Starting screen", "Date format", "Incognito mode", "Search tab", "Haptics", "Daily reading goal",
+                    "Starting screen", "Date format", "Incognito mode", "Search tab", "Haptics",
                     "Pick up again", "Anime, Movies & TV", "Modes",
                 ]
-            case .appearance: ["Theme", "Light theme", "Dark theme", "Pure black dark mode", "Night mode", "App icon"]
+            case .appearance: [
+                    "Theme",
+                    "Light theme",
+                    "Dark theme",
+                    "Pure black dark mode",
+                    "Night mode",
+                    "App icon",
+                    "Title pages",
+                    "Button bar",
+                    "Share button",
+                    "Other title",
+                    "Original title",
+                    "Customize page",
+                ]
             case .library: [
                     "Layout", "Unread badge", "Show all categories", "Number of items", "Automatic updates",
                     "Only on Wi-Fi", "Skip completed series", "Skip series with unread chapters", "Refresh covers",
@@ -89,15 +107,21 @@ struct SettingsView: View {
                     "Reading mode", "Background", "Page number", "Keep screen on", "Preload", "Tap zones",
                     "Invert tapping", "Side padding",
                 ]
+            case .habits: [
+                    "Daily goal", "Daily reading goal", "From my queue", "Chapters a day", "Streak", "Reading lock",
+                    "PIN", "Forgot PIN", "Stop reading when today's goal is met", "Chapter count in the reader",
+                ]
             case .downloads: [
                     "Download new chapters", "Download ahead", "Auto-download categories", "Delete after reading",
                     "Delete when marked as read", "Queue",
                 ]
             case .browse: [
                     "Browse style", "Traditional", "Modern", "Customize Browse", "Only search pinned sources",
-                    "Hidden sources", "Extension repositories", "Languages",
+                    "Hidden sources", "Get more below your sources", "Show every type as tabs", "Manage sources",
+                    "Extension repositories", "Languages",
                 ]
             case .tracking: TrackerID.mangaTrackers.map(\.name) + ["Movies & TV"] + TrackerID.tvTrackers.map(\.name)
+                + ["Books", "Hardcover", "API token"]
             case .sync: ["Sync folder", "Sync now", "Sync automatically", "Devices", "Spotlight", "Handoff"]
             case .backup: ["Create backup", "Restore backup", "Automatic backups"]
             case .security: ["Require unlock", "Face ID", "Lock when idle", "Hide app contents", "Incognito mode"]
@@ -110,7 +134,7 @@ struct SettingsView: View {
     /// Pages that are not J2K settings sections.
     enum Page: Hashable {
         case downloads, stats, watching, videoDownloads, sendToTV, account, friends, torrentStreaming, torbox,
-            realdebrid
+            realdebrid, sources, bookSources, modes
     }
 
     /// A setting on one of the `Page`s, for the search: what it is called, the words that also find it, and where it
@@ -135,6 +159,14 @@ struct SettingsView: View {
         let torrent = ["torrent", "torrents", "P2P", "peer-to-peer", "BitTorrent", "magnet", "VPN", "seeding"]
         let location = "Watching › Torrent streaming"
         return [
+            PageSearchEntry(
+                title: "Modes",
+                location: "Settings",
+                keywords: ["Manga", "Anime", "Movies & TV", "Books", "Show", "Hide", "Turn off", "mode switch"],
+                page: .modes,
+                systemImage: "square.grid.2x2.fill",
+                color: .pink
+            ),
             PageSearchEntry(
                 title: "Torrent streaming",
                 location: "Watching",
@@ -206,20 +238,38 @@ struct SettingsView: View {
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.openURL) private var openURL
     @State private var query = ""
+    #if DEBUG
+        /// `-uitest-habits-settings`: opens Reading habits, for screenshots.
+        @State private var opensHabits = ProcessInfo.processInfo.arguments.contains(HabitsDebugSeed.settingsArgument)
+    #endif
 
     var body: some View {
         @Bindable var preferences = preferences
         List {
             if query.isEmpty {
                 // At the top, as the Apple Account row in iOS Settings, with Friends under it once signed in.
-                if app.account.isAvailable {
-                    SwiftUI.Section {
-                        AccountSettingsRow()
-                        if app.account.isSignedIn {
-                            AccountFriendsSettingsRow()
-                        }
+                // Always here, so the place stays the account's even in a build without the account backend.
+                SwiftUI.Section {
+                    AccountSettingsRow()
+                    if app.account.isAvailable, app.account.isSignedIn {
+                        AccountFriendsSettingsRow()
                     }
-                    .themedRows()
+                }
+                .themedRows()
+                // One place for repos, add-ons and servers, highlighted near the top.
+                SwiftUI.Section {
+                    NavigationLink(value: Page.sources) {
+                        SettingsLabel(
+                            "Sources",
+                            subtitle: "\(app.sources.count) installed · repos, add-ons, servers",
+                            systemImage: "puzzlepiece.extension.fill",
+                            color: .purple
+                        )
+                    }
+                    .accessibilityIdentifier("settings.sources.row")
+                    .listRowBackground(Color.accentColor.opacity(0.14))
+                } footer: {
+                    Text("Each type of title lists its own sources in Browse; adding and removing them happens here.")
                 }
                 SwiftUI.Section {
                     Toggle(isOn: $preferences.incognitoMode) {
@@ -233,20 +283,19 @@ struct SettingsView: View {
                 }
                 .themedRows()
                 SwiftUI.Section {
-                    FeatureSwitchRow(feature: .media)
-                    if MediaModeStore.shared.featureEnabled {
-                        NavigationLink(value: Page.watching) {
-                            SettingsLabel(
-                                "Watching",
-                                subtitle: "Player, subtitles, quality and data",
-                                systemImage: "play.rectangle.fill",
-                                color: .pink
-                            )
-                        }
-                        .accessibilityIdentifier("settings.watching.row")
+                    NavigationLink(value: Page.modes) {
+                        SettingsLabel(
+                            "Modes",
+                            subtitle: MediaModeStore.shared.modeFlags.onModes.map(\.title).joined(separator: ", "),
+                            systemImage: "square.grid.2x2.fill",
+                            color: .pink
+                        )
                     }
+                    .accessibilityIdentifier("settings.modes.row")
                 } footer: {
-                    Text("Watch anime, shows and movies next to your manga. Pick a mode from the chip in Library.")
+                    Text(
+                        "Watch anime and shows, or read books, next to your manga. Pick a mode from the chip."
+                    )
                 }
                 .themedRows()
                 SwiftUI.Section {
@@ -335,6 +384,9 @@ struct SettingsView: View {
                 ContentUnavailableView.search(text: query)
             }
         }
+        #if DEBUG
+        .navigationDestination(isPresented: $opensHabits) { ReadingHabitsSettingsView() }
+        #endif
         .navigationDestination(for: Page.self) { page in
             switch page {
             case .downloads: DownloadsView()
@@ -347,6 +399,9 @@ struct SettingsView: View {
             case .torrentStreaming: TorrentSettingsView()
             case .torbox: TorBoxSettingsView()
             case .realdebrid: RealDebridSettingsView()
+            case .sources: SettingsSourcesPage()
+            case .bookSources: SettingsSourcesPage(jump: .novels)
+            case .modes: ManageModesView(showsSettings: true)
             }
         }
         .navigationDestination(for: Section.self) { section in
@@ -355,6 +410,7 @@ struct SettingsView: View {
             case .appearance: AppearanceSettingsView()
             case .library: LibrarySettingsView()
             case .reader: ReaderSettingsView()
+            case .habits: ReadingHabitsSettingsView()
             case .downloads: DownloadSettingsView()
             case .browse: BrowseSettingsView()
             case .tracking: TrackingSettingsView()
@@ -396,7 +452,12 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private func label(_ section: Section) -> some View {
-        SettingsLabel(section.title, systemImage: section.systemImage, color: section.color)
+        if section == .habits {
+            HabitsSettingsRowLabel(section: section)
+        } else {
+            SettingsLabel(section.title, systemImage: section.systemImage, color: section.color)
+        }
     }
 }

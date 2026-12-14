@@ -32,9 +32,18 @@ struct AppearanceSettingsView: View {
             }
             .themedRows()
             Section {
-                AppIconPicker()
+                NavigationLink("Title pages") { TitlePagesSettingsView() }
+            } footer: {
+                Text("The button bar, the top right and the \u{22EF} menu of the manga, anime, movie and book pages.")
             }
             .themedRows()
+            // Yorin Nightly has its one icon, no alternates.
+            if !Brand.isNightly {
+                Section {
+                    AppIconPicker()
+                }
+                .themedRows()
+            }
         }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
@@ -151,6 +160,9 @@ struct AboutView: View {
                     }
                     Text(Brand.tagline).font(.subheadline.italic()).foregroundStyle(.secondary)
                     Text("Version \(Bundle.main.versionWithBuild)").font(.footnote).foregroundStyle(.tertiary)
+                    if let label = Brand.nightlyLabel {
+                        Text("Nightly \(label)").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -175,6 +187,14 @@ struct AboutView: View {
                     color: .blue,
                     url: "https://yorin.app/#faq"
                 )
+                if Brand.isNightly {
+                    link(
+                        "Report a nightly bug",
+                        systemImage: "ladybug.fill",
+                        color: .orange,
+                        url: Brand.nightlyBugReport.absoluteString
+                    )
+                }
             } footer: {
                 Text(
                     "A personal iOS port of TachiyomiJ2K. Not affiliated with Tachiyomi, Mihon, TachiyomiJ2K, "

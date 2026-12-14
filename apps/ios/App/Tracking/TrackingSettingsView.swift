@@ -68,6 +68,7 @@ struct TrackingSettingsView: View {
                 .themedRows()
             }
             TVTrackingSection()
+            HardcoverTrackingSection()
             Section {
                 ForEach(TrackerID.mangaTrackers.filter { !$0.isAvailable }) { tracker in
                     HStack(spacing: 14) {

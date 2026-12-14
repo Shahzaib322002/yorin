@@ -5,45 +5,48 @@ import SwiftUI
 
 /// MyAnimeList's login, token refresh (J2K's `MyAnimeListInterceptor`) and entry handling.
 extension TrackingManager {
-    /// OAuth2 authorization code with PKCE "plain" in a browser sheet, as J2K's MAL login.
-    func logInToMyAnimeList(with session: WebAuthenticationSession) async throws {
-        let verifier = MyAnimeListAPI.makeCodeVerifier()
-        let state = UUID().uuidString
-        let callback = try await session.authenticate(
-            using: MyAnimeListAPI.authorizeURL(codeVerifier: verifier, state: state),
-            callbackURLScheme: MyAnimeListAPI.redirectScheme,
-            preferredBrowserSession: .shared
-        )
-        if let reason = MyAnimeListAPI.authError(fromRedirect: callback) {
-            throw TrackerError.api("MyAnimeList refused the login: \(reason)")
-        }
-        guard let code = MyAnimeListAPI.authCode(fromRedirect: callback, state: state) else {
-            throw TrackerError.api("MyAnimeList did not return an authorization code.")
-        }
-        let oauth: MALOAuth
-        do {
-            oauth = try await MyAnimeListAPI.fetchToken(
-                MyAnimeListAPI.tokenRequest(code: code, codeVerifier: verifier),
-                step: "Exchanging the MyAnimeList login code for a token"
+    #if !os(tvOS)
+        /// OAuth2 authorization code with PKCE "plain" in a browser sheet, as J2K's MAL login.
+        func logInToMyAnimeList(with session: WebAuthenticationSession) async throws {
+            let verifier = MyAnimeListAPI.makeCodeVerifier()
+            let state = UUID().uuidString
+            let callback = try await session.authenticate(
+                using: MyAnimeListAPI.authorizeURL(codeVerifier: verifier, state: state),
+                callbackURLScheme: MyAnimeListAPI.redirectScheme,
+                preferredBrowserSession: .shared
             )
-        } catch is MyAnimeListAPI.Unauthorized {
-            throw TrackerError.api("MyAnimeList refused the login code (HTTP 401). Try logging in again.")
-        } catch let TrackerError.api(message) where message.hasPrefix("MyAnimeList returned") {
-            throw TrackerError.api("Exchanging the MyAnimeList login code for a token failed. \(message)")
+            if let reason = MyAnimeListAPI.authError(fromRedirect: callback) {
+                throw TrackerError.api("MyAnimeList refused the login: \(reason)")
+            }
+            guard let code = MyAnimeListAPI.authCode(fromRedirect: callback, state: state) else {
+                throw TrackerError.api("MyAnimeList did not return an authorization code.")
+            }
+            let oauth: MALOAuth
+            do {
+                oauth = try await MyAnimeListAPI.fetchToken(
+                    MyAnimeListAPI.tokenRequest(code: code, codeVerifier: verifier),
+                    step: "Exchanging the MyAnimeList login code for a token"
+                )
+            } catch is MyAnimeListAPI.Unauthorized {
+                throw TrackerError.api("MyAnimeList refused the login code (HTTP 401). Try logging in again.")
+            } catch let TrackerError.api(message) where message.hasPrefix("MyAnimeList returned") {
+                throw TrackerError.api("Exchanging the MyAnimeList login code for a token failed. \(message)")
+            }
+            // Keep the login even if the profile can't be loaded: the name is only for display.
+            setMALOAuth(oauth)
+            do {
+                let name = try await MyAnimeListAPI(token: oauth.accessToken).currentUser()
+                malUserName = name
+                defaults.set(name, forKey: "myanimelist_user_name")
+            } catch {
+                malUserName = nil
+                throw TrackerError.api(
+                    "Logged in to MyAnimeList, but your user name couldn't be loaded. " + error.localizedDescription
+                )
+            }
         }
-        // Keep the login even if the profile can't be loaded: the name is only for display.
-        setMALOAuth(oauth)
-        do {
-            let name = try await MyAnimeListAPI(token: oauth.accessToken).currentUser()
-            malUserName = name
-            defaults.set(name, forKey: "myanimelist_user_name")
-        } catch {
-            malUserName = nil
-            throw TrackerError.api(
-                "Logged in to MyAnimeList, but your user name couldn't be loaded. " + error.localizedDescription
-            )
-        }
-    }
+
+    #endif
 
     func setMALOAuth(_ oauth: MALOAuth?) {
         malOAuth = oauth

@@ -163,6 +163,28 @@ extension Color {
     }
 }
 
+extension Color {
+    /// The Novels mode accent (`accent.novels`, #FFC27A, the same on every platform): the chip, the Continue button
+    /// and the progress bars of Novels screens. As a fill it takes `novelsOnAccent` (#1A1208) for text; it is too
+    /// light to be text on a light background.
+    static let novelsAccent = Color(hex: 0xFFC27A)
+    static let novelsOnAccent = Color(hex: 0x1A1208)
+    /// The Novels accent as text or an icon: the darker gold #8A5200 on light backgrounds (the accent is too pale to
+    /// read there), the accent itself on dark ones. Fills keep `novelsAccent`.
+    static let novelsAccentText = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(Color.novelsAccent) : UIColor(Color(hex: 0x8A5200))
+    })
+    /// Grey text that carries information (hints, meta lines) on Novels screens: at least 4.5:1 on both the light
+    /// (#F2F2F7) and the dark backgrounds; the system's secondary label is about 3.3:1 on light.
+    static let novelsMuted = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(Color(hex: 0xA6A6AE)) : UIColor(Color(hex: 0x5C5C63))
+    })
+    /// Error text on Novels screens (4.5:1 or better in both appearances).
+    static let novelsError = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(Color(hex: 0xFF8F87)) : UIColor(Color(hex: 0xB3261E))
+    })
+}
+
 extension EnvironmentValues {
     /// The active theme's colours.
     @Entry var palette: Palette = AppTheme.tachiyomi.palette(dark: false)

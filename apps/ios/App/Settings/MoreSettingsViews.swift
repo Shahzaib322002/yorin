@@ -111,10 +111,13 @@ struct ReaderSettingsView: View {
     }
 }
 
-/// J2K's Browse settings: global search scope, listing display, hidden sources, extensions.
+/// J2K's Browse settings: the style, what Browse › Sources shows, global search scope, listing display and hidden
+/// sources; Manage sources opens Settings › Sources.
 struct BrowseSettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
+    @AppStorage(BrowseSourcesKeys.getMore) private var getMore = true
+    @AppStorage(BrowseSourcesKeys.everyTypeAsTabs) private var everyTypeAsTabs = false
 
     var body: some View {
         @Bindable var preferences = preferences
@@ -143,8 +146,35 @@ struct BrowseSettingsView: View {
                 }
             }
             .themedRows()
-            Section("Extensions") {
-                NavigationLink("Repositories and languages") { ExtensionSettingsView() }
+            Section {
+                Toggle(isOn: $getMore) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Get more below your sources")
+                        Text("Install from each repository right in Browse").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settings.browse.getMore")
+                Toggle(isOn: $everyTypeAsTabs) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Show every type as tabs")
+                        Text("Manga, Anime, Movies & TV and Books together").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settings.browse.everyType")
+            } header: {
+                Text("Sources in Browse")
+            } footer: {
+                Text("Off: Browse shows the sources of the mode you are in. To add anime sources, switch to Anime.")
+            }
+            .themedRows()
+            Section {
+                NavigationLink(value: SettingsView.Page.sources) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Manage sources")
+                        Text("Repositories, add-ons, servers, languages").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settings.browse.manage")
             }
             .themedRows()
         }

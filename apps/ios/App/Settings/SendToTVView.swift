@@ -64,7 +64,6 @@ struct SendToTVView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder
     private var scanSection: some View {
         Section {
             if DataScannerViewController.isSupported, DataScannerViewController.isAvailable {
@@ -137,7 +136,9 @@ enum TVTransferSender {
             let names = Dictionary(app.sources.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("tv-transfer.tachibk")
             defer { try? FileManager.default.removeItem(at: file) }
-            try await app.database.writeBackup(to: file, sourceNames: names)
+            try await app.database.writeBackup(
+                to: file, sourceNames: names, media: NovelBackupPreferences.options(app: app)
+            )
             backup = try Data(contentsOf: file)
         }
         var logins: [TVTransferTracker] = []
@@ -167,10 +168,14 @@ enum TVTransferSender {
                 TVTransferMediaRepo(url: $0.url, name: $0.name, kind: $0.kind, signingKey: $0.signingKey)
             }
             for installed in await manager.installedSources() {
-                let secret = Set(await manager.settingDefinitions(for: installed.id).filter(\.isSecret).map(\.key))
+                let secret = await Set(manager.settingDefinitions(for: installed.id).filter(\.isSecret).map(\.key))
                 let settings = await manager.settingValues(for: installed.id).compactMap { key, value in
                     (try? JSONEncoder().encode(value)).map {
-                        TVTransferSetting(key: key, value: String(decoding: $0, as: UTF8.self), secret: secret.contains(key))
+                        TVTransferSetting(
+                            key: key,
+                            value: String(decoding: $0, as: UTF8.self),
+                            secret: secret.contains(key)
+                        )
                     }
                 }
                 sources.append(TVTransferMediaSource(

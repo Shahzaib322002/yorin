@@ -33,3 +33,8 @@ MPVKit 1.1.0-n9.0.2 (https://github.com/mpvkit/MPVKit), the LGPL product "MPVKit
   Source for all of these is available from the projects above at the versions MPVKit
   1.1.0-n9.0.2 pins. Static linking and relinking: docs/media-mpv-ios.md.
   Not used: MPVKit-GPL (GPL FFmpeg, GPL mpv and Samba).
+
+Newsreader (https://github.com/productiontype/Newsreader) and Atkinson Hyperlegible
+  (https://github.com/googlefonts/atkinson-hyperlegible), the Novels reader's fonts
+  SIL Open Font License 1.1, copyright 2020 The Newsreader Project Authors and 2020 Braille Institute of America, Inc.
+  Bundled as Resources/NovelFonts (the licence texts sit next to the font files), from github.com/google/fonts.

@@ -32,12 +32,13 @@ enum SyncedSettings {
             // Recents display options.
             RecentsOptionKeys.collapseHistory, RecentsOptionKeys.collapseUpdates, RecentsOptionKeys.showReadInAll,
             RecentsOptionKeys.sortFetchedTime, RecentsOptionKeys.showTitleFirst, RecentsOptionKeys.showUpdatedTime,
-            RecentsOptionKeys.showRemoveHistory, RecentsOptionKeys.showReadingStats,
+            RecentsOptionKeys.showRemoveHistory, RecentsOptionKeys.showReadingStats, RecentsOptionKeys.showToday,
             // Library extras: stalled series and tracker status badges.
             LibraryInsightsSettings.Keys.stalledEnabled, LibraryInsightsSettings.Keys.stalledFilter,
             LibraryInsightsSettings.Keys.statusBadges,
             // Reading habits.
             HabitSettings.Keys.goalEnabled, HabitSettings.Keys.readerToast, HabitSettings.Keys.pickUpAgain,
+            HabitSettings.Keys.readingLock, TitlePageSettings.sameKey,
         ] {
             kinds[key] = .bool
         }
@@ -56,14 +57,18 @@ enum SyncedSettings {
         }
         for key in [
             Keys.lightTheme, Keys.darkTheme, Keys.invertTapping, Keys.sliderPlacement, Keys.dateFormat,
-            "default_manga_order", "filter_order", RecentsOptionKeys.historyGrouping, RecentsOptionKeys.showDownloads,
+            "default_manga_order", "filter_order", RecentsOptionKeys.historyGrouping, RecentsOptionKeys.updatesGrouping,
+            RecentsOptionKeys.showDownloads,
             // Smart categories, as JSON; rules name categories rather than numbering them.
             SmartCategoryStore.key,
             // Ratings, notes, page bookmarks, the binge queue and top lists, as JSON keyed by
             // source and URL.
             PersonalStore.Keys.ratings, PersonalStore.Keys.queue, PersonalStore.Keys.lists,
             PersonalStore.Keys.bookmarks,
-        ] {
+            // Reading plan: chapters a day per queued series (JSON), and how the goal is counted.
+            PersonalStore.Keys.dailyCounts, HabitSettings.Keys.goalMode,
+            // Title page layouts, as JSON per kind of page and one shared by all.
+        ] + TitlePageSettings.layoutKeys {
             kinds[key] = .string
         }
         for key in [
@@ -71,6 +76,8 @@ enum SyncedSettings {
             Keys.libraryUpdateRestrictions, Keys.libraryUpdateDeviceRestrictions,
             // Library update categories, stored by name so they mean the same on every device.
             LibraryUpdateSettings.Keys.includedCategories, LibraryUpdateSettings.Keys.excludedCategories,
+            // Local dates the reading goal was met; merged as a union.
+            HabitSettings.Keys.metDays,
         ] {
             kinds[key] = .strings
         }
@@ -107,6 +114,12 @@ enum SyncedSettings {
 
     static func write(_ values: [String: SyncSettingValue], to defaults: UserDefaults) {
         for (key, value) in values {
+            // Days the goal was met only grow: a device keeps its own and adds the others'.
+            if key == HabitSettings.Keys.metDays, case let .strings(days) = value {
+                let own = defaults.stringArray(forKey: key) ?? []
+                defaults.set(Array(Set(own).union(days)).sorted(), forKey: key)
+                continue
+            }
             switch value {
             case let .bool(value): defaults.set(value, forKey: key)
             case let .int(value): defaults.set(value, forKey: key)

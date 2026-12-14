@@ -150,7 +150,8 @@ struct BrowseLayoutTests {
             #expect(!order.contains(BrowseSection.search))
             #expect(order.first == BrowseSection.continueReading)
             #expect(order.last == BrowseSection.allSources)
-            #expect(order.contains(BrowseSection.shelves))
+            // Novels have no dynamic shelves on Browse yet.
+            #expect(order.contains(BrowseSection.shelves) == (mode != .novels))
             #expect(Set(order).count == order.count)
         }
     }

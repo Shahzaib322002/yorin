@@ -64,6 +64,11 @@ struct RootView: View {
                 appliedStartingTab = true
                 selection = preferences.startingRootTab
             }
+            .onChange(of: selection) { _, tab in
+                if tab == .search {
+                    SearchOpenSignal.shared.opened()
+                }
+            }
             .onChange(of: modes.mode) { old, new in
                 paths = modePaths.swap(paths, from: old, to: new)
             }
@@ -79,6 +84,9 @@ struct RootView: View {
                     MediaTabSwitch.shared.requestedRoute = nil
                 }
             }
+        #if DEBUG
+            .task { await SourcesDebugSample.openRequested() }
+        #endif
             .task(id: modes.featureEnabled) {
                 // Media sources load only once the feature is on.
                 if modes.featureEnabled {
@@ -167,7 +175,9 @@ struct TabContent: View {
     var body: some View {
         let mode = modes.mode
         Group {
-            if mode.isMedia, tab != .settings {
+            if mode.isNovels, tab != .settings {
+                NovelTabContent(tab: tab)
+            } else if mode.isMedia, tab != .settings {
                 MediaTabContent(tab: tab, mode: mode)
             } else {
                 mangaContent
@@ -181,11 +191,13 @@ struct TabContent: View {
     @ViewBuilder
     private var mangaContent: some View {
         switch tab {
-        case .library: LibraryView().navigationTitle(tab.title)
+        case .library:
+            // Not collapsing into the bar, where the title ran into the mode chip and the action pills.
+            LibraryView().libraryTitleOutOfBar(tab.title)
         case .recents: RecentsView().navigationTitle(tab.title)
         case .browse: BrowseScreen(mode: .manga)
         case .search:
-            if modes.featureEnabled {
+            if modes.chipEnabled {
                 // Scope capsules (All · Manga · Anime · Movies & TV) while media is on.
                 ScopedSearchView(mode: .manga)
             } else {
@@ -216,4 +228,21 @@ private struct StartupErrorBanner: View {
         .themedRoot()
         .environment(AppModel.preview())
         .environment(AppPreferences(defaults: UserDefaults(suiteName: "preview")!))
+}
+
+private extension View {
+    /// The Library's title stays out of the bar: on iOS 18 and later it is inline and removed, so the mode chip's pill
+    /// has the same leading edge as on Recents, Browse and Search (the inline-large title made room for itself and
+    /// pushed the pill in); before, inline-large keeps it from running into the chip.
+    @ViewBuilder
+    func libraryTitleOutOfBar(_ title: String) -> some View {
+        if #available(iOS 18.0, *) {
+            // The title stays for the back button of pushed screens, but never shows in the bar, at any scroll
+            // position.
+            navigationTitle(title).toolbarTitleDisplayMode(.inline).toolbar(removing: .title)
+        } else {
+            // Before iOS 18 the bar cannot drop the title: an empty one shows nothing.
+            navigationTitle("").toolbarTitleDisplayMode(.inlineLarge)
+        }
+    }
 }

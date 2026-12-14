@@ -34,6 +34,13 @@ public struct ChapterFinish: Equatable, Sendable, Identifiable {
     }
 }
 
+/// A chapter finished, named by source, series URL and chapter URL.
+public struct PlanFinish: Equatable, Sendable {
+    public var source: Int64
+    public var mangaURL: String
+    public var chapterURL: String
+}
+
 /// A series' latest read, for catch-up: when it was, which chapter, and how many chapters are
 /// unread now.
 public struct SeriesLastRead: Equatable, Sendable, Identifiable {
@@ -130,6 +137,21 @@ public extension AppDatabase {
                     chapterNumber: row[5]
                 )
             }
+        }
+    }
+
+    /// Chapters finished in `start ..< end` as the Reading plan names them: the series' source and
+    /// URL and the chapter's URL (`ReadingPlan.planProgress`'s `finishedToday`).
+    func planFinishes(from start: Millis, to end: Millis) async throws -> [PlanFinish] {
+        try await writer.read { db in
+            try Row.fetchAll(db, sql: """
+            SELECT m.source, m.url, c.url
+            FROM chapter_finishes f
+            JOIN mangas m ON m._id = f.manga_id
+            JOIN chapters c ON c._id = f.chapter_id
+            WHERE f.finished_at >= ? AND f.finished_at < ?
+            ORDER BY f.finished_at
+            """, arguments: [start, end]).map { PlanFinish(source: $0[0], mangaURL: $0[1], chapterURL: $0[2]) }
         }
     }
 

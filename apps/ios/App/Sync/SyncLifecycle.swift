@@ -20,12 +20,19 @@ private struct SyncAndContinuity: ViewModifier {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 app.sync.preferences = preferences
                 switch phase {
-                case .active: app.sync.schedule(app: app)
+                case .active:
+                    // At launch the folder sync waits with the other chores.
+                    app.sync.schedule(app: app, after: app.launchSettled ? .seconds(1) : AppModel.startupChoreDelay)
                 case .background: app.sync.syncBeforeSuspending(app: app)
                 default: break
                 }
             }
             .task(id: app.sync.spotlightEnabled) {
+                if !app.launchSettled {
+                    // The library read for the index waits until the launch chores begin.
+                    try? await Task.sleep(for: AppModel.startupChoreDelay)
+                }
+                guard !Task.isCancelled else { return }
                 app.spotlight.update(enabled: app.sync.spotlightEnabled, app: app)
             }
             .onContinueUserActivity(CSSearchableItemActionType) { activity in

@@ -46,11 +46,15 @@ struct MediaModeStoreTests {
         store.featureEnabled = true
         store.select(.moviesTV)
         store.setHidden(.moviesTV, true)
-        store.setHidden(.manga, true)
         #expect(store.visibleModes == [.manga, .anime])
         #expect(store.mode == .manga)
         #expect(!store.select(.moviesTV))
         #expect(MediaModeStore(defaults: defaults).hiddenModes == [.moviesTV])
+        // Manga can be turned off too (Settings › Modes); the mode falls back to the first one that is on.
+        store.setHidden(.manga, true)
+        #expect(store.visibleModes == [.anime])
+        #expect(store.mode == .anime)
+        #expect(!store.chipEnabled)
     }
 
     @Test func modesKeepAnimeApartFromMoviesAndTV() {

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Apple TV build's Info.plist (target YorinTV), merged with the generated one. Plain only: no Friends keys. -->
+	<!-- The release asset (docs/apple-tv.md); the TV has no in-app updater, kept for the leak guard and release script. -->
+	<key>ShioriUpdateAsset</key>
+	<string>$(SHIORI_UPDATE_ASSET)</string>
+	<!-- The Yorin account backend (Config/Account.xcconfig; the publishable key is public). -->
+	<key>YorinAccountURL</key>
+	<string>$(YORIN_ACCOUNT_URL)</string>
+	<key>YorinAccountKey</key>
+	<string>$(YORIN_ACCOUNT_KEY)</string>
+	<!-- Optional build secret (TMDB_READ_TOKEN, as the iOS targets): cast photos on the title page. -->
+	<key>TMDBReadToken</key>
+	<string>$(TMDB_READ_TOKEN)</string>
+	<!-- Receive from iPhone: the TV listens on the local network for the phone's one POST (docs/apple-tv.md). The
+	     invite carries the TV's address, so there is no Bonjour service to declare. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Receive your library from Yorin on your iPhone over this network.</string>
+	<!-- Sources serve pages and covers over plain HTTP, as on iOS and Android. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+</dict>
+</plist>

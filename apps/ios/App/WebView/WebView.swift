@@ -1,3 +1,4 @@
+import NovelRuntime
 import SourceRuntime
 import SwiftUI
 import WebKit
@@ -192,6 +193,16 @@ enum WebViewHandOff {
         userAgents: WebViewUserAgents = .shared
     ) async {
         let all = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        // A cookie the app did not have yet: the user passed a check (browser mode counts on it).
+        for host in Set(hosts) {
+            let known = (storage.cookies ?? []).filter { CookieSync.matches($0.domain, host: host) }
+                .map { (name: $0.name, value: $0.value) }
+            let browser = all.filter { CookieSync.matches($0.domain, host: host) }
+                .map { (name: $0.name, value: $0.value) }
+            if NovelBrowserMode.hasNewCookie(browser: browser, known: known) {
+                NovelBrowserHosts.shared.noteSolved(host: host)
+            }
+        }
         let clearanceDomains = CookieSync.copy(all, into: storage)
         for host in Set(hosts) {
             let cookies = all.filter { CookieSync.matches($0.domain, host: host) }
@@ -257,11 +268,11 @@ private struct WebViewSheet: View {
                     dismiss()
                 }
             })
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
+            }
         }
     }
 }

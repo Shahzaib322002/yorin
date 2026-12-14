@@ -84,10 +84,24 @@ enum Route: Hashable {
     /// Sources (manga: repositories and installed sources, Suwayomi servers; media: the Sources hub and one of its
     /// sections), pushed on the tab like any page so what they open stacks in front of them.
     case mangaSources
+    /// The manga sources page with its search filled in (Continue on: "Install <Source>").
+    case mangaSourcesSearch(String)
     case mediaSourcesHub
     case mediaSourcesSection(MediaSourcesSectionPage.Segment)
     /// A Suwayomi server's page (its sources and extensions).
     case suwayomiServer(id: Int64)
+    /// Every repository, source, add-on and server of a mode, to remove or switch off.
+    case manageSources(MediaMode)
+    /// The one Extensions page, on a tab: All, Manga, Anime, Movies & TV or Novels.
+    case extensions(ExtensionsTab)
+    /// Novels: a novel's page, a plugin's listing, the reader, and the plugin repositories and installs.
+    case novel(id: Int64)
+    case novelSource(id: Int64)
+    case novelReader(novelID: Int64, chapterID: Int64)
+    case novelSources
+    /// Novels: a book server's catalog (OPDS), and Project Gutenberg.
+    case bookServer(sourceID: Int64)
+    case gutenberg
 }
 
 private struct RouteDestination: View {
@@ -137,10 +151,21 @@ private struct RouteDestination: View {
         case .accountSettings: AccountSettingsView()
         case .accountFriends: AccountFriendsView()
         case .about: AboutView()
-        case .mangaSources: ExtensionsView(showsDone: false)
-        case .mediaSourcesHub: MediaExtensionsView(showsDone: false)
-        case let .mediaSourcesSection(segment): MediaSourcesSectionPage(segment: segment)
+        // Managing sources is Settings › Sources; the old entry points open it on their kind. Browsing a mode's
+        // sources is Browse itself.
+        case .mangaSources: SettingsSourcesPage(jump: .manga)
+        case let .mangaSourcesSearch(query): SettingsSourcesPage(jump: .manga, query: query)
+        case .mediaSourcesHub: SettingsSourcesPage(jump: MediaModeStore.shared.mode == .anime ? .anime : .moviesTV)
+        case let .mediaSourcesSection(segment): SettingsSourcesPage(jump: segment == .sources ? .anime : .moviesTV)
         case let .suwayomiServer(id): SuwayomiServerView(serverID: id)
+        case let .manageSources(mode): SettingsSourcesPage(jump: ExtensionsTab(mode: mode))
+        case let .novel(id): NovelDetailView(novelID: id)
+        case let .novelSource(id): NovelSourceBrowseView(sourceID: id)
+        case let .novelReader(novelID, chapterID): NovelReaderView(novelID: novelID, chapterID: chapterID)
+        case .novelSources: SettingsSourcesPage(jump: .novels)
+        case let .extensions(tab): SettingsSourcesPage(jump: tab)
+        case let .bookServer(sourceID): BookServerPage(sourceID: sourceID)
+        case .gutenberg: BookCatalogView(context: .gutenberg, title: "Project Gutenberg", isRoot: true)
         }
     }
 }

@@ -98,7 +98,7 @@ struct SidebarShell: View {
 
     private var sidebar: some View {
         List(selection: $item) {
-            if MediaModeStore.shared.featureEnabled {
+            if MediaModeStore.shared.chipEnabled {
                 Section {
                     MediaModeSegment()
                         .listRowBackground(Color.clear)
@@ -231,7 +231,7 @@ private struct ShellKeyCommands: ViewModifier {
                     }
                 }
                 .keyboardShortcut("r", modifiers: .command)
-                if MediaModeStore.shared.featureEnabled {
+                if MediaModeStore.shared.chipEnabled {
                     ForEach(MediaModeStore.shared.visibleModes) { mode in
                         Button(mode.title) { MediaModeSwitch.select(mode) }
                             .keyboardShortcut(mode.shortcut, modifiers: [.control, .command])

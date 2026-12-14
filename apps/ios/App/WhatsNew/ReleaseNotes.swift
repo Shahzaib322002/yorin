@@ -39,6 +39,15 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            removeServers2026,
+            browseSources2026,
+            chapterSelection2026,
+            titlePages2026,
+            readerChapters2026,
+            sourceSheet2026,
+            booksRename2026,
+            novels2026,
+            manageSources2026,
             libraryLayouts2026,
             torrents2026,
             beta2026,
@@ -438,6 +447,104 @@ struct ReleaseNotes: Identifiable, Equatable {
 }
 
 extension ReleaseNotes {
+    /// 0.22.13: Novels, Continue on, Set up from your account, one Sources page, Reading habits, Minimal reader.
+    private static var novels2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-novels",
+            version: "0.22.13",
+            title: "Novels",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "books.vertical.fill",
+                    color: .orange,
+                    title: "Read web novels, light novels and books",
+                    detail: "Turn on Novels to get a library, sources, search and a reader with your own fonts, "
+                        + "themes and progress. Import an EPUB, or open one from Files, Books or Mail."
+                ),
+                Highlight(
+                    systemImage: "chart.bar.doc.horizontal.fill",
+                    color: .blue,
+                    title: "Track and sync novels",
+                    detail: "Link a novel to AniList or MyAnimeList from its page, import your novel lists, and "
+                        + "keep progress in backups, folder sync and your Yorin account."
+                ),
+                Highlight(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    color: .green,
+                    title: "New chapters in Updates",
+                    detail: "Library updates refresh your web and light novels. Downloaded chapters show in "
+                        + "Downloads."
+                ),
+                Highlight(
+                    systemImage: "rectangle.stack.badge.play.fill",
+                    color: .purple,
+                    title: "Continue on",
+                    detail: "Your signed-in devices show what you were watching or reading, so you can pick it up "
+                        + "where you left off. A new switch, Show what my other devices are playing, hides the "
+                        + "cards on a device."
+                ),
+                Highlight(
+                    systemImage: "person.crop.circle.badge.checkmark",
+                    color: .teal,
+                    title: "Set up from your account",
+                    detail: "Sign in on a new device and Yorin brings your repositories, sources, add-ons, servers "
+                        + "and plugins along. Skip any row on one device with Don't set up here."
+                ),
+                Highlight(
+                    systemImage: "square.stack.3d.up.fill",
+                    color: .indigo,
+                    title: "Sources on one page",
+                    detail: "Manga, anime, movies and TV, novels and books in one place. Paste any link and Yorin "
+                        + "works out what it is."
+                ),
+                Highlight(
+                    systemImage: "flame.fill",
+                    color: .red,
+                    title: "Reading habits",
+                    detail: "A daily goal from your Binge queue, streaks, a nudge at the end of a chapter and an "
+                        + "optional reading lock with a PIN, under Settings › Reading habits."
+                ),
+                Highlight(
+                    systemImage: "slider.horizontal.below.rectangle",
+                    color: .pink,
+                    title: "Minimal reader, your way",
+                    detail: "Put the page slider on the left, right or bottom, set its height and pick up to three "
+                        + "buttons. Search follows the mode you are in, and Settings › Library › Category header "
+                        + "lets the bar stick or scroll away."
+                ),
+            ],
+            switches: [.novels]
+        )
+    }
+
+    private static var manageSources2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-manage-sources",
+            version: "0.22.12",
+            title: "Tidy sources, faster moves",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    color: .blue,
+                    title: "Migrate many at once",
+                    detail: "In Browse › Migration, open a source, tap Select or Select all and migrate them "
+                        + "together. Yorin finds the best match for each, lets you change or skip any, then "
+                        + "migrates them all with progress and a summary."
+                ),
+                Highlight(
+                    systemImage: "slider.horizontal.3",
+                    color: .orange,
+                    title: "Manage sources",
+                    detail: "One place for every repository, source, add-on and server, by Manga, Anime and "
+                        + "Movies & TV, with search. Swipe or tap Edit to remove one or many; removing a repository "
+                        + "can remove its sources, and servers like Suwayomi can be removed too."
+                ),
+            ]
+        )
+    }
+
     /// 0.22.11: library category layouts, Show in library, clearer messages for repository links.
     private static var libraryLayouts2026: ReleaseNotes {
         ReleaseNotes(
@@ -483,6 +590,174 @@ extension ReleaseNotes {
 
 /// Newer entries live here to keep the main body within swiftlint's length limit.
 extension ReleaseNotes {
+    /// 0.22.19: Browse as your source list, one Sources page, Paperback restore, one switch per mode.
+    private static var browseSources2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-browse-sources",
+            version: "0.22.19",
+            title: "Your sources, in one place",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "square.stack.3d.up",
+                    color: .blue,
+                    title: "Browse is your source list",
+                    detail: "Each mode shows its own sources, with Get more from each repository and a floating "
+                        + "Add button. Settings › Sources keeps everything in one place, with a page per repository."
+                ),
+                Highlight(
+                    systemImage: "square.and.arrow.down",
+                    color: .orange,
+                    title: "Restore a Paperback backup",
+                    detail: "Open a .pas4 backup in Settings › Backup to bring over your library, categories, "
+                        + "chapters and progress, then move titles to your sources."
+                ),
+                Highlight(
+                    systemImage: "switch.2",
+                    color: .purple,
+                    title: "One switch per mode",
+                    detail: "Settings › Modes turns Manga, Anime, Movies & TV and Books on or off."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.17: customizable title pages, the other title under the name, three lines of description.
+    /// 0.22.18: the chapter selection bar gives feedback.
+    /// 0.22.20: remove a server from Settings › Sources.
+    private static var removeServers2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-remove-servers",
+            version: "0.22.20",
+            title: "Remove a server",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "server.rack",
+                    color: .blue,
+                    title: "Remove a server",
+                    detail: "Long-press a server in Settings \u{203A} Sources, or use Remove server on its page. "
+                        + "It asks first, and your library titles stay."
+                ),
+            ]
+        )
+    }
+
+    private static var chapterSelection2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-chapter-selection",
+            version: "0.22.18",
+            title: "Clearer chapter selection",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "checklist",
+                    color: .blue,
+                    title: "Clearer chapter selection",
+                    detail: "Read, Unread, Bookmark and Download on selected chapters now respond with a tap and "
+                        + "close the selection, so you see the change on the list right away."
+                ),
+            ]
+        )
+    }
+
+    private static var titlePages2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-title-pages",
+            version: "0.22.17",
+            title: "Your title pages",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "slider.horizontal.3",
+                    color: .purple,
+                    title: "Your title pages",
+                    detail: "Pick the button bar's style (Connected, Tiles or Compact), its buttons and their order, "
+                        + "theme-coloured or white icons, Share next to \u{22EF}, and what the \u{22EF} menu shows. "
+                        + "Open \u{22EF} \u{203A} Customize page, or Settings \u{203A} Appearance \u{203A} Title pages."
+                ),
+                Highlight(
+                    systemImage: "character.book.closed",
+                    color: .blue,
+                    title: "Show other title",
+                    detail: "The original or English title shows under the name, when there is one."
+                ),
+                Highlight(
+                    systemImage: "text.alignleft",
+                    color: .orange,
+                    title: "Three lines of description",
+                    detail: "A manga's description shows three full lines before More."
+                ),
+            ]
+        )
+    }
+
+    /// 0.22.16: chapter buttons respond at once; the Today card and its Recents option.
+    private static var readerChapters2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-reader-chapters",
+            version: "0.22.16",
+            title: "Faster chapter switching",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "forward.end.fill",
+                    color: .blue,
+                    title: "Faster chapter switching",
+                    detail: "Next and Previous chapter respond at once, in the regular and the minimal reader. "
+                        + "A chapter loaded ahead opens instantly, and tapping twice moves two chapters."
+                ),
+                Highlight(
+                    systemImage: "book.fill",
+                    color: .orange,
+                    title: "Today's reading",
+                    detail: "A card at the top of Recents shows the chapters and time you read today, with your goal "
+                        + "and streak. Turn it off in Recents' display options."
+                ),
+            ]
+        )
+    }
+
+    /// 0.22.15: the source sheet's settings and status card, tidied.
+    private static var sourceSheet2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-source-sheet",
+            version: "0.22.15",
+            title: "A tidier source sheet",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "slider.horizontal.3",
+                    color: .blue,
+                    title: "A tidier source sheet",
+                    detail: "A source's settings show as clean rows you can change right there, All settings appears "
+                        + "only when there is more to see, and the status card no longer leaves an empty line."
+                ),
+            ]
+        )
+    }
+
+    /// 0.22.14: the Novels section is called Books.
+    private static var booksRename2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-books-rename",
+            version: "0.22.14",
+            title: "Novels is now Books",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "books.vertical.fill",
+                    color: .orange,
+                    title: "Novels is now Books",
+                    detail: "The section for web novels, light novels and books is called Books, with Book sources "
+                        + "and Search books. Your library, settings and backups stay as they are."
+                ),
+            ]
+        )
+    }
+
     /// 0.22.10: torrent streaming (on by default, VPN rule opt-in), fixes.
     private static var torrents2026: ReleaseNotes {
         ReleaseNotes(

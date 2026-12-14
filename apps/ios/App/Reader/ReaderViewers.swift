@@ -195,6 +195,8 @@ struct PagedViewer: UIViewControllerRepresentable {
     var invertSpreads = false
     /// Off while the page slider is dragged, so pages follow the finger without sliding.
     var animated = true
+    /// Told which scroll view moves the pages, for taps that only stop a swipe.
+    var touch: ReaderTouchState?
     @Binding var position: String?
 
     func makeUIViewController(context: Context) -> UIPageViewController {
@@ -212,6 +214,7 @@ struct PagedViewer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        touch?.pagedScrollView = controller.view.subviews.lazy.compactMap { $0 as? UIScrollView }.first
         coordinator.apply(to: controller)
     }
 

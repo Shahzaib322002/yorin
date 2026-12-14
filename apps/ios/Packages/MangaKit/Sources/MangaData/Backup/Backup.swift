@@ -14,6 +14,12 @@ public struct Backup: Equatable, Sendable {
     public var animeCategories: [BackupCategory] = []
     /// Anime source names (503, or 103 in the old layout).
     public var animeSources: [BackupAnimeSource] = []
+    /// Novels (7701), their categories (7702) and sources (7703).
+    public var novels: [BackupNovel] = []
+    public var novelCategories: [BackupCategory] = []
+    public var novelSources: [BackupSource] = []
+    /// The Binge queue (7704), in queue order.
+    public var queue: [BackupQueueEntry] = []
     /// Ours (7700).
     public var extras: ShioriExtras?
 
@@ -24,6 +30,10 @@ public struct Backup: Equatable, Sendable {
         anime: [BackupAnime] = [],
         animeCategories: [BackupCategory] = [],
         animeSources: [BackupAnimeSource] = [],
+        novels: [BackupNovel] = [],
+        novelCategories: [BackupCategory] = [],
+        novelSources: [BackupSource] = [],
+        queue: [BackupQueueEntry] = [],
         extras: ShioriExtras? = nil
     ) {
         self.manga = manga
@@ -32,6 +42,10 @@ public struct Backup: Equatable, Sendable {
         self.anime = anime
         self.animeCategories = animeCategories
         self.animeSources = animeSources
+        self.novels = novels
+        self.novelCategories = novelCategories
+        self.novelSources = novelSources
+        self.queue = queue
         self.extras = extras
     }
 
@@ -64,6 +78,14 @@ public struct Backup: Equatable, Sendable {
             case Field.legacyAnimeCategories: try legacy.animeCategories.append(BackupCategory(protobuf: value.data))
             case Field.legacyAnimeSources:
                 try legacy.animeSources.append(BackupSource(protobuf: value.data, nameField: 1, idField: 2))
+            case Field.novels: try novels.append(BackupNovel(protobuf: value.data))
+            case Field.novelCategories: try novelCategories.append(BackupCategory(protobuf: value.data))
+            case Field.queue: try queue.append(BackupQueueEntry(protobuf: value.data))
+            case Field.novelSources: try novelSources.append(BackupSource(
+                    protobuf: value.data,
+                    nameField: 1,
+                    idField: 2
+                ))
             case Field.shioriExtras: extras = try ShioriExtras(protobuf: value.data)
             default: break
             }
@@ -102,6 +124,18 @@ public struct Backup: Equatable, Sendable {
         }
         for source in animeSources {
             data.append(Top.animeSource(source))
+        }
+        for novel in novels {
+            data.append(Top.novel(novel))
+        }
+        for category in novelCategories {
+            data.append(Top.novelCategory(category))
+        }
+        for source in novelSources {
+            data.append(Top.novelSource(source))
+        }
+        for entry in queue {
+            data.append(Top.queue(entry))
         }
         if let extras, !extras.isEmpty {
             data.append(Top.extras(extras))
@@ -153,6 +187,27 @@ enum BackupTopLevel {
                 message.int(BackupFieldPlan.Source.sourceID, source.sourceID, always: true)
             }
         }
+    }
+
+    static func novel(_ novel: BackupNovel) -> Data {
+        field { $0.bytes(Field.novels, novel.protobuf()) }
+    }
+
+    static func novelCategory(_ category: BackupCategory) -> Data {
+        field { $0.bytes(Field.novelCategories, category.protobuf(includeID: true)) }
+    }
+
+    static func novelSource(_ source: BackupSource) -> Data {
+        field { writer in
+            writer.message(Field.novelSources) { message in
+                message.string(BackupFieldPlan.Source.name, source.name)
+                message.int(BackupFieldPlan.Source.sourceID, source.sourceID, always: true)
+            }
+        }
+    }
+
+    static func queue(_ entry: BackupQueueEntry) -> Data {
+        field { $0.bytes(Field.queue, entry.protobuf()) }
     }
 
     static func extras(_ extras: ShioriExtras) -> Data {

@@ -33,6 +33,14 @@ public enum BackupFieldPlan {
 
         /// `ShioriExtras`.
         public static let shioriExtras = 7700
+
+        /// Novels (`docs/media-backup-format.md`, "Novels"): `BackupNovel`, novel categories (the
+        /// `BackupCategory` message, field 3 = local id) and `BackupNovelSource`.
+        public static let novels = 7701
+        public static let novelCategories = 7702
+        public static let novelSources = 7703
+        /// `BackupQueueEntry`: the Binge queue in order, with each series' chapters a day.
+        public static let queue = 7704
     }
 
     /// `BackupAnime` (Aniyomi). 501 is "broken, do not use" in Aniyomi and never appears.
@@ -153,6 +161,83 @@ public enum BackupFieldPlan {
         public static let id = 2
     }
 
+    /// `BackupNovel` (top-level 7701). All ours.
+    public enum Novel {
+        public static let source = 1
+        public static let url = 2
+        public static let title = 3
+        public static let author = 4
+        public static let artist = 5
+        public static let description = 6
+        public static let genres = 7
+        public static let status = 8
+        public static let coverURL = 9
+        /// 0 web novel, 1 light novel, 2 book; absent = 0.
+        public static let kind = 10
+        public static let dateAdded = 11
+        public static let favorite = 12
+        /// Novel category `order` values (repeated int64), like manga.
+        public static let categories = 13
+        public static let chapters = 14
+        /// `BackupNovelHistory`, laid out as `History`.
+        public static let history = 15
+        public static let tracks = 16
+        /// `ExternalID` entries.
+        public static let externalIDs = 17
+        public static let viewerFlags = 18
+        /// `BackupNovelAnnotation` entries (bookmarks with a location, highlights, notes).
+        public static let annotations = 19
+    }
+
+    /// `BackupNovelAnnotation`: one bookmark or highlight. Restore merges by (chapterURL, locator, kind).
+    public enum NovelAnnotation {
+        public static let chapterURL = 1
+        /// Opaque locator JSON from `shared/novel-reader`.
+        public static let locator = 2
+        /// 0 bookmark, 1 highlight; others are skipped on restore.
+        public static let kind = 3
+        /// 0...3; others are skipped on restore.
+        public static let color = 4
+        public static let text = 5
+        public static let note = 6
+        public static let createdAt = 7
+        public static let updatedAt = 8
+    }
+
+    /// `BackupNovelChapter`.
+    public enum NovelChapter {
+        public static let url = 1
+        public static let name = 2
+        /// Float (fixed32), -1 when unknown.
+        public static let number = 3
+        public static let volume = 4
+        public static let read = 5
+        public static let bookmark = 6
+        /// Opaque string from `shared/novel-reader`.
+        public static let locator = 7
+        /// Double (fixed64), 0...1.
+        public static let progress = 8
+        public static let dateFetch = 9
+        public static let dateUpload = 10
+        public static let lastRead = 11
+    }
+
+    /// `BackupNovelTrack`, laid out as `Tracking`; field 3 is reserved and never written.
+    public enum NovelTrack {
+        public static let syncID = 1
+        public static let libraryID = 2
+        public static let trackingURL = 4
+        public static let title = 5
+        public static let lastChapterRead = 6
+        public static let totalChapters = 7
+        public static let score = 8
+        public static let status = 9
+        public static let startedReadingDate = 10
+        public static let finishedReadingDate = 11
+        public static let isPrivate = 12
+        public static let remoteID = 100
+    }
+
     /// Top-level 7700.
     public enum Extras {
         public static let formatVersion = 1
@@ -160,6 +245,24 @@ public enum BackupFieldPlan {
         public static let stremioAddons = 3
         public static let mediaSourceRepos = 4
         public static let settings = 5
+        /// Repeated `NovelSourceRepo`. Never in `mediaSourceRepos`: older builds would install them as media repos.
+        public static let novelRepos = 6
+        /// Repeated `MangaSourceRepo`: Yorin JS repos and Aidoku source lists. Never APK repos (Mihon's stay in
+        /// top-level 106, written by Android), so Mihon and Aniyomi never see a repo they can't install.
+        public static let mangaRepos = 7
+    }
+
+    /// `ShioriExtras.mangaRepos` entries. `kind` is the setup format: `yorin-js` or `aidoku`.
+    public enum MangaSourceRepo {
+        public static let url = 1
+        public static let name = 2
+        public static let kind = 3
+    }
+
+    /// `ShioriExtras.novelRepos` entries (LNReader plugin repos).
+    public enum NovelSourceRepo {
+        public static let url = 1
+        public static let name = 2
     }
 
     public enum StremioAddon {
@@ -189,13 +292,15 @@ public enum BackupFieldPlan {
     }
 
     /// Tracker ids in `BackupAnimeTracking.syncId` and `media_track.tracker_id`. 1–3 and 101 are
-    /// Aniyomi's; Aniyomi has no Trakt, so Trakt takes 7701 from our range.
+    /// Aniyomi's; Aniyomi has no Trakt, so Trakt takes 7701 from our range. Hardcover (novels and books
+    /// only, `novel_track.tracker_id`) takes 7702.
     public enum TrackerID {
         public static let myAnimeList = 1
         public static let aniList = 2
         public static let kitsu = 3
         public static let simkl = 101
         public static let trakt = 7701
+        public static let hardcover = 7702
     }
 
     /// The `ShioriExtras.formatVersion` this build writes.

@@ -1,3 +1,4 @@
+import MangaCore
 import MangaData
 import SwiftUI
 
@@ -30,16 +31,50 @@ extension ReaderView {
         withAnimation(.easeInOut(duration: 0.2)) { position = target }
     }
 
+    /// Shows or hides the menu: one short animation for every part of it, and a change right
+    /// after another is dropped (`force` is for the user dragging the pages).
+    func setMenu(_ visible: Bool, force: Bool = false) {
+        guard visible != menuVisible else { return }
+        let now = ContinuousClock.now
+        if !force, let last = menuChange.last,
+           !ReaderTapDecision.allowsMenuChange(elapsed: (now - last).inSeconds) {
+            return
+        }
+        menuChange.last = now
+        withAnimation(menuAnimation) { menuVisible = visible }
+    }
+
+    var menuAnimation: Animation {
+        reduceMotion ? .linear(duration: 0.12) : .easeOut(duration: 0.18)
+    }
+
+    /// Tells the touch state where the pages scroll, and hides the menu when they are dragged.
+    func wireTouch() {
+        touch.scrollView = { [scroller, weak touch] in
+            model.readingMode.isWebtoon ? scroller.scrollView : touch?.pagedScrollView
+        }
+        // The touch state has already checked the drag's distance.
+        touch.onDrag = { distance in
+            if ReaderTapDecision.dragHidesMenu(
+                distance: distance,
+                menuVisible: menuVisible,
+                hideWhenScrolling: ReaderSettings.shared.hideControlsWhenScrolling
+            ) {
+                setMenu(false, force: true)
+            }
+        }
+    }
+
     /// Starts auto-scroll and gets the menu out of the way, or pauses it.
     func toggleAutoScroll() {
         autoScroll.toggle(webtoon: model.readingMode.isWebtoon)
         if autoScroll.isRunning {
-            withAnimation(.easeInOut(duration: 0.2)) { menuVisible = false }
+            setMenu(false, force: true)
         }
     }
 
     func openQuickSettings() {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(menuAnimation) {
             menuVisible = false
             showingQuickSettings = true
         }
@@ -65,9 +100,13 @@ extension ReaderView {
 
     /// J2K's horizontal seekbar between the chapter buttons.
     var bottomSlider: some View {
-        HStack(spacing: 10) {
-            chapterButton(previous: true)
-            if model.currentPageCount > 1 {
+        let visibility = ReaderSettings.shared.visibility(pageNumber: false)
+        let showsChapters = visibility.shows(.chapterButtons, in: .regular)
+        return HStack(spacing: 10) {
+            if showsChapters {
+                chapterButton(previous: true)
+            }
+            if visibility.shows(.pageSlider, in: .regular, pageCount: model.currentPageCount) {
                 Text("\(Int(sliderValue) + 1)").font(.caption.weight(.semibold).monospacedDigit())
                     .frame(minWidth: 24)
                 Slider(
@@ -87,15 +126,21 @@ extension ReaderView {
             } else {
                 Spacer()
             }
-            chapterButton(previous: false)
+            if showsChapters {
+                chapterButton(previous: false)
+            }
         }
     }
 
     /// J2K's vertical seekbar: chapter buttons at the ends, a tick per page, docked on a side.
     var sideSlider: some View {
-        VStack(spacing: 10) {
-            chapterButton(previous: true)
-            if model.currentPageCount > 1 {
+        let visibility = ReaderSettings.shared.visibility(pageNumber: false)
+        let showsChapters = visibility.shows(.chapterButtons, in: .regular)
+        return VStack(spacing: 10) {
+            if showsChapters {
+                chapterButton(previous: true)
+            }
+            if visibility.shows(.pageSlider, in: .regular, pageCount: model.currentPageCount) {
                 Text("\(Int(sliderValue) + 1)").font(.caption.weight(.semibold).monospacedDigit())
                 VerticalPageSlider(value: $sliderValue, count: model.currentPageCount) { editing in
                     sliderEditing = editing
@@ -108,7 +153,9 @@ extension ReaderView {
             } else {
                 Spacer()
             }
-            chapterButton(previous: false)
+            if showsChapters {
+                chapterButton(previous: false)
+            }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
@@ -117,7 +164,7 @@ extension ReaderView {
     }
 
     func chapterButton(previous: Bool) -> some View {
-        let target = model.currentChapter.flatMap { previous ? model.previous(before: $0) : model.next(after: $0) }
+        let target = model.navigationChapter.flatMap { previous ? model.previous(before: $0) : model.next(after: $0) }
         let vertical = preferences.readerSliderPlacement.isVertical
         return ReaderControl(
             systemImage: vertical
@@ -214,7 +261,7 @@ extension ReaderView {
 
     /// The keyboard's [ and ]: the previous or next chapter, from its start.
     func openAdjacentChapter(_ step: Int) {
-        guard let current = model.currentChapter,
+        guard let current = model.navigationChapter,
               let target = step > 0 ? model.next(after: current) : model.previous(before: current)
         else { return }
         Task { await model.open(target, app: app) }
@@ -277,7 +324,7 @@ extension ReaderView {
             }
             PageBookmarkControl(model: model, page: visiblePage)
             ReaderCaptureMenu(capture: capture, context: captureContext) {
-                withAnimation(.easeInOut(duration: 0.2)) { menuVisible = false }
+                setMenu(false, force: true)
             }
             ReaderControl(systemImage: "list.bullet", label: "Chapters") { showingChapters = true }
             if panelAvailable {

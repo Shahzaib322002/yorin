@@ -22,11 +22,12 @@ struct SourceSectionsTests {
             languages: ["all", "en"],
             lastUsed: 1
         )
-        #expect(sections.map(\.title) == ["Last used", "Pinned", "Multi", SourceSections.languageName("en")])
+        // The last used source and the pinned one are not repeated under their language, so English is empty and
+        // has no section; hidden and disabled sources are left out.
+        #expect(sections.map(\.title) == ["Last used", "Pinned", "Multi"])
         #expect(sections[0].sources.map(\.id) == [1])
         #expect(sections[1].sources.map(\.id) == [3])
-        // A pinned source is not repeated under its language; hidden and disabled ones are left out.
-        #expect(sections[3].sources.map(\.id) == [1])
+        #expect(sections[2].sources.map(\.id) == [2])
     }
 
     @Test func noLastUsedSectionWhenItIsNotVisible() {
@@ -426,6 +427,45 @@ struct RecentsLogicTests {
         #expect(RecentsLogic.sections(type: .all, input: input, query: "").isEmpty)
         let shown = RecentsLogic.sections(type: .all, input: input, query: "", options: .init(showRead: true))
         #expect(shown.flatMap(\.items).compactMap(\.chapter?.id) == [2])
+    }
+
+    @Test func updatesGroupingModes() {
+        let day: Millis = 86_400_000
+        func update(_ id: Int64, manga mangaID: Int64, fetched: Millis) -> UpdateEntry {
+            UpdateEntry(
+                chapter: chapter(id, manga: mangaID, order: Int(10 - id), fetched: fetched),
+                manga: manga(mangaID, "M\(mangaID)")
+            )
+        }
+        // Days 20 and 21 share a week; day 30 is a later one.
+        let updates = [
+            update(1, manga: 1, fetched: 20 * day + 10),
+            update(2, manga: 1, fetched: 20 * day + 20),
+            update(3, manga: 1, fetched: 21 * day + 10),
+            update(5, manga: 1, fetched: 30 * day + 10),
+            update(4, manga: 2, fetched: 21 * day + 15),
+        ]
+        func sections(_ grouping: RecentsHistoryGrouping) -> [RecentSection] {
+            RecentsLogic.updateSections(
+                updates, byFetched: true, grouping: grouping, calendar: utc, now: RecentsLogic.date(40 * day)
+            )
+        }
+        // By day: per manga and day.
+        let byDay = sections(.byDay)
+        #expect(byDay.map { $0.items.map(\.extra.count) } == [[0], [0, 0], [1]])
+        // By week: manga 1 folds days 20 and 21 into the row of day 21.
+        let byWeek = sections(.byWeek)
+        #expect(byWeek.map { $0.items.compactMap(\.chapter?.id) } == [[5], [4, 3]])
+        let folded: [Int64] = byWeek[1].items[1].extra.compactMap(\.chapter.id).sorted()
+        #expect(folded == [1, 2])
+        // By series: one row per manga, under its newest chapter's day.
+        let bySeries = sections(.bySeries)
+        #expect(bySeries.map { $0.items.compactMap(\.chapter?.id) } == [[5], [4]])
+        #expect(bySeries[0].items[0].extra.count == 3)
+        // Never: every chapter its own row.
+        let never = sections(.never)
+        #expect(never.flatMap(\.items).count == 5)
+        #expect(never.flatMap(\.items).allSatisfy { $0.extra.isEmpty })
     }
 
     @Test func updatesSortByUploadUnlessByFetchTime() {

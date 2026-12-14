@@ -156,7 +156,9 @@ final class AutomaticBackups {
         let names = Dictionary(app.sources.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         // Streamed to a temporary file first (the library is never held whole), then moved in.
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName())
-        try await app.database.writeBackup(to: temporary, sourceNames: names)
+        try await app.database.writeBackup(
+            to: temporary, sourceNames: names, media: NovelBackupPreferences.options(app: app)
+        )
         defer { try? FileManager.default.removeItem(at: temporary) }
         let written = try withFolder { folder in
             let file = folder.appendingPathComponent(Backup.fileName())

@@ -2,7 +2,10 @@ import Foundation
 
 /// Where releases are published. `OWNER/REPO` (or an empty string) turns the update check off.
 enum UpdateConfig {
-    static let repo = "yorinapp/yorin-ios"
+    static var repo: String {
+        Brand.updateRepo
+    }
+
     static let placeholderRepo = "OWNER/REPO"
     /// The automatic check on a return to the foreground runs at most this often; Settings → About →
     /// Check for updates always runs.
@@ -106,6 +109,8 @@ struct AppUpdate: Identifiable, Equatable, Codable, Sendable {
 /// build's own IPA.
 enum UpdateRules {
     private nonisolated(unsafe) static let tagPattern = /^v(.+?)-(\d+)$/
+    /// Yorin Nightly's tags, `nightly-20261209` or `nightly-20261209-2` (docs/nightly.md).
+    private nonisolated(unsafe) static let nightlyTagPattern = /^nightly-(\d{2})(\d{2})(\d{2})(\d{2})(?:-(\d+))?$/
 
     static func tag(marketingVersion: String, build: Int) -> String {
         "v\(marketingVersion)-\(build)"
@@ -113,6 +118,14 @@ enum UpdateRules {
 
     /// The build number in `tag`, or nil when the tag doesn't follow the convention.
     static func build(fromTag tag: String) -> Int? {
+        // A nightly tag is a date and the build of the day; its build number is `yyMMddNN`, which is what
+        // YORIN_NIGHTLY_BUILD must be (`nightly-20261209` is 26120901, `-2` is 26120902).
+        if let nightly = tag.trimmingCharacters(in: .whitespaces).wholeMatch(of: nightlyTagPattern) {
+            let (year, month, day) = (Int(nightly.output.2), Int(nightly.output.3), Int(nightly.output.4))
+            guard let year, let month, let day else { return nil }
+            let sequence = nightly.output.5.flatMap { Int($0) } ?? 1
+            return year * 1_000_000 + month * 10000 + day * 100 + sequence
+        }
         guard let match = tag.trimmingCharacters(in: .whitespaces).wholeMatch(of: tagPattern) else { return nil }
         return Int(match.output.2)
     }
@@ -230,8 +243,14 @@ enum UpdateVariant {
     }
 
     /// This variant's SideStore source: `Yorin-Friends.ipa` → `…/sidestore/yorin-friends.json`.
-    static func sourceURL(assetName: String, base: String = UpdateConfig.sourceBase) -> URL? {
-        let slug = assetName.lowercased().replacingOccurrences(of: ".ipa", with: "")
+    /// A build whose source file isn't named after its asset (Yorin Nightly, which the Yorin source lists) passes
+    /// `source` (`Brand.sidestoreSource`).
+    static func sourceURL(
+        assetName: String,
+        source: String? = Brand.sidestoreSource,
+        base: String = UpdateConfig.sourceBase
+    ) -> URL? {
+        let slug = source ?? assetName.lowercased().replacingOccurrences(of: ".ipa", with: "")
         return URL(string: "\(base)\(slug).json")
     }
 }

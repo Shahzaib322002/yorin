@@ -129,23 +129,30 @@ final class ContinuityCenter {
     func continueHandoff(_ target: Handoff.Target?, app: AppModel) async {
         guard let target else { return }
         do {
-            let manga = try await localManga(for: target, app: app)
-            guard let mangaID = manga.id else { return }
-            guard let chapterURL = target.chapterURL,
-                  let chapter = try await chapter(chapterURL, of: manga, app: app),
-                  let chapterID = chapter.id
-            else {
-                open(.manga(id: mangaID))
-                return
+            let found = try await resolve(target, app: app)
+            if let chapterID = found.chapterID {
+                if let page = target.page {
+                    resumePages[chapterID] = page
+                }
+                open(.reader(mangaID: found.mangaID, chapterID: chapterID))
+            } else {
+                open(.manga(id: found.mangaID))
             }
-            if let page = target.page {
-                resumePages[chapterID] = page
-            }
-            open(.reader(mangaID: mangaID, chapterID: chapterID))
         } catch {
             Self.logger.error("Handoff failed: \(error.localizedDescription, privacy: .public)")
             message = "Couldn't open \(target.title): \(error.localizedDescription)"
         }
+    }
+
+    /// This device's manga for `target` (made from it when missing) and the target's chapter, fetching the chapter
+    /// list from the source when the chapter is not here yet. Handoff and Continue on both open through this.
+    func resolve(_ target: Handoff.Target, app: AppModel) async throws -> (mangaID: Int64, chapterID: Int64?) {
+        let manga = try await localManga(for: target, app: app)
+        guard let mangaID = manga.id else { throw CocoaError(.fileNoSuchFile) }
+        guard let chapterURL = target.chapterURL,
+              let chapter = try await chapter(chapterURL, of: manga, app: app)
+        else { return (mangaID, nil) }
+        return (mangaID, chapter.id)
     }
 
     /// This device's copy, made from what the other device sent if there is none; the details

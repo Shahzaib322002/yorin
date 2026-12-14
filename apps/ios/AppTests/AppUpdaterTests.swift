@@ -39,6 +39,13 @@ struct UpdateRulesTests {
         #expect(UpdateRules.tag(marketingVersion: "0.21.3", build: 51) == "v0.21.3-51")
     }
 
+    @Test func readsNightlyTagsAsYyMMddNN() {
+        #expect(UpdateRules.build(fromTag: "nightly-20261209") == 26_120_901)
+        #expect(UpdateRules.build(fromTag: "nightly-20261209-2") == 26_120_902)
+        #expect(UpdateRules.build(fromTag: "nightly-2026") == nil)
+        #expect(UpdateRules.isNewer(tag: "nightly-20261210", installedBuild: 26_120_902))
+    }
+
     @Test func offersOnlyAHigherBuild() {
         #expect(UpdateRules.isNewer(tag: "v0.21.3-52", installedBuild: 51))
         #expect(!UpdateRules.isNewer(tag: "v0.21.3-51", installedBuild: 51))

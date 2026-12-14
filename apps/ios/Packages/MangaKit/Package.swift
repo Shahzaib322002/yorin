@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MangaKit",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v17), .macOS(.v14), .tvOS(.v17)],
     products: [
         .library(name: "MangaCore", targets: ["MangaCore"]),
         .library(name: "SourceRuntime", targets: ["SourceRuntime"]),
@@ -13,6 +13,8 @@ let package = Package(
         .library(name: "MangaSync", targets: ["MangaSync"]),
         .library(name: "MediaCore", targets: ["MediaCore"]),
         .library(name: "MediaRuntime", targets: ["MediaRuntime"]),
+        .library(name: "NovelCore", targets: ["NovelCore"]),
+        .library(name: "NovelRuntime", targets: ["NovelRuntime"]),
         .library(name: "YorinAccount", targets: ["YorinAccount"]),
     ],
     dependencies: [
@@ -55,10 +57,10 @@ let package = Package(
             ]
         ),
 
-        // GRDB schema, migrations and repositories.
+        // GRDB schema, migrations and repositories. Reads SourceRuntime's ZIP reader for Paperback backups.
         .target(
             name: "MangaData",
-            dependencies: ["MangaCore", .product(name: "GRDB", package: "GRDB.swift")]
+            dependencies: ["MangaCore", "SourceRuntime", .product(name: "GRDB", package: "GRDB.swift")]
         ),
 
         // Folder sync between devices: each install writes its own file in a shared folder
@@ -87,6 +89,19 @@ let package = Package(
             ]
         ),
 
+        // Novels: ids and sync keys (contracts/fixtures/novels/ids.json) and the native EPUB parser (metadata, spine,
+        // TOC, chapter list, cover). Reuses the ZIP reader in SourceRuntime.
+        .target(name: "NovelCore", dependencies: ["SourceRuntime", "SwiftSoup"]),
+
+        // Novel plugins (LNReader format): one JavaScriptCore context per plugin running shared/novel-runtime's
+        // prelude, vendor and runtime scripts, the `__novelHost` bridge, the repo index and the installed store.
+        // Resources are copies of shared/novel-runtime/dist (scripts/sync-novel-runtime.sh; a test pins them).
+        .target(
+            name: "NovelRuntime",
+            dependencies: ["NovelCore", "SourceRuntime", "MangaData"],
+            resources: [.copy("Resources/prelude.js"), .copy("Resources/vendor.js"), .copy("Resources/runtime.js")]
+        ),
+
         // Optional Yorin accounts (both app builds): sign-in (OAuth PKCE, QR sign-in), the session in the Keychain,
         // profile and devices, cloud sync of library, progress and categories, friends, recommendations and the
         // feed. The contract is contracts/fixtures/sync/README.md; the row mapping and merge live in MangaData
@@ -110,10 +125,25 @@ let package = Package(
             dependencies: ["MediaRuntime", "MediaCore", "MangaData", "SourceRuntime", "TestSupport"],
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(
+            name: "NovelCoreTests",
+            dependencies: ["NovelCore"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "NovelRuntimeTests",
+            dependencies: ["NovelRuntime", "NovelCore", "MangaData", "SourceRuntime", "TestSupport"]
+        ),
         .testTarget(name: "MangaSyncTests", dependencies: ["MangaSync", "MangaData"]),
         .testTarget(
             name: "YorinAccountTests",
-            dependencies: ["YorinAccount", "MangaData", "MangaCore", "TestSupport", .product(name: "GRDB", package: "GRDB.swift")]
+            dependencies: [
+                "YorinAccount",
+                "MangaData",
+                "MangaCore",
+                "TestSupport",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
         ),
         .testTarget(
             name: "AixRuntimeTests",

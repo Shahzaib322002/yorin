@@ -38,6 +38,9 @@ struct ContinueHint: Equatable {
     let deviceName: String
     /// Milliseconds.
     let updatedAt: Millis
+    /// Continue on: the page to open at, from the other device's now-playing record (the folder sync's position is
+    /// already in the chapter).
+    var resumePage: Int?
 
     func text(now: Date = Date()) -> String {
         "Continue from page \(page) · \(deviceName) · \(Self.ago(updatedAt, now: now))"

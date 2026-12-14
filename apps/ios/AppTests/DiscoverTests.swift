@@ -430,13 +430,19 @@ struct ScheduleModelTests {
 }
 
 struct SearchScopeAndOnboardingTests {
-    @Test func scopeDefaultsToTheMode() {
+    @MainActor @Test func scopeDefaultsToTheMode() {
         #expect(SearchScope.default(for: .manga) == .manga)
         #expect(SearchScope.default(for: .anime) == .anime)
         #expect(SearchScope.default(for: .moviesTV) == .moviesTV)
+        #expect(SearchScope.default(for: .novels) == .novels)
+        for mode in MediaMode.allCases {
+            #expect(SearchScopeState(mode: mode).scope == .default(for: mode))
+            #expect(SearchScopeState(mode: mode).scope != .all)
+        }
+        #expect(SearchScope.available(modes: [.manga, .anime, .moviesTV]) == [.all, .manga, .anime, .moviesTV])
         #expect(SearchScope.all.includesManga && SearchScope.all.includesAnime)
         #expect(!SearchScope.anime.includesManga)
-        #expect(SearchScope.allCases.map(\.title) == ["All", "Manga", "Anime", "Movies & TV"])
+        #expect(SearchScope.allCases.map(\.title) == ["All", "Manga", "Anime", "Movies & TV", "Books"])
     }
 
     @Test func eachScopeShowsOnlyItsTypes() {
@@ -447,9 +453,9 @@ struct SearchScopeAndOnboardingTests {
     }
 
     @MainActor
-    @Test func searchTabOpensOnAllAndASectionsSearchIsLocked() {
+    @Test func searchTabOpensOnTheModesKindAndASectionsSearchIsLocked() {
         let tab = SearchScopeState(mode: .anime)
-        #expect(tab.scope == .all)
+        #expect(tab.scope == .anime)
         #expect(!tab.locked)
         let section = SearchScopeState(mode: .moviesTV, locked: true)
         #expect(section.scope == .moviesTV)

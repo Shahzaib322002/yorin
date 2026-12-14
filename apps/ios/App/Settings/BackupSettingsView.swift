@@ -30,8 +30,12 @@ struct BackupSettingsView: View {
     @State private var choosingFolder = false
     @State private var working = false
     @State private var result: RestoreResult?
+    @State private var paperback: PaperbackSheet?
     @State private var error: String?
     @State private var files: [URL] = []
+    @AppStorage(NovelBackupPreferences.includeKey) private var includeNovels = true
+    @AppStorage(NovelBackupPreferences.fullChaptersKey) private var fullNovelChapters = false
+    @AppStorage(NovelBackupPreferences.restoreKey) private var restoreNovels = true
 
     var body: some View {
         @Bindable var backups = app.backups
@@ -87,7 +91,21 @@ struct BackupSettingsView: View {
             }
             .themedRows()
 
-            Section("Restore") {
+            Section {
+                Toggle("Books in backups", isOn: $includeNovels)
+                Toggle("Every chapter of each novel", isOn: $fullNovelChapters).disabled(!includeNovels)
+                Toggle("Restore books", isOn: $restoreNovels)
+            } header: {
+                Text("Books")
+            } footer: {
+                Text(
+                    "Books are kept with their reading position, tracking and sources. By default only chapters "
+                        + "you have read or bookmarked are saved; the rest come back when a source is refreshed."
+                )
+            }
+            .themedRows()
+
+            Section {
                 if files.isEmpty {
                     Text("No backups in \(backups.folderName) yet.").foregroundStyle(.secondary)
                 }
@@ -108,6 +126,13 @@ struct BackupSettingsView: View {
                     }
                 }
                 Button("Restore from another file…", systemImage: "folder") { importing = true }
+            } header: {
+                Text("Restore")
+            } footer: {
+                Text(
+                    "Yorin and Mihon-style backups (.tachibk, .proto.gz) and Paperback backups (.pas4). "
+                        + "Restoring adds to your library; nothing is removed."
+                )
             }
             .themedRows()
 
@@ -162,6 +187,7 @@ struct BackupSettingsView: View {
                 error = failure.localizedDescription
             }
         }
+        .sheet(item: $paperback) { PaperbackRestoreView(outcome: $0.outcome) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .item]) { outcome in
             if case let .success(url) = outcome {
                 Task { await restore(from: url) }
@@ -224,7 +250,9 @@ struct BackupSettingsView: View {
             let names = Dictionary(app.sources.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             let file = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName())
             defer { try? FileManager.default.removeItem(at: file) }
-            try await app.database.writeBackup(to: file, sourceNames: names)
+            try await app.database.writeBackup(
+                to: file, sourceNames: names, media: NovelBackupPreferences.options(app: app)
+            )
             exporting = try BackupDocument(data: Data(contentsOf: file))
             error = nil
         } catch {
@@ -236,12 +264,45 @@ struct BackupSettingsView: View {
         working = true
         defer { working = false }
         do {
-            let backup = try Backup.decode(app.backups.read(url))
-            result = try await app.database.restore(backup)
+            let data = try app.backups.read(url)
+            if PaperbackBackup.isPaperback(data) {
+                try await restorePaperback(data)
+                return
+            }
+            let backup = try Backup.decode(data)
+            let restored = try await app.database.restore(
+                backup,
+                includeNovels: NovelBackupPreferences.restoresNovels()
+            )
+            if NovelBackupPreferences.restoresNovels() {
+                NovelReaderSettingsStore.applyBackup(restored.settings)
+            }
+            PersonalStore.shared.mergeBackupQueue(restored.queue)
+            await MangaRepoBackup.restore(restored.mangaRepos, preferences: preferences, app: app)
+            result = restored
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// The Paperback result sheet's item.
+private struct PaperbackSheet: Identifiable {
+    let id = UUID()
+    let outcome: PaperbackBackup.Import
+}
+
+private extension BackupSettingsView {
+    /// A Paperback `.pas4`: mapped to a backup, restored the usual way, then the result sheet offers to connect
+    /// each Paperback source's titles to Yorin sources.
+    func restorePaperback(_ data: Data) async throws {
+        let installed = app.sources.map { (id: $0.id, name: $0.name) }
+        let outcome = try PaperbackBackup.read(data, installed: installed)
+        try await app.database.restore(outcome.backup, includeNovels: false)
+        result = nil
+        error = nil
+        paperback = PaperbackSheet(outcome: outcome)
     }
 }
 
@@ -300,6 +361,10 @@ private struct RestoreSummary: View {
             LabeledContent("Manga", value: "\(result.mangaRestored)")
             LabeledContent("New chapters", value: "\(result.chaptersAdded)")
             LabeledContent("New categories", value: "\(result.categoriesCreated)")
+            if result.novelsRestored > 0 || result.novelChaptersAdded > 0 {
+                LabeledContent("Books", value: "\(result.novelsRestored)")
+                LabeledContent("New novel chapters", value: "\(result.novelChaptersAdded)")
+            }
         }
         .themedRows()
         if !missing.isEmpty {

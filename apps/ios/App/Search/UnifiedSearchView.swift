@@ -1,6 +1,7 @@
 import MangaData
 import MediaCore
 import MediaRuntime
+import NovelCore
 import OSLog
 import SwiftUI
 
@@ -28,8 +29,11 @@ struct UnifiedSearchView: View {
 
     static let debounce: Duration = .milliseconds(600)
 
+    /// Books of the catalogues are searched only while Novels is on.
+    @State private var books: [UnifiedSearchHit]?
+
     private var sections: Set<UnifiedSearch.Section> {
-        scopes.scope.sections
+        scopes.scope.sections.subtracting(SearchScope.hiddenSections(modes: MediaModeStore.shared.visibleModes))
     }
 
     var body: some View {
@@ -78,6 +82,7 @@ struct UnifiedSearchView: View {
         case .anime: "Search anime"
         case .manga: "Search manga"
         case .all: "Movies, shows, anime and manga"
+        case .novels: "Search books"
         }
     }
 
@@ -88,6 +93,7 @@ struct UnifiedSearchView: View {
             .shows: shows ?? [],
             .anime: (anime ?? []) + (animeSources ?? []),
             .manga: mangaHits,
+            .books: books ?? [],
         ]
         return UnifiedSearch.group(UnifiedSearch.scoped(hits, to: sections) { $0.kind }, key: \.key)
     }
@@ -113,6 +119,9 @@ struct UnifiedSearchView: View {
         }
         if manga.rows.contains(where: \.isLoading) {
             loading.insert(.manga)
+        }
+        if books == nil {
+            loading.insert(.books)
         }
         return loading.intersection(sections)
     }
@@ -154,8 +163,12 @@ struct UnifiedSearchView: View {
         shows = video ? nil : []
         anime = sections.contains(.anime) ? nil : []
         animeSources = sections.contains(.anime) ? nil : []
+        books = sections.contains(.books) ? nil : []
         if sections.contains(.manga) {
             manga.search(text, app: app, preferences: preferences)
+        }
+        if sections.contains(.books) {
+            Task { await searchBooks(text) }
         }
         Task { await searchLibrary(text) }
         if video {
@@ -165,6 +178,13 @@ struct UnifiedSearchView: View {
             Task { await searchAnime(text) }
             Task { await searchAnimeSources(text) }
         }
+    }
+
+    /// Open Library, Google Books and AniList's light novels, merged; none answering leaves the row out.
+    private func searchBooks(_ text: String) async {
+        let found = await (try? BookMetadataClient.shared.search(text))?.books ?? []
+        guard searched == text else { return }
+        books = found.map(UnifiedSearchHit.init(book:))
     }
 
     private func searchLibrary(_ text: String) async {
@@ -282,6 +302,8 @@ struct UnifiedSearchHit: Identifiable, Hashable {
     var key: String
     /// The title's own type, which decides whether a library hit shows in a scoped search.
     var kind: UnifiedSearch.Section?
+    /// A catalogue book: it opens its sheet (Find a copy) instead of a page.
+    var book: CatalogBook?
 
     @MainActor init(libraryManga manga: MangaRecord) {
         id = "lib-manga-\(manga.id ?? 0)"
@@ -351,6 +373,18 @@ struct UnifiedSearchHit: Identifiable, Hashable {
         kind = .anime
     }
 
+    @MainActor init(book: CatalogBook) {
+        id = "book-\(book.id)"
+        title = book.title
+        cover = book.coverURL
+        subtitle = [book.authors.first, book.year.map(String.init)].compactMap(\.self).joined(separator: " · ")
+        // Never followed: a book opens its sheet (see `UnifiedSearchPoster`).
+        destination = .novelSources
+        key = "book|\(book.title)"
+        kind = .books
+        self.book = book
+    }
+
     @MainActor init(manga item: BrowseItem, sourceID: Int64) {
         id = "manga-\(item.id)"
         title = item.manga.title
@@ -398,8 +432,21 @@ struct UnifiedSearchPoster: View {
     let hit: UnifiedSearchHit
 
     @Environment(AppModel.self) private var app
+    @State private var openBook: CatalogBook?
 
     var body: some View {
+        if let book = hit.book {
+            Button { openBook = book } label: {
+                MediaPosterCell(title: hit.title, coverURL: hit.cover, subtitle: hit.subtitle, inLibrary: false)
+            }
+            .buttonStyle(.plain)
+            .sheet(item: $openBook) { BookSheet(book: $0) }
+        } else {
+            link
+        }
+    }
+
+    private var link: some View {
         NavigationLink(value: hit.destination) {
             if let source = hit.mangaSourceID {
                 MangaGridCell(

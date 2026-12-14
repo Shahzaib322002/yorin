@@ -152,6 +152,8 @@ enum RecentsLogic {
     struct Options: Equatable {
         /// J2K's "group chapters" for history.
         var historyGrouping: RecentsHistoryGrouping = .byDay
+        /// The same setting for updates.
+        var updatesGrouping: RecentsHistoryGrouping = .byDay
         /// J2K's "show read chapters in Grouped and All": finished manga stay with their last chapter.
         var showRead = false
         /// J2K's "sort by fetched time" for updates; otherwise each day sorts by upload date.
@@ -174,6 +176,7 @@ enum RecentsLogic {
             return updateSections(
                 input.updates,
                 byFetched: options.sortUpdatesByFetched,
+                grouping: options.updatesGrouping,
                 calendar: calendar,
                 now: now
             )
@@ -237,18 +240,32 @@ enum RecentsLogic {
 
     // MARK: Updates
 
-    /// New chapters grouped per manga and day, newest day first; each day's rows by upload
-    /// date, or by fetch time with J2K's "sort by fetched time".
+    /// New chapters folded per manga and day, week or series, or one row each (`grouping`),
+    /// newest day first; a row sits under the day of its newest chapter. Each day's rows sort by
+    /// upload date, or by fetch time with J2K's "sort by fetched time".
     static func updateSections(
         _ updates: [UpdateEntry],
         byFetched: Bool = true,
+        grouping: RecentsHistoryGrouping = .byDay,
         calendar: Calendar,
         now: Date
     ) -> [RecentSection] {
-        let byMangaAndDay = Dictionary(grouping: updates) { entry in
-            DayKey(mangaID: entry.manga.id ?? 0, day: calendar.startOfDay(for: date(entry.chapter.dateFetch)))
+        let byMangaAndPeriod = Dictionary(grouping: updates) { entry -> HistoryKey in
+            let mangaID = entry.manga.id ?? 0
+            let fetched = date(entry.chapter.dateFetch)
+            switch grouping {
+            case .bySeries:
+                return HistoryKey(mangaID: mangaID, period: .distantPast, chapterID: nil)
+            case .byWeek:
+                let start = calendar.dateInterval(of: .weekOfYear, for: fetched)?.start ?? .distantPast
+                return HistoryKey(mangaID: mangaID, period: start, chapterID: nil)
+            case .byDay:
+                return HistoryKey(mangaID: mangaID, period: calendar.startOfDay(for: fetched), chapterID: nil)
+            case .never:
+                return HistoryKey(mangaID: mangaID, period: .distantPast, chapterID: entry.chapter.id)
+            }
         }
-        let items = byMangaAndDay.map { key, entries in
+        let items = byMangaAndPeriod.values.map { entries in
             // Newest chapter on top, the rest folded under it ("and 2 more").
             let chapters = entries.map(\.chapter).sorted(by: newestFirst)
             var item = RecentItem(
@@ -259,7 +276,8 @@ enum RecentsLogic {
             )
             item.extra = chapters.dropFirst().map { RecentChapter(chapter: $0, lastRead: nil) }
             let uploaded = chapters.map(\.dateUpload).max() ?? 0
-            return (day: key.day, item: item, uploaded: uploaded)
+            let day = calendar.startOfDay(for: date(item.date))
+            return (day: day, item: item, uploaded: uploaded)
         }
         let days = Dictionary(grouping: items, by: \.day)
         return days.keys.sorted(by: >).map { day in
@@ -398,11 +416,6 @@ enum RecentsLogic {
     }
 
     // MARK: Helpers
-
-    private struct DayKey: Hashable {
-        let mangaID: Int64
-        let day: Date
-    }
 
     private struct HistoryKey: Hashable {
         let mangaID: Int64

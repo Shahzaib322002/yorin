@@ -31,6 +31,7 @@ struct TachiyomiApp: App {
         // Siri and Shortcuts run in this process and act on the same app.
         AppIntentContext.model = model
         AppIntentContext.preferences = preferences
+        model.setup.preferences = preferences
     }
 
     /// Best-effort background library updates (J2K's periodic LibraryUpdateJob). iOS decides when
@@ -101,10 +102,13 @@ struct TachiyomiApp: App {
                 .launchIntro()
                 .syncAndContinuity()
                 .localImportOnOpen()
+                .novelImportOnOpen()
                 // yorin://login links: approve another device's sign-in (Yorin account).
                 .accountLinks()
                 // yorin://media/<id> links: a widget's Continue Watching row opens the title.
                 .mediaLinks()
+                // Set up from your account: the sheet, and the Sources page's "From your account" row.
+                .setupSync()
                 .queueDownloads()
                 .debugPlayerLauncher()
                 .environment(model)
@@ -120,30 +124,16 @@ struct TachiyomiApp: App {
                         await MediaDebugSeed.runIfRequested(app: model)
                         await BrowseDebugSeed.runIfRequested(app: model, preferences: preferences)
                         await ServersDebugSeed.runIfRequested(app: model)
+                        await SetupDebugSeed.runIfRequested(app: model)
+                        await HabitsDebugSeed.runIfRequested(app: model)
                     #endif
-                    // The Yorin account's saved session and a sync, beside the rest of startup.
-                    Task { await model.account.start(app: model) }
-                    // English titles for the library, looked up in the background while the switch is on.
-                    Task { await TitleAliases.shared.start(database: model.database) }
-                    // The media library's episode refresh runs beside the rest of startup.
-                    Task { await MediaUpdateService.shared.refreshIfDue(
-                        app: model,
-                        preferences: preferences,
-                        trigger: .launch
-                    ) }
                     await Onboarding.shared.evaluate(app: model)
-                    await model.backups.backUpIfDue(app: model)
-                    await DownloadCleanup.runIfDue(app: model)
-                    // Updates found in the background are announced with a notification. On a
-                    // first launch the welcome screens ask instead, in context.
-                    if preferences.libraryUpdateInterval > 0, Onboarding.shared.phase == .hidden {
-                        await LibraryUpdater.requestNotificationPermission()
-                    }
-                    await model.health.refreshLibrarySources(app: model)
-                    await model.health.runDailyCheckIfDue(app: model, preferences: preferences)
+                    // Nothing else is needed for the first frame: the rest follows a few seconds later at
+                    // low priority (account sync, one-time cleanups, backups, update checks).
+                    Task(priority: .utility) { await model.runLaunchChores(preferences: preferences) }
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active {
+                    if phase == .active, model.launchSettled {
                         Task {
                             await model.backups.backUpIfDue(app: model)
                             await DownloadCleanup.runIfDue(app: model)
@@ -156,9 +146,11 @@ struct TachiyomiApp: App {
                         }
                         Task { await Social.features?.appBecameActive(app: model) }
                         model.account.appBecameActive(app: model)
+                        model.continueOn.appBecameActive(app: model)
                         Task { await TitleAliases.shared.refresh(database: model.database) }
                     }
                     if phase == .background {
+                        model.continueOn.appEnteredBackground()
                         LibraryUpdater.scheduleBackgroundUpdate(intervalHours: preferences.libraryUpdateInterval)
                         MediaDownloadBackgroundTask.schedule()
                         Task { await model.backups.backUpIfDue(app: model) }

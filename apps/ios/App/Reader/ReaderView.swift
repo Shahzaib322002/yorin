@@ -1,3 +1,4 @@
+import MangaCore
 import MangaData
 import SwiftUI
 
@@ -10,8 +11,8 @@ struct ReaderView: View {
     @Environment(AppModel.self) var app
     @Environment(AppPreferences.self) var preferences
     @Environment(\.dismiss) var dismiss
-    @Environment(\.navigate) private var navigate
-    @Environment(\.palette) private var palette
+    @Environment(\.navigate) var navigate
+    @Environment(\.palette) var palette
     @Environment(\.displayScale) var displayScale
     @State var model: ReaderModel
     @State var position: String?
@@ -19,10 +20,19 @@ struct ReaderView: View {
     @State var showingSettings = false
     @State var showingQuickSettings = false
     @State var showingChapters = false
+    @State var showingShortcuts = false
+    @State var shortcutsPage = ShortcutsPage.main
+    @State var settingsTab = ReaderSettingsTab.reading
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @State var sliderValue = 0.0
     /// While the page slider is held, pages follow it without animating.
     @State var sliderEditing = false
     @State var scroller = StripScroller()
+    /// What the pages were doing when a touch began, and drags on them.
+    @State var touch = ReaderTouchState()
+    /// When the menu last changed, so one tap never shows it and hides it again.
+    @State var menuChange = MenuChangeClock()
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State var autoScroll = ReaderAutoScroll()
     @State private var tapZonesVisible = false
     /// Bumped every time the tap zones are shown, so only the latest showing hides them.
@@ -71,11 +81,13 @@ struct ReaderView: View {
             chapter: openAdjacentChapter
         ) { dismiss() }
         .readerChrome()
+        .background(ReaderTouchProbe(state: touch))
         .toolbar(.hidden, for: .navigationBar, .tabBar)
         .statusBarHidden(!menuVisible)
         .persistentSystemOverlays(menuVisible ? .automatic : .hidden)
         .sheet(isPresented: $showingSettings) {
-            ReaderSettingsSheet(model: model).presentationDetents([.medium, .large]).formSheetSizing()
+            ReaderSettingsSheet(model: model, tab: $settingsTab).presentationDetents([.medium, .large])
+                .formSheetSizing()
         }
         .sheet(isPresented: $showingChapters) {
             ReaderChapterList(model: model) { chapter in
@@ -103,6 +115,9 @@ struct ReaderView: View {
             }
         }
         .readerHandoff(manga: model.manga, chapter: model.currentChapter, page: model.currentPageIndex)
+        .overlay(alignment: .bottom) { PlanNudgeCard(model: model) }
+        // The reading lock asks for the PIN when a chapter opens after the goal is met, never mid-chapter.
+        .readingLock(chapter: model.currentChapter?.id ?? chapterID)
         .task(id: model.toast) {
             guard let toast = model.toast else { return }
             AccessibilityNotification.Announcement(toast).post()
@@ -117,12 +132,34 @@ struct ReaderView: View {
                 }
                 started = true
                 showTapZonesOnOpen()
+                #if DEBUG
+                    // The Reading plan's nudge, from today's real reading (see HabitsDebugSeed).
+                    if ProcessInfo.processInfo.arguments.contains(HabitsDebugSeed.nudgeArgument) {
+                        await HabitPlan.shared.refresh(app: app)
+                        model.nudge = HabitPlan.shared.nudge(for: model.manga)
+                    }
+                    // For screenshots: -uitest-reader-menu / -shortcuts / -interface.
+                    let arguments = ProcessInfo.processInfo.arguments
+                    if arguments.contains("-uitest-reader-menu") || arguments.contains("-uitest-reader-shortcuts") {
+                        menuVisible = true
+                        showingShortcuts = arguments.contains("-uitest-reader-shortcuts")
+                    }
+                    if arguments.contains("-uitest-reader-interface") {
+                        settingsTab = .interface
+                        showingSettings = true
+                    }
+                #endif
             }
         }
         .onChange(of: preferences.defaultReadingMode) { model.defaultReadingModeChanged(preferences) }
         // Pages are decoded at the size they are shown; rotation, padding and mode change it.
         .onChange(of: pageDecodeTarget, initial: true) { _, target in model.setDecodeTarget(target) }
         // Auto-scroll stops whenever something covers the pages.
+        .onChange(of: menuVisible) { _, visible in
+            if !visible {
+                showingShortcuts = false
+            }
+        }
         .onChange(of: menuVisible || showingQuickSettings || showingSettings || showingChapters) { _, covered in
             if covered {
                 autoScroll.pause()
@@ -130,6 +167,7 @@ struct ReaderView: View {
         }
         .modifier(ReaderSession(model: model, app: app, autoScroll: autoScroll))
         .onAppear {
+            wireTouch()
             UIApplication.shared.isIdleTimerDisabled = preferences.keepScreenOn
             autoScroll.strip = scroller
             #if DEBUG
@@ -160,7 +198,7 @@ struct ReaderView: View {
                     .onChange(of: geometry.size, initial: true) { _, size in viewSize = size }
                     // The tap zones as VoiceOver actions: the menu and turning pages.
                     .accessibilityAction(named: menuVisible ? "Hide menu" : "Show menu") {
-                        withAnimation(.easeInOut(duration: 0.2)) { menuVisible.toggle() }
+                        setMenu(!menuVisible)
                     }
                     .accessibilityAction(named: "Next page") { keyStep(1) }
                     .accessibilityAction(named: "Previous page") { keyStep(-1) }
@@ -191,7 +229,11 @@ struct ReaderView: View {
                 pageNumber
             }
             if menuVisible {
-                menu
+                if ReaderSettings.shared.overlayStyle == .minimal {
+                    minimalMenu
+                } else {
+                    menu
+                }
             }
             if showingQuickSettings {
                 VStack {
@@ -209,7 +251,7 @@ struct ReaderView: View {
                 VStack {
                     Spacer()
                     ReaderToast(message: toast)
-                        .padding(.bottom, menuVisible ? 150 : 44)
+                        .padding(.bottom, menuVisible && ReaderSettings.shared.overlayStyle == .regular ? 150 : 44)
                 }
                 .padding(.horizontal, 24)
                 .allowsHitTesting(false)
@@ -241,6 +283,7 @@ struct ReaderView: View {
                 spreads: spreads,
                 invertSpreads: ReaderSettings.shared.invertDoublePages,
                 animated: !sliderEditing,
+                touch: touch,
                 position: $position
             )
         }
@@ -291,19 +334,24 @@ struct ReaderView: View {
         let point = CGPoint(x: location.x / max(size.width, 1), y: location.y / max(size.height, 1))
         let region = navigation.region(at: point, inversion: preferences.invertTapping.inversion)
         let step = TapNavigation.step(for: region, mode: mode)
-        if showingQuickSettings {
+        switch ReaderTapDecision.decide(
+            wasScrolling: touch.wasScrolling,
+            step: step,
+            quickSettingsVisible: showingQuickSettings
+        ) {
+        case .ignore:
+            return
+        case .hideQuickSettings:
             withAnimation(.easeInOut(duration: 0.25)) { showingQuickSettings = false }
-            return
+        case .toggleMenu:
+            setMenu(!menuVisible)
+        case let .navigate(step):
+            // The long strip scrolls three quarters of a screen, as J2K, rather than jumping a page.
+            if mode.isWebtoon, scroller.scroll(forward: step > 0) {
+                return
+            }
+            move(by: step)
         }
-        if step == 0 || menuVisible {
-            withAnimation(.easeInOut(duration: 0.2)) { menuVisible.toggle() }
-            return
-        }
-        // The long strip scrolls three quarters of a screen, as J2K, rather than jumping a page.
-        if mode.isWebtoon, scroller.scroll(forward: step > 0) {
-            return
-        }
-        move(by: step)
     }
 
     // MARK: Tap zones overlay
@@ -362,77 +410,16 @@ struct ReaderView: View {
         }
         .allowsHitTesting(false)
     }
+}
 
-    /// The menu: floating bars on dark frosted glass, so the controls read on white and black
-    /// pages alike, with J2K's controls (chapter buttons, page slider, reading mode, settings).
-    private var menu: some View {
-        let placement = preferences.readerSliderPlacement
-        return VStack(spacing: 0) {
-            topBar
-            Spacer()
-            if placement.isVertical {
-                HStack {
-                    if placement == .right {
-                        Spacer()
-                    }
-                    sideSlider
-                    if placement == .left {
-                        Spacer()
-                    }
-                }
-                .padding(.horizontal, 10)
-                Spacer()
-            }
-            VStack(spacing: 14) {
-                if !placement.isVertical {
-                    bottomSlider
-                }
-                HStack {
-                    Menu {
-                        ForEach(ReadingMode.allCases.filter { $0 != .default }) { mode in
-                            Button(mode.title, systemImage: mode.systemImage) {
-                                Task {
-                                    await model.setReadingMode(mode, app: app, preferences: preferences)
-                                    position = model.items.first { $0.id == position }?.id ?? position
-                                }
-                            }
-                        }
-                    } label: {
-                        ReaderControlLabel(systemImage: model.readingMode.systemImage, title: model.readingMode.title)
-                    }
-                    .accessibilityLabel("Reading mode")
-                    .accessibilityValue(model.readingMode.title)
-                    Spacer()
-                    if preferences.readerShowWebButton, let chapter = model.currentChapter,
-                       let url = model.webURL(for: chapter, app: app) {
-                        ReaderControl(systemImage: "globe", label: "Open in WebView") { navigate(.webView(url)) }
-                        Spacer()
-                    }
-                    ReaderControl(
-                        systemImage: autoScroll.isRunning ? "pause.fill" : "play.fill",
-                        label: autoScroll.isRunning ? "Pause auto-scroll" : "Auto-scroll"
-                    ) { toggleAutoScroll() }
-                    ReaderControl(systemImage: "slider.horizontal.3", label: "Quick settings") { openQuickSettings() }
-                    Button { showingSettings = true } label: {
-                        ReaderControlLabel(systemImage: "gearshape.fill", title: "Settings")
-                    }
-                }
-            }
-            .padding(14)
-            .readerBar()
-            // J2K's reader sheet: swiping the bottom bar up opens the quick settings.
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                if drag.translation.height < -40, abs(drag.translation.height) > abs(drag.translation.width) {
-                    openQuickSettings()
-                }
-            })
-            .padding(.horizontal, 10)
-            .padding(.bottom, 4)
-        }
-        .foregroundStyle(.white)
-        .tint(palette.primary)
-        .environment(\.colorScheme, .dark)
-        .transition(.opacity)
+/// When the reader's menu last changed.
+final class MenuChangeClock {
+    var last: ContinuousClock.Instant?
+}
+
+extension Duration {
+    var inSeconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
     }
 }
 
@@ -440,6 +427,7 @@ extension ReaderView {
     /// Saves the history of the chapter being left, then sends it to the Friends League.
     private func finishAndUpload() async {
         await model.finishReading(app: app)
+        model.shareNowPlaying(app: app, immediately: true)
         await Social.features?.appBecameActive(app: app)
     }
 }
