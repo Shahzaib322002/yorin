@@ -1,0 +1,7 @@
+{"query": "/trending/daily", "works": [
+  {"key": "/works/OL100W", "title": "The Lantern Year", "subtitle": "A Novel", "author_name": ["Ada Example"],
+   "first_publish_year": 2011, "cover_i": 555,
+   "isbn": ["0123456789", "978-0-12-345678-6", "9780123456786"]},
+  {"key": "/works/OL101W", "title": "Untitled Moon", "author_name": []},
+  {"title": ""}
+]}

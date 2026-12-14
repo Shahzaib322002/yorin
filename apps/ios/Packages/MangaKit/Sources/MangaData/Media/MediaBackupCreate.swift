@@ -10,15 +10,35 @@ public struct MediaBackupOptions: Sendable, Equatable {
     public var mediaSourceNames: [Int64: String] = [:]
     /// Media settings from the app's preferences, for `ShioriExtras.settings`.
     public var settings: [BackupSetting] = []
+    /// Novels (7701–7703) and the novel plugin repos go in the backup.
+    public var includeNovels = true
+    /// Every chapter of a novel, not only those with state (read, bookmark, locator, progress or history).
+    public var fullChapterLists = false
+    /// Novel source names by id, for top-level 7703.
+    public var novelSourceNames: [Int64: String] = [:]
+    /// The Binge queue for top-level 7704, in order (the app holds it, not the database).
+    public var queue: [BackupQueueEntry] = []
+    /// The manga source repos for `ShioriExtras.mangaRepos` (the app keeps them in its preferences).
+    public var mangaRepos: [BackupMangaSourceRepo] = []
 
     public init(
         fullEpisodeLists: Bool = false,
         mediaSourceNames: [Int64: String] = [:],
-        settings: [BackupSetting] = []
+        settings: [BackupSetting] = [],
+        includeNovels: Bool = true,
+        fullChapterLists: Bool = false,
+        novelSourceNames: [Int64: String] = [:],
+        queue: [BackupQueueEntry] = [],
+        mangaRepos: [BackupMangaSourceRepo] = []
     ) {
         self.fullEpisodeLists = fullEpisodeLists
         self.mediaSourceNames = mediaSourceNames
         self.settings = settings
+        self.includeNovels = includeNovels
+        self.fullChapterLists = fullChapterLists
+        self.novelSourceNames = novelSourceNames
+        self.queue = queue
+        self.mangaRepos = mangaRepos
     }
 }
 
@@ -61,6 +81,10 @@ extension AppDatabase {
         backup.animeSources = sourceIDs.sorted().map {
             BackupAnimeSource(name: options.mediaSourceNames[$0] ?? "", sourceID: $0)
         }
+        if options.includeNovels {
+            try addNovels(to: &backup, options: options, db: db)
+        }
+        backup.queue = options.queue
         backup.extras = try backupExtras(options: options, db: db)
     }
 
@@ -112,12 +136,16 @@ extension AppDatabase {
                 BackupAnimeSource(name: options.mediaSourceNames[sourceID] ?? "", sourceID: sourceID)
             ))
         }
+        if options.includeNovels {
+            try streamNovels(options: options, pageSize: pageSize, db: db, emit: emit)
+        }
+        try options.queue.forEach { try emit(BackupTopLevel.queue($0)) }
         if let extras = try backupExtras(options: options, db: db) {
             try emit(BackupTopLevel.extras(extras))
         }
     }
 
-    /// Stremio add-ons, media repos and settings, or nil when there are none.
+    /// Stremio add-ons, media, novel and manga repos and settings, or nil when there are none.
     private static func backupExtras(options: MediaBackupOptions, db: Database) throws -> ShioriExtras? {
         let extras = try ShioriExtras(
             stremioAddons: StremioAddonRecord.order(StremioAddonRecord.CodingKeys.position).fetchAll(db).map {
@@ -132,7 +160,9 @@ extension AppDatabase {
             mediaSourceRepos: MediaSourceRepoRecord.order(MediaSourceRepoRecord.CodingKeys.url).fetchAll(db).map {
                 BackupMediaSourceRepo(url: $0.url, name: $0.name, kind: $0.kind, signingKey: $0.signingKey)
             },
-            settings: options.settings
+            settings: options.settings,
+            novelRepos: options.includeNovels ? novelRepos(db: db) : [],
+            mangaRepos: options.mangaRepos
         )
         return extras.isEmpty ? nil : extras
     }

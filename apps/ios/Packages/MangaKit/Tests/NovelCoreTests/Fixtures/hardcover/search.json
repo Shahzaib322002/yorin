@@ -1,0 +1,7 @@
+{"found": 2, "hits": [
+  {"document": {"id": "77", "title": "The Lantern Year", "slug": "the-lantern-year", "release_year": 2019,
+    "author_names": ["Ada Example"], "isbns": ["123456789X", "9781234567897"],
+    "image": {"url": "https://assets.example/c.jpg"}, "description": "A year of lanterns."}},
+  {"document": {"id": 78, "title": "Untitled Moon"}},
+  {"document": {"id": "x", "title": "Bad"}}
+]}

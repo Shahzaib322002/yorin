@@ -58,6 +58,8 @@ public enum Schema {
         TitleAliasSchema.register(in: &migrator)
         // Not in J2K: Yorin account cloud sync's known server rows and category tombstones (`CloudSyncSchema`).
         CloudSyncSchema.register(in: &migrator)
+        // Not in J2K: novels, light novels and books in their own `novel_*` tables (`NovelSchema`).
+        NovelSchema.register(in: &migrator)
         return migrator
     }
 

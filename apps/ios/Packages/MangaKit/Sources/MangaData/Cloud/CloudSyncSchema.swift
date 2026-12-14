@@ -36,8 +36,10 @@ enum CloudSyncSchema {
                 PRIMARY KEY(kind, name)
             ) WITHOUT ROWID;
             """)
-            for (table, kind) in [("categories", CloudKeys.mangaCategoryKind),
-                                  ("media_category", CloudKeys.mediaCategoryKind)] {
+            for (table, kind) in [
+                ("categories", CloudKeys.mangaCategoryKind),
+                ("media_category", CloudKeys.mediaCategoryKind),
+            ] {
                 try db.execute(sql: tombstoneTrigger(
                     "cloud_\(table)_delete",
                     "AFTER DELETE ON \(table)",
@@ -54,7 +56,7 @@ enum CloudSyncSchema {
         }
     }
 
-    private static func tombstoneTrigger(_ name: String, _ event: String, kind: String, when: String?) -> String {
+    static func tombstoneTrigger(_ name: String, _ event: String, kind: String, when: String?) -> String {
         let condition = [SyncSchema.active, when].compactMap(\.self).joined(separator: " AND ")
         let now = SyncSchema.now
         return """

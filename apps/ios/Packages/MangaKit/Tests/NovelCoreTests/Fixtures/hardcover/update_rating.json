@@ -1,0 +1,3 @@
+{"update_user_book":{"error":null,"user_book":{"id":900,"status_id":2,"rating":4,
+ "book":{"id":77,"title":"T"},"edition":{"pages":400},
+ "user_book_reads":[{"id":5,"started_at":"2026-10-01","progress_pages":100}]}}}

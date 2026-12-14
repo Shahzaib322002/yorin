@@ -47,8 +47,14 @@ struct UnifiedSearchTests {
         #expect(UnifiedSearch.section(forCatalogType: "series") == .shows)
         #expect(UnifiedSearch.section(forCatalogType: "anime") == .anime)
         #expect(UnifiedSearch.section(forCatalogType: "other") == nil)
-        #expect(UnifiedSearch.Section.allCases.map(\.title) == ["In your library", "Movies", "TV shows", "Anime",
-                                                                "Manga"])
+        #expect(UnifiedSearch.Section.allCases.map(\.title) == [
+            "In your library",
+            "Movies",
+            "TV shows",
+            "Anime",
+            "Manga",
+            "Books",
+        ])
     }
 
     @Test func libraryMatching() {
@@ -240,7 +246,8 @@ struct SubtitleCatTests {
     @Test func queriesAndURLs() {
         #expect(SubtitleCat.query(title: " Breaking Bad ", season: 1, episode: 5) == "Breaking Bad S01E05")
         #expect(SubtitleCat.query(title: "Inception", season: nil, episode: nil) == "Inception")
-        #expect(SubtitleCat.searchURL("Tom & Jerry") == "https://www.subtitlecat.com/index.php?search=Tom%20%26%20Jerry")
+        #expect(SubtitleCat
+            .searchURL("Tom & Jerry") == "https://www.subtitlecat.com/index.php?search=Tom%20%26%20Jerry")
     }
 
     @Test func parsesSearchResults() {

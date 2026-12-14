@@ -259,6 +259,13 @@ struct ChallengeTests {
         #expect(CloudflareChallenge.isChallenge(response(403, "cloudflare-nginx")))
         #expect(!CloudflareChallenge.isChallenge(response(404, "cloudflare")))
         #expect(!CloudflareChallenge.isChallenge(response(503, "nginx")))
+        let block = Data("<title>Attention Required! | Cloudflare</title><h1>Sorry, you have been blocked</h1>".utf8)
+        #expect(CloudflareChallenge.isChallenge(response(403, "cloudflare")))
+        #expect(!CloudflareChallenge.isChallenge(response(403, "cloudflare"), body: block))
+        #expect(CloudflareChallenge.isChallenge(
+            response(403, "cloudflare"),
+            body: Data("<title>Just a moment...</title>".utf8)
+        ))
     }
 
     @Test func solvesOnceThenRetries() async throws {

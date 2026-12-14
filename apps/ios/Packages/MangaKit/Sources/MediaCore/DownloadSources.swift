@@ -89,4 +89,69 @@ public enum DownloadSources {
         }
         return trimmed.trimmingCharacters(in: .whitespaces).lowercased()
     }
+
+    /// The order a download tries its streams in. `web` arrives ranked best first and `debrid` in the services'
+    /// order (TorBox offers, then Real-Debrid). `.standard` is the order downloads have always used: the
+    /// remembered source's streams first across both kinds, then the rest. The batch rules ignore the remembered
+    /// source — the rule was picked for the whole batch — and rank the debrid links by quality closeness, which
+    /// `.standard` never did.
+    public static func ordered(
+        web: [MediaStream],
+        debrid: [MediaStream],
+        remembered: String?,
+        rule: DownloadSourceRule,
+        quality: Int?
+    ) -> [MediaStream] {
+        switch rule {
+        case .standard:
+            return preferring(remembered, web + debrid)
+        case .debridFirst:
+            return rankedDebrid(debrid, quality: quality) + web.filter(isDownloadable)
+        case .webFirst:
+            return web.filter(isDownloadable) + rankedDebrid(debrid, quality: quality)
+        }
+    }
+
+    /// Cached debrid links closest to the download quality first; ties keep the services' order.
+    private static func rankedDebrid(_ debrid: [MediaStream], quality: Int?) -> [MediaStream] {
+        debrid.filter(isDownloadable)
+            .enumerated()
+            .sorted { a, b in
+                let keyA = StreamRanker.qualityKey(a.element.quality, preferred: quality)
+                let keyB = StreamRanker.qualityKey(b.element.quality, preferred: quality)
+                return keyA == keyB ? a.offset < b.offset : keyA.lexicographicallyPrecedes(keyB)
+            }
+            .map(\.element)
+    }
+}
+
+/// Which streams a download tries first. Downloads queued one by one use `.standard`; a catalog bulk download
+/// picks one rule for the whole batch (stored on each item as the raw value).
+public enum DownloadSourceRule: String, CaseIterable, Sendable {
+    /// The title's remembered "Download from…" source first, then ranked web streams, then cached debrid.
+    case standard
+    /// Cached TorBox / Real-Debrid links first (closest to the download quality), web streams as failover.
+    case debridFirst
+    /// Ranked web streams first, cached debrid as failover.
+    case webFirst
+
+    public var title: String {
+        switch self {
+        case .standard: "Remembered source first"
+        case .debridFirst: "Cached debrid first"
+        case .webFirst: "Web streams first"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .standard:
+            "Each title's remembered download source, then web streams, then TorBox / Real-Debrid."
+        case .debridFirst:
+            "TorBox / Real-Debrid cached links first, web streams only if those fail. "
+                + "Titles with no cached torrent fall back to web streams; torrent-only titles fail and are counted."
+        case .webFirst:
+            "Web streams first, TorBox / Real-Debrid cached links only if those fail."
+        }
+    }
 }

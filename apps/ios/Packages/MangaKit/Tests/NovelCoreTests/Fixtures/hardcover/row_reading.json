@@ -1,0 +1,4 @@
+{"id":900,"status_id":2,"rating":3.5,"updated_at":"2026-11-02T10:20:30.000000+00:00",
+ "book":{"id":77,"slug":"the-lantern-year","title":"The Lantern Year","pages":300,"image":{"url":"https://assets.example/c.jpg"}},
+ "edition":{"pages":400},
+ "user_book_reads":[{"id":5,"started_at":"2026-10-01","progress_pages":100}]}

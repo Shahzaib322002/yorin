@@ -10,6 +10,8 @@ public enum UnifiedSearch {
         case shows
         case anime
         case manga
+        /// Books and light novels of the catalogues (Open Library, Google Books, AniList), when Novels is on.
+        case books
 
         public var id: String {
             rawValue
@@ -22,6 +24,7 @@ public enum UnifiedSearch {
             case .shows: "TV shows"
             case .anime: "Anime"
             case .manga: "Manga"
+            case .books: "Books"
             }
         }
     }

@@ -311,6 +311,7 @@ struct CloudLocalReader {
         for (table, changes, kind) in [
             ("categories", "sync_changes", CloudKeys.mangaCategoryKind),
             ("media_category", "media_sync_changes", CloudKeys.mediaCategoryKind),
+            ("novel_category", "novel_sync_changes", CloudKeys.novelCategoryKind),
         ] {
             let live = try Row.fetchAll(db, sql: """
             SELECT c.name, c.sort,
@@ -323,7 +324,11 @@ struct CloudLocalReader {
                 add(CloudRow(
                     table: .categories,
                     categoryKey: CloudKeys.category(kind: kind, name: name),
-                    data: ["name": .string(name), "order": .number(Double(row["sort"] as Int? ?? 0)), "kind": .string(kind)],
+                    data: [
+                        "name": .string(name),
+                        "order": .number(Double(row["sort"] as Int? ?? 0)),
+                        "kind": .string(kind),
+                    ],
                     updatedAt: row["stamp"] ?? 0
                 ))
             }
@@ -350,11 +355,18 @@ struct CloudLocalReader {
         case .categories:
             return categories[incoming.categoryKey]
         case .library:
+            if let novel = CloudKeys.parseNovel(incoming.itemKey) {
+                return try novelLibrary(source: novel.source, url: novel.url).first
+            }
             guard let item = CloudKeys.parseItem(incoming.itemKey) else { return nil }
             return item.manga
                 ? try mangaLibrary(source: item.source, url: item.url).first
                 : try mediaLibrary(source: item.source, url: item.url).first
         case .progress:
+            if let novel = CloudKeys.parseNovel(incoming.itemKey) {
+                guard let id = try novelID(source: novel.source, url: novel.url) else { return nil }
+                return try novelProgress(novelID: id).first { $0.unitKey == incoming.unitKey }
+            }
             guard let item = CloudKeys.parseItem(incoming.itemKey) else { return nil }
             if item.manga {
                 guard let id = try mangaID(source: item.source, url: item.url) else { return nil }

@@ -1,0 +1,6 @@
+{"data": {"Page": {"media": [
+  {"id": 321, "title": {"userPreferred": "Moon Letters", "romaji": "Tsuki no Tegami", "english": null},
+   "coverImage": {"large": "https://anilist.example/c/321.jpg"}, "description": "Letters <br>to the moon.", "startDate": {"year": 2018}, "format": "NOVEL"},
+  {"id": 0, "title": {"userPreferred": "Bad"}},
+  {"id": 322, "title": {"userPreferred": null, "romaji": null, "english": null}}
+]}}}

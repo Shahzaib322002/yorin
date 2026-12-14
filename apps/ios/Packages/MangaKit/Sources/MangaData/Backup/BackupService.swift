@@ -17,6 +17,17 @@ public struct RestoreResult: Equatable, Sendable {
     public var mediaSources: [Int64: String] = [:]
     /// Media settings from `ShioriExtras`, for the app to apply to its preferences.
     public var settings: [BackupSetting] = []
+    public var novelsRestored = 0
+    public var novelChaptersAdded = 0
+    public var novelCategoriesCreated = 0
+    public var novelReposAdded = 0
+    /// Novel sources in the backup, by ID, with the name the backup gives them.
+    public var novelSources: [Int64: String] = [:]
+    /// The backup's Binge queue (7704), for the app to merge into its own (`BackupQueueEntry.merged`).
+    public var queue: [BackupQueueEntry] = []
+    /// The backup's manga source repos (`ShioriExtras` 7), for the app to merge into its lists
+    /// (`BackupMangaSourceRepo.toRestore`).
+    public var mangaRepos: [BackupMangaSourceRepo] = []
 }
 
 public enum BackupError: Error, Equatable, LocalizedError {
@@ -92,7 +103,7 @@ public extension AppDatabase {
     /// `BackupRestorer`: categories by name, manga by source and URL, chapter state, history
     /// (latest read wins) and tracking.
     @discardableResult
-    func restore(_ backup: Backup, now: Millis = .now) async throws -> RestoreResult {
+    func restore(_ backup: Backup, now: Millis = .now, includeNovels: Bool = true) async throws -> RestoreResult {
         try await writer.write { db in
             var result = RestoreResult()
             for source in backup.sources {
@@ -112,7 +123,12 @@ public extension AppDatabase {
                     result.errors.append("\(entry.title): \(error.localizedDescription)")
                 }
             }
+            result.queue = backup.queue
+            result.mangaRepos = backup.extras?.mangaRepos ?? []
             try Self.restoreMedia(backup, now: now, db: db, result: &result)
+            if includeNovels {
+                try Self.restoreNovels(backup, now: now, db: db, result: &result)
+            }
             return result
         }
     }

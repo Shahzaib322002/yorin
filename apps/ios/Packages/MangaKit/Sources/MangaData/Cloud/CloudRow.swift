@@ -46,7 +46,11 @@ public enum CloudJSON: Hashable, Sendable, Codable {
     }
 
     public var string: String? {
-        if case let .string(value) = self { value } else { nil }
+        if case let .string(value) = self {
+            value
+        } else {
+            nil
+        }
     }
 
     public var double: Double? {
@@ -62,15 +66,27 @@ public enum CloudJSON: Hashable, Sendable, Codable {
     }
 
     public var bool: Bool? {
-        if case let .bool(value) = self { value } else { nil }
+        if case let .bool(value) = self {
+            value
+        } else {
+            nil
+        }
     }
 
     public var object: [String: CloudJSON]? {
-        if case let .object(value) = self { value } else { nil }
+        if case let .object(value) = self {
+            value
+        } else {
+            nil
+        }
     }
 
     public var array: [CloudJSON]? {
-        if case let .array(value) = self { value } else { nil }
+        if case let .array(value) = self {
+            value
+        } else {
+            nil
+        }
     }
 
     public subscript(key: String) -> CloudJSON? {
@@ -92,13 +108,13 @@ public enum CloudTable: String, Sendable, Codable, CaseIterable {
 /// tombstone.
 public struct CloudRow: Hashable, Sendable {
     public var table: CloudTable
-    /// `manga:<sourceId>:<url>` or `media:<sourceId>:<url>` (library and progress).
+    /// `manga:<sourceId>:<url>`, `media:<sourceId>:<url>` or `novel:<sourceId>:<url>` (library and progress).
     public var itemKey: String
-    /// `ch:<url>` or `ep:<season>:<number>` (progress only).
+    /// `ch:<url>` (manga and novel chapters) or `ep:<season>:<number>` (progress only).
     public var unitKey: String
     /// `<kind>:<lowercased name>` (categories only).
     public var categoryKey: String
-    /// `manga`, `anime`, `movie` or `tv` (library only).
+    /// `manga`, `anime`, `movie`, `tv` or `novel` (library only).
     public var kind: String?
     public var data: [String: CloudJSON]
     public var updatedAt: Millis
@@ -152,9 +168,15 @@ public struct CloudRow: Hashable, Sendable {
             deleted: json["deleted"]?.bool ?? false
         )
         switch table {
-        case .library: if itemKey.isEmpty { return nil }
-        case .progress: if itemKey.isEmpty || unitKey.isEmpty { return nil }
-        case .categories: if categoryKey.isEmpty { return nil }
+        case .library: if itemKey.isEmpty {
+                return nil
+            }
+        case .progress: if itemKey.isEmpty || unitKey.isEmpty {
+                return nil
+            }
+        case .categories: if categoryKey.isEmpty {
+                return nil
+            }
         }
     }
 
@@ -290,6 +312,17 @@ public enum CloudKeys {
         "media:\(source):\(url)"
     }
 
+    public static func novel(source: Int64, url: String) -> String {
+        "novel:\(source):\(url)"
+    }
+
+    /// A novel item key's source id and URL (which may itself hold colons, `sha256:<hex>` for a local book).
+    public static func parseNovel(_ key: String) -> (source: Int64, url: String)? {
+        let parts = key.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "novel", let source = Int64(parts[1]) else { return nil }
+        return (source, String(parts[2]))
+    }
+
     public static func chapter(url: String) -> String {
         "ch:\(url)"
     }
@@ -357,4 +390,5 @@ public enum CloudKeys {
     /// The kind media categories use in their keys: one set covers anime, movies and TV here.
     public static let mediaCategoryKind = "anime"
     public static let mangaCategoryKind = "manga"
+    public static let novelCategoryKind = "novel"
 }

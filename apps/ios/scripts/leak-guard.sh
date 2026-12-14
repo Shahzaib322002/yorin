@@ -29,10 +29,21 @@ plist="$target/Info.plist"
 
 # 1. Info.plist: the plain build's identity, no Friends keys.
 value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null || true; }
-[ "$(value ShioriUpdateAsset)" = "Yorin.ipa" ] || fail "ShioriUpdateAsset is '$(value ShioriUpdateAsset)', want Yorin.ipa"
-[ "$(value CFBundleIdentifier)" = "app.yorin.ios" ] || fail "CFBundleIdentifier is '$(value CFBundleIdentifier)', want app.yorin.ios"
-[ "$(value ShioriLegacyName)" = "Shiori" ] || fail "ShioriLegacyName is '$(value ShioriLegacyName)', want Shiori"
-[ "$(value CFBundleDisplayName)" = "Yorin" ] || fail "CFBundleDisplayName is '$(value CFBundleDisplayName)', want Yorin"
+# The Apple TV build (app.yorin.tv, docs/apple-tv.md) is a plain build too: same checks, its own identity.
+if [ "$(value CFBundleIdentifier)" = "app.yorin.tv" ]; then
+  want_asset="Yorin-tvOS.ipa"; want_id="app.yorin.tv"; want_legacy=""
+elif [ "$(value CFBundleIdentifier)" = "app.yorin.ios.nightly" ]; then
+  # Yorin Nightly (docs/nightly.md) is the plain app under its own name.
+  want_asset="YorinNightly.ipa"; want_id="app.yorin.ios.nightly"; want_legacy="Shiori"
+else
+  want_asset="Yorin.ipa"; want_id="app.yorin.ios"; want_legacy="Shiori"
+fi
+[ "$(value ShioriUpdateAsset)" = "$want_asset" ] || fail "ShioriUpdateAsset is '$(value ShioriUpdateAsset)', want $want_asset"
+[ "$(value CFBundleIdentifier)" = "$want_id" ] || fail "CFBundleIdentifier is '$(value CFBundleIdentifier)', want $want_id"
+[ "$(value ShioriLegacyName)" = "$want_legacy" ] || fail "ShioriLegacyName is '$(value ShioriLegacyName)', want '$want_legacy'"
+want_name="Yorin"
+[ "$want_id" != "app.yorin.ios.nightly" ] || want_name="Yorin Nightly"
+[ "$(value CFBundleDisplayName)" = "$want_name" ] || fail "CFBundleDisplayName is '$(value CFBundleDisplayName)', want $want_name"
 for key in FriendsSupabaseURL FriendsSupabaseKey UIAppFonts; do
   [ -z "$(value "$key")" ] || fail "Info.plist has $key"
 done

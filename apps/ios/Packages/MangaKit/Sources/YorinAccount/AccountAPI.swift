@@ -189,7 +189,10 @@ public actor AccountAPI {
         authorized: Bool,
         retry: Bool = true
     ) async throws -> Data {
-        var components = URLComponents(url: config.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        var components = URLComponents(
+            url: config.baseURL.appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        )!
         if !query.isEmpty {
             components.queryItems = query
         }
@@ -456,6 +459,59 @@ public actor AccountAPI {
             authorized: true
         )
         return try Int(json(data).double ?? 0)
+    }
+
+    /// `sync_push` of setup rows only (at most 2000). A server without setup sync ignores them, so the engine pushes
+    /// only after a pull that carried `setup`.
+    public func pushSetup(_ rows: [SetupRow]) async throws {
+        precondition(rows.count <= CloudSyncEngine.maxPushRows, "sync_push takes at most 2000 rows")
+        _ = try await send(
+            "rest/v1/rpc/sync_push",
+            method: "POST",
+            body: ["p_changes": .object(["setup": .array(rows.map { .object($0.json) })])],
+            authorized: true
+        )
+    }
+
+    /// One page of `setup_pull` after `cursor`: only `setup` rows, paged like `sync_pull`.
+    public func setupPull(cursor: Int64, limit: Int) async throws -> CloudPullPage {
+        let data = try await send(
+            "rest/v1/rpc/setup_pull",
+            method: "POST",
+            body: ["p_cursor": .number(Double(cursor)), "p_limit": .number(Double(limit))],
+            authorized: true
+        )
+        return try CloudPullPage(json: json(data))
+    }
+
+    // MARK: Continue on
+
+    /// Writes this device's now-playing row (`now_playing_set`); the server stamps `at`.
+    public func nowPlayingSet(device: String, record: NowPlayingRecord) async throws {
+        _ = try await send(
+            "rest/v1/rpc/now_playing_set",
+            method: "POST",
+            body: ["p_device": .string(device), "p_data": record.dataJSON],
+            authorized: true
+        )
+    }
+
+    /// Deletes this device's now-playing row.
+    public func nowPlayingClear(device: String) async throws {
+        _ = try await send(
+            "rest/v1/rpc/now_playing_clear",
+            method: "POST",
+            body: ["p_device": .string(device)],
+            authorized: true
+        )
+    }
+
+    /// Every device's row (own-only by RLS).
+    public func nowPlaying() async throws -> [NowPlayingRow] {
+        let data = try await send("rest/v1/now_playing", query: [
+            URLQueryItem(name: "select", value: "device_id,data,at"),
+        ], authorized: true)
+        return try (json(data).array ?? []).compactMap { $0.object.flatMap(NowPlayingRow.init(rest:)) }
     }
 
     // MARK: Closed beta

@@ -1,7 +1,7 @@
 import XCTest
 
-/// Drives the real app against the live extension repository and source: install Mangahere,
-/// browse it, open a manga, add it to the library, then check the library. Needs the network,
+/// Drives the real app against the live extension repository and source: install Mangahere from Get more in
+/// Browse, browse it, open a manga, add it to the library, then check the library. Needs the network,
 /// so it is a separate target run by hand, like the live extension tests.
 final class BrowseFlowUITests: XCTestCase {
     private var shots: URL? {
@@ -25,17 +25,18 @@ final class BrowseFlowUITests: XCTestCase {
         app.launchArguments = ["-uitest-reset"]
         app.launch()
 
+        // Browse opens on the mode's sources; the repository's sources wait under Get more.
         app.tabBars.buttons["Browse"].tap()
         snapshot(app, "01-browse-empty")
-        app.buttons["Extensions"].firstMatch.tap()
 
         let install = app.buttons["Install"].firstMatch
         XCTAssertTrue(install.waitForExistence(timeout: 30), "The repository index did not load")
-        snapshot(app, "02-extensions")
+        snapshot(app, "02-get-more")
         install.tap()
-        XCTAssertTrue(app.buttons["Uninstall"].firstMatch.waitForExistence(timeout: 30), "Install did not finish")
-        app.buttons["Done"].tap()
 
+        // Installed, the source joins the list under its language header.
+        let header = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'English'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 60), "Install did not finish")
         let source = app.staticTexts["Mangahere"].firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         snapshot(app, "03-browse-sources")

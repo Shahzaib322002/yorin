@@ -106,6 +106,19 @@ def build_source(variant, releases):
     }
 
 
+def keep_other_apps(source, path):
+    """Keeps the apps of an existing source file whose bundle ID this generator doesn't write (Yorin Nightly is
+    listed in yorin.json by tools/nightly/publish.sh), after the ones it writes."""
+    if not path.exists():
+        return
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8")).get("apps", [])
+    except (ValueError, AttributeError):
+        return
+    written = {app["bundleIdentifier"] for app in source["apps"]}
+    source["apps"] += [app for app in existing if app.get("bundleIdentifier") not in written]
+
+
 def fetch_release(tag):
     result = subprocess.run(
         ["gh", "release", "view", tag, "--repo", REPO, "--json", GH_FIELDS],
@@ -126,6 +139,7 @@ def write_sources(releases, out_dir, icon_source=ICON_SOURCE):
         if source is None:
             continue
         path = out_dir / f"{variant[0]}.json"
+        keep_other_apps(source, path)
         path.write_text(json.dumps(source, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         written.append(path.name)
     if icon_source and Path(icon_source).exists():

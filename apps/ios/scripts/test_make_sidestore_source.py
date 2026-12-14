@@ -83,6 +83,17 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(data["apps"][0]["versions"][0]["size"], 100)
             self.assertEqual((out / "yorin-icon.png").read_bytes(), b"png")
 
+    def test_keeps_apps_it_does_not_write_such_as_the_nightly(self):
+        nightly = {"name": "Yorin Nightly", "bundleIdentifier": "app.yorin.ios.nightly", "versions": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "yorin.json").write_text(json.dumps({"apps": [{"bundleIdentifier": "app.yorin.ios"}, nightly]}))
+            m.write_sources([RELEASE], out, icon_source=None)
+            apps = json.loads((out / "yorin.json").read_text())["apps"]
+            self.assertEqual([a["bundleIdentifier"] for a in apps], ["app.yorin.ios", "app.yorin.ios.nightly"])
+            self.assertEqual(apps[1], nightly)
+            self.assertEqual(len(apps[0]["versions"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,16 +26,24 @@ xcodegen=$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)
 "$xcodegen" generate --quiet
 
 for scheme in "${schemes[@]}"; do
+  overrides=()
   case "$scheme" in
     Yorin) asset=Yorin.ipa product=Yorin.app bundle=app.yorin.ios ;;
     YorinFriends) asset=Yorin-Friends.ipa product=YorinFriends.app bundle=app.yorin.ios.friends ;;
+    YorinNightly)
+      : "${YORIN_NIGHTLY_VERSION:?set YORIN_NIGHTLY_VERSION (marketing version)}"
+      : "${YORIN_NIGHTLY_BUILD:?set YORIN_NIGHTLY_BUILD (build number, yyMMddNN)}"
+      : "${YORIN_NIGHTLY_LABEL:?set YORIN_NIGHTLY_LABEL (full nightly version)}"
+      asset=YorinNightly.ipa product=YorinNightly.app bundle=app.yorin.ios.nightly
+      overrides=("MARKETING_VERSION=$YORIN_NIGHTLY_VERSION" "CURRENT_PROJECT_VERSION=$YORIN_NIGHTLY_BUILD"
+        "YORIN_NIGHTLY_LABEL=$YORIN_NIGHTLY_LABEL") ;;
     *) echo "unknown scheme $scheme" >&2; exit 2 ;;
   esac
   dd="${DD_PREFIX:-/tmp/dd-release}-$scheme"
   echo "== $scheme -> $asset, $bundle.ipa"
   xcodebuild -project Tachiyomi.xcodeproj -scheme "$scheme" -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath "$dd" \
-    CODE_SIGNING_ALLOWED=NO build -quiet
+    CODE_SIGNING_ALLOWED=NO ${overrides[@]+"${overrides[@]}"} build -quiet
   stage="$(mktemp -d)"
   mkdir -p "$stage/Payload"
   cp -R "$dd/Build/Products/Release-iphoneos/$product" "$stage/Payload/"
@@ -43,7 +51,7 @@ for scheme in "${schemes[@]}"; do
   (cd "$stage" && zip -qry "$out/$asset" Payload)
   rm -rf "$stage"
   cp "$out/$asset" "$out/$bundle.ipa"
-  if [ "$scheme" = Yorin ]; then
+  if [ "$scheme" = Yorin ] || [ "$scheme" = YorinNightly ]; then
     scripts/leak-guard.sh "$out/$asset"
   fi
 done

@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: app.yorin
   deploymentTarget:
     iOS: "17.0"
+    tvOS: "17.0"
   createIntermediateGroups: true
   groupSortPosition: top
 
@@ -41,6 +42,14 @@ targetTemplates:
       - path: App/Player/PlayerFixtures
         type: folder
         buildPhase: resources
+      # The Novels reader (shared/novel-reader/dist: reader.html, novel-reader.js and .css), served to the web view by
+      # the `yorin-book://` scheme handler, and its fonts (Newsreader and Atkinson Hyperlegible, SIL OFL 1.1).
+      - path: ../../shared/novel-reader/dist
+        type: folder
+        buildPhase: resources
+      - path: Resources/NovelFonts
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: MangaKit
         product: MangaCore
@@ -58,6 +67,10 @@ targetTemplates:
         product: MediaCore
       - package: MangaKit
         product: MediaRuntime
+      - package: MangaKit
+        product: NovelCore
+      - package: MangaKit
+        product: NovelRuntime
       # Optional Yorin accounts and cloud sync, in both builds (not social code: App/Account, not App/Friends).
       - package: MangaKit
         product: YorinAccount
@@ -93,12 +106,18 @@ targetTemplates:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         # Shared with the Android app's versionCode/versionName; bump with scripts/bump-ios-build.sh.
-        CURRENT_PROJECT_VERSION: 73
-        MARKETING_VERSION: "0.22.11"
+        CURRENT_PROJECT_VERSION: 82
+        MARKETING_VERSION: "0.22.20"
         # The home screen name since build 52: Yorin, or Yorin Friends (SocialApp). Brand.name
         # follows it.
         YORIN_DISPLAY_NAME: Yorin
         INFOPLIST_KEY_CFBundleDisplayName: $(YORIN_DISPLAY_NAME)
+        # Per target (Brand reads them from the Info.plist): where the update check looks, the SideStore source
+        # file (empty: named after the update asset), the URL scheme, and Yorin Nightly's version label.
+        YORIN_UPDATE_REPO: yorinapp/yorin-ios
+        YORIN_SIDESTORE_SOURCE: ""
+        YORIN_URL_SCHEME: yorin
+        YORIN_NIGHTLY_LABEL: ""
 
   # The plain app (target Yorin): no social code. App/Friends, the Cards pack, Friends.xcconfig
   # and the Friends Info.plist keys belong to SocialApp only.
@@ -110,7 +129,7 @@ targetTemplates:
       Release: Config/Plain.xcconfig
     sources:
       - path: App
-        excludes: [Info.plist, Player/PlayerFixtures, Friends, Widgets/Extension]
+        excludes: [Info.plist, Player/PlayerFixtures, Friends, TV, Widgets/Extension]
 
   # The Friends build (target YorinFriends): ReaderApp plus social, compiled in
   # with SHIORI_SOCIAL (Social.make() in TachiyomiApp.swift picks FriendsSocialFeatures).
@@ -122,7 +141,7 @@ targetTemplates:
       Release: Config/Friends.xcconfig
     sources:
       - path: App
-        excludes: [Info.plist, Player/PlayerFixtures, Widgets/Extension]
+        excludes: [Info.plist, Player/PlayerFixtures, TV, Widgets/Extension]
       # Shiori Cards' asset pack (tools/cards/placeholder-gen/install-pack.sh), as a folder reference:
       # the app reads ShioriCards/manifest.json, so a new pack needs no code change.
       - path: Resources/ShioriCards
@@ -182,8 +201,28 @@ targets:
         INFOPLIST_FILE: App/Widgets/Extension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "0.22.11"
-        CURRENT_PROJECT_VERSION: 73
+        MARKETING_VERSION: "0.22.20"
+        CURRENT_PROJECT_VERSION: 82
+
+  # Yorin Nightly (docs/nightly.md): the plain app, same sources as Yorin, for testers. Its own bundle ID, name, icon,
+  # URL scheme (so yorin:// links still open Yorin) and update repo; no Friends. scripts/build-ipas.sh YorinNightly
+  # sets MARKETING_VERSION, CURRENT_PROJECT_VERSION (yyMMddNN) and YORIN_NIGHTLY_LABEL from YORIN_NIGHTLY_VERSION,
+  # YORIN_NIGHTLY_BUILD and YORIN_NIGHTLY_LABEL.
+  YorinNightly:
+    templates: [PlainApp]
+    settings:
+      base:
+        PRODUCT_NAME: YorinNightly
+        PRODUCT_BUNDLE_IDENTIFIER: app.yorin.ios.nightly
+        YORIN_DISPLAY_NAME: Yorin Nightly
+        SHIORI_LEGACY_NAME: Shiori
+        ASSETCATALOG_COMPILER_APPICON_NAME: NightlyIcon
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) YORIN_NIGHTLY
+        SHIORI_UPDATE_ASSET: YorinNightly.ipa
+        YORIN_UPDATE_REPO: yorinapp/yorin-nightly
+        YORIN_SIDESTORE_SOURCE: yorin
+        YORIN_URL_SCHEME: yorin-nightly
+        YORIN_NIGHTLY_LABEL: dev
 
   # Yorin Friends: Yorin plus social. Its own bundle ID, so it installs next to Yorin.
   YorinFriends:
@@ -198,6 +237,131 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: YorinIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "ShioriIcon AppIcon AppIconLight AppIconBlue AppIconClassic"
         SHIORI_UPDATE_ASSET: Yorin-Friends.ipa
+
+  # Yorin for Apple TV (docs/apple-tv.md): plain only, no Friends and no App/Friends. Its own bundle ID (frozen,
+  # YOR-7). Sources are App/TV plus the shared, platform-neutral files of App picked by explicit path, so every
+  # iOS-only file stays out by default. Not linked yet: MPVKit (its 1.1.0 binaries do have tvOS slices, so the
+  # player step can add it), SMBClient and TorrentCore (no tvOS slice).
+  YorinTV:
+    type: application
+    platform: tvOS
+    configFiles:
+      Debug: Config/Plain.xcconfig
+      Release: Config/Plain.xcconfig
+    sources:
+      - path: App/TV
+      # Shared with the iOS app (platform-neutral, Foundation only): the brand colours and name, and the catalog
+      # clients (AniList browse, AniList and TMDB show details) the TV screens read.
+      - path: App/Theme/Brand.swift
+      - path: App/Media/Discover/AniListCatalog.swift
+      - path: App/Media/Discover/AniListCatalogClient.swift
+      - path: App/MediaShow/AniListShow.swift
+      - path: App/MediaShow/TMDB.swift
+      - path: App/MediaShow/EpisodeExtras.swift
+      # The player: the session, the engines (AVPlayer, mpv through MPVKit) and the loopback proxy, shared with iOS.
+      - path: App/Player/PlaybackSession.swift
+      - path: App/Player/PlaybackEngine.swift
+      - path: App/Player/AVPlayerEngine.swift
+      - path: App/Player/LegibleOutputBridge.swift
+      - path: App/Player/AudioBoostTap.swift
+      - path: App/Player/HybridPlaybackEngine.swift
+      - path: App/Player/PlayerEngineChoice.swift
+      - path: App/Player/VideoFit.swift
+      - path: App/Player/SubtitlePipeline.swift
+      - path: App/Player/LoopbackProxy.swift
+      - path: App/Player/LoopbackProxyFiles.swift
+      - path: App/Player/LoopbackProxyRewrite.swift
+      - path: App/Player/LoopbackProxyUpstream.swift
+      - path: App/Player/MPV
+      - path: App/Player/PlayerSettingsTypes.swift
+      - path: App/Media/Stremio/StreamLookup.swift
+      # The manga reader's platform-neutral parts: the reading modes, ImageIO page decoding (downsampled to the screen)
+      # and the progress write throttle. The TV reader itself is App/TV/Manga.
+      - path: App/Reader/ReadingMode.swift
+      - path: App/Reader/PageDecoding.swift
+      - path: App/Reader/ProgressThrottle.swift
+      # Trackers: the logins and clients (AniList, MyAnimeList, Kitsu, Trakt, Simkl) and the media tracking that sends
+      # watched episodes and scrobbles, as on iOS. The browser-sheet logins are `#if !os(tvOS)`; the TV signs in with
+      # a device code or reuses the phone's tokens.
+      - path: App/Tracking
+        excludes:
+          - LibraryMatching.swift
+          - LibraryTrackingDebugSeed.swift
+          - LibraryTrackingRows.swift
+          - LibraryTrackingStore.swift
+          - LibraryTrackingView.swift
+          - TrackerImporter.swift
+          - TrackerImportLists.swift
+          - TrackerImportView.swift
+          - TrackerLoginSheet.swift
+          - TrackerReadPrompt.swift
+          - HardcoverTrackingViews.swift
+          - TrackingSettingsView.swift
+          - TrackingViews.swift
+          - TVTrackingSettings.swift
+          - TrackingManager+Refresh.swift
+          - TrackingOptions+Manga.swift
+          - PersonalScoreSync+Manga.swift
+      - path: App/Personal/PersonalStore.swift
+      - path: App/Media/MediaTarget.swift
+      - path: App/Media/MediaRepoInput.swift
+      # Media servers (Jellyfin, Emby): the hub with its sign-in and the title store, shared with iOS.
+      - path: App/Media/Jellyfin/JellyfinHub.swift
+      - path: App/Media/Jellyfin/JellyfinEntryStore.swift
+      - path: App/Media/MediaUpdateStore.swift
+      - path: App/Media/MediaExternalProvider.swift
+      - path: App/Media/MediaLibraryLogic.swift
+      - path: App/MediaTracking
+        excludes:
+          - AnimeListImportView.swift
+          - MediaTrackingChips.swift
+          - MediaTrackingSheet.swift
+          - MediaTrackToasts.swift
+          - TV/TVListImport.swift
+          - AnimeListImport+App.swift
+      # The player's debug fixtures (a 12 s clip as MP4 and HLS, and a WebVTT file); not in Release builds.
+      - path: App/Player/PlayerFixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
+      - package: MangaKit
+        product: MangaCore
+      # TrackingManager knows the Hardcover tracker (Novels), whose API lives in NovelCore.
+      - package: MangaKit
+        product: NovelCore
+      - package: MangaKit
+        product: SourceRuntime
+      - package: MangaKit
+        product: MangaData
+      - package: MangaKit
+        product: ExtensionRuntime
+      - package: MangaKit
+        product: AixRuntime
+      - package: MangaKit
+        product: MangaSync
+      - package: MangaKit
+        product: MediaCore
+      - package: MangaKit
+        product: MediaRuntime
+      - package: MangaKit
+        product: YorinAccount
+    settings:
+      base:
+        PRODUCT_NAME: YorinTV
+        PRODUCT_BUNDLE_IDENTIFIER: app.yorin.tv
+        PRODUCT_MODULE_NAME: YorinTV
+        "EXCLUDED_SOURCE_FILE_NAMES[config=Release]": PlayerFixtures
+        INFOPLIST_FILE: Config/TV-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Yorin
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "3"
+        # Shared with the iOS and Android apps (scripts/bump-ios-build.sh keeps the iOS ones in step).
+        CURRENT_PROJECT_VERSION: 82
+        MARKETING_VERSION: "0.22.20"
+        SHIORI_UPDATE_ASSET: Yorin-tvOS.ipa
 
   TachiyomiTests:
     type: bundle.unit-test
@@ -228,6 +392,18 @@ schemes:
     build:
       targets:
         Yorin: all
+    run:
+      config: Debug
+  YorinNightly:
+    build:
+      targets:
+        YorinNightly: all
+    run:
+      config: Debug
+  YorinTV:
+    build:
+      targets:
+        YorinTV: all
     run:
       config: Debug
   YorinFriends:

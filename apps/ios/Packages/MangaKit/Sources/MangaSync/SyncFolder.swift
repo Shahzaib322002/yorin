@@ -45,6 +45,22 @@ public struct SyncFolder: Sendable {
         try coordinatedWrite(data, to: mediaFileURL(installID: installID))
     }
 
+    /// Novel sync files, one per device: `Shiori Sync/novels/<installID>.json.gz`. Builds without Novels never
+    /// look here.
+    public var novelsDirectory: URL {
+        root.appendingPathComponent(Self.directoryName, isDirectory: true)
+            .appendingPathComponent("novels", isDirectory: true)
+    }
+
+    public func novelsFileURL(installID: String) -> URL {
+        novelsDirectory.appendingPathComponent("\(installID).\(Self.mediaFileExtension)")
+    }
+
+    public func writeNovels(_ data: Data, installID: String) throws {
+        try FileManager.default.createDirectory(at: novelsDirectory, withIntermediateDirectories: true)
+        try coordinatedWrite(data, to: novelsFileURL(installID: installID))
+    }
+
     public func coverURL(name: String) -> URL {
         coversDirectory.appendingPathComponent("\(name).jpg")
     }
@@ -68,6 +84,11 @@ public struct SyncFolder: Sendable {
     /// The media files (`media/<installID>.json.gz`), starting downloads as `list()` does.
     public func listMedia() throws -> Listing {
         try list(in: mediaDirectory, fileExtension: Self.mediaFileExtension)
+    }
+
+    /// The novel files (`novels/<installID>.json.gz`), starting downloads as `list()` does.
+    public func listNovels() throws -> Listing {
+        try list(in: novelsDirectory, fileExtension: Self.mediaFileExtension)
     }
 
     private func list(in directory: URL, fileExtension: String) throws -> Listing {

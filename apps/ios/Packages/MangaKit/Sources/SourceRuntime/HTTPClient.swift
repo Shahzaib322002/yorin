@@ -45,6 +45,9 @@ public final class HTTPClient: Sendable {
     let browserRouting: BrowserRouting?
     private let cookieRules: [CookieRule]
     private let rateLimiter: RateLimiter
+    /// Set for clients that fetch addresses a third party chose (novel plugins): refused on the URL and on every
+    /// redirect hop. Manga sources and user-added servers leave it nil.
+    private let networkGuard: NetworkGuard?
 
     public init(
         session: URLSession = HTTPClient.sharedSession,
@@ -58,8 +61,10 @@ public final class HTTPClient: Sendable {
         challengeSolver: (any ChallengeSolver)? = nil,
         browserUserAgents: WebViewUserAgents? = nil,
         browserTransport: (any BrowserTransport)? = nil,
-        browserRouting: BrowserRouting? = nil
+        browserRouting: BrowserRouting? = nil,
+        networkGuard: NetworkGuard? = nil
     ) {
+        self.networkGuard = networkGuard
         self.browserTransport = browserTransport
         self.browserRouting = browserTransport == nil ? browserRouting : browserRouting ?? BrowserRouting()
         self.challengeSolver = challengeSolver
@@ -97,6 +102,7 @@ public final class HTTPClient: Sendable {
         ensureSuccess: Bool = true
     ) async throws -> HTTPResponse {
         guard let url = request.url else { throw HTTPError.invalidURL("") }
+        try await networkGuard?.check(url)
         try await rateLimiter.acquire(for: url)
         try await rateLimit?.acquire(for: url)
 
@@ -119,12 +125,13 @@ public final class HTTPClient: Sendable {
         }
 
         var (data, http) = try await perform(prepared)
-        if triedBrowser, !CloudflareChallenge.isChallenge(http) {
+        if triedBrowser, !CloudflareChallenge.isChallenge(http, body: data) {
             // The browser could not make the request but a direct one gets through again.
             browserRouting?.unroute(host)
         }
 
-        if CloudflareChallenge.isChallenge(http) {
+        // A hard block page (Cloudflare's "Sorry, you have been blocked") is the answer: no check can pass it.
+        if CloudflareChallenge.isChallenge(http, body: data) {
             if challengeSolver == nil {
                 // Keep the clearance the user earned in the WebView (a stray challenged request
                 // must not delete it) and note what was sent, for the error.
@@ -171,7 +178,7 @@ public final class HTTPClient: Sendable {
             throw HTTPError.challenge(url: url)
         }
         let exchange = try await perform(prepare(request, overriding: cookies))
-        if CloudflareChallenge.isChallenge(exchange.1) {
+        if CloudflareChallenge.isChallenge(exchange.1, body: exchange.0) {
             throw HTTPError.challenge(url: url)
         }
         return exchange
@@ -190,8 +197,18 @@ public final class HTTPClient: Sendable {
     }
 
     private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let delegate = RedirectCookieDelegate(client: self)
-        let (data, response) = try await session.data(for: request, delegate: delegate)
+        let delegate = RedirectCookieDelegate(client: self, networkGuard: networkGuard)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request, delegate: delegate)
+        } catch {
+            // A refused hop cancels the task; report the refusal, not the cancellation.
+            throw delegate.refusal ?? error
+        }
+        if let refused = delegate.refusal {
+            throw refused
+        }
         guard let http = response as? HTTPURLResponse else { throw HTTPError.notHTTP }
         storeCookies(from: http)
         return (data, http)
@@ -451,19 +468,37 @@ public enum HTTPError: Error, Equatable, Sendable, LocalizedError {
 
 /// Keeps cookies set by redirect responses, which a request with cookie handling turned off
 /// would otherwise drop, and sends the right cookies to the redirect target.
-private final class RedirectCookieDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+private final class RedirectCookieDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let client: HTTPClient
+    let networkGuard: NetworkGuard?
+    private let lock = NSLock()
+    private var refused: Error?
 
-    init(client: HTTPClient) {
+    init(client: HTTPClient, networkGuard: NetworkGuard?) {
         self.client = client
+        self.networkGuard = networkGuard
+    }
+
+    /// Why a redirect hop was refused by the network guard, or nil.
+    var refusal: Error? {
+        lock.withLock { refused }
     }
 
     func urlSession(
         _: URLSession,
-        task _: URLSessionTask,
+        task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
+        if let networkGuard, let url = request.url {
+            do {
+                try await networkGuard.check(url)
+            } catch {
+                lock.withLock { refused = error }
+                task.cancel()
+                return nil
+            }
+        }
         client.storeCookies(from: response)
         var request = request
         // The header copied from the original request was built for the old URL.

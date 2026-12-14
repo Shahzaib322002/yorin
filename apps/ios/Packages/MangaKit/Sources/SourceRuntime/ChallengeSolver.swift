@@ -22,6 +22,37 @@ public enum CloudflareChallenge {
     }
 
     public static let clearanceCookie = "cf_clearance"
+
+    /// A challenge, and not a hard block: `isChallenge(_:)` by status and server, unless the body is Cloudflare's own
+    /// refusal page (`isBlockPage`), which no check can pass.
+    public static func isChallenge(_ response: HTTPURLResponse, body: Data) -> Bool {
+        guard isChallenge(response) else { return false }
+        var headers: [String: String] = [:]
+        if let mitigated = response.value(forHTTPHeaderField: "cf-mitigated") {
+            headers["cf-mitigated"] = mitigated
+        }
+        return !isBlockPage(headers: headers, body: body)
+    }
+
+    /// Words only a refusal page has: Cloudflare's "Sorry, you have been blocked" (error 1020 and its siblings), which
+    /// is a 403 from a Cloudflare server like a check but has no script, no clearance and no way past.
+    static let blockMarkers = [
+        "sorry, you have been blocked", "you are unable to access", "cf-error-details", "error code: 1020",
+        "access denied | ",
+    ]
+
+    /// Whether an answer is a hard block: no `cf-mitigated: challenge` header, no check script, and a block page's
+    /// wording. A real check (`just a moment`, `challenge-platform`) is never a block.
+    public static func isBlockPage(headers: [String: String], body: Data) -> Bool {
+        if headers.contains(where: { $0.key.lowercased() == "cf-mitigated" && $0.value.lowercased() == "challenge" }) {
+            return false
+        }
+        let head = (String(bytes: body.prefix(16384), encoding: .utf8) ?? "").lowercased()
+        if ["just a moment", "cf-chl", "challenge-platform", "turnstile"].contains(where: head.contains) {
+            return false
+        }
+        return blockMarkers.contains(where: head.contains)
+    }
 }
 
 /// The in-app browser's User-Agent for each site where the user opened it, so a source's

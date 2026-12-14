@@ -35,7 +35,8 @@ Packages/MangaKit/     local Swift package
   AixRuntime           Aidoku sources: WebAssembly host for `.aix` packages, `Source` adapter, source lists
   MangaData            GRDB schema, migrations, repositories (Cloud/: Yorin account sync rows, keys, merge)
   YorinAccount         optional Yorin account: sign-in, QR sign-in, profile, devices, cloud sync engine, friends
-                       (contracts/fixtures/sync/README.md; UI in App/Account, both builds)
+                       (contracts/fixtures/sync/README.md; UI in App/Account, both builds); Continue on: now-playing
+                       record, `ContinueOn.pick`, Realtime client (docs/continue-on.md; app side in App/Account/ContinueOn)
   TestSupport          URLProtocol stub shared by the tests
 App/                   SwiftUI app target
 AppTests/              app-level tests

@@ -141,17 +141,21 @@ struct LogicCaseTests {
 
     @Test func ranksStreams() throws {
         let spec = try #require(JSONValue.object(Self.cases["ranker"]))
-        let streams = JSONValue.array(spec["streams"]).compactMap(JSONValue.object).map { item in
-            MediaStream(
-                url: JSONValue.string(item["url"]) ?? "",
-                quality: JSONValue.string(item["quality"]),
-                label: JSONValue.string(item["label"]),
-                kind: StreamKind(raw: JSONValue.string(item["kind"])),
-                audioLang: JSONValue.string(item["audioLang"])
-            )
+        let parse = { (key: String) in
+            JSONValue.array(spec[key]).compactMap(JSONValue.object).map { item in
+                MediaStream(
+                    url: JSONValue.string(item["url"]) ?? "",
+                    quality: JSONValue.string(item["quality"]),
+                    label: JSONValue.string(item["label"]),
+                    kind: StreamKind(raw: JSONValue.string(item["kind"])),
+                    audioLang: JSONValue.string(item["audioLang"])
+                )
+            }
         }
+        let lists = ["streams": parse("streams"), "kinds": parse("kindStreams")]
         for case let item as [String: Any] in JSONValue.array(spec["cases"]) {
             let prefs = try #require(JSONValue.object(item["prefs"]))
+            let streams = try #require(lists[JSONValue.string(item["streams"]) ?? "streams"])
             let ranked = StreamRanker.rank(streams, preferences: StreamPreferences(
                 kind: JSONValue.string(prefs["kind"]).map { StreamKind(raw: $0) },
                 audioLang: JSONValue.string(prefs["audioLang"]),

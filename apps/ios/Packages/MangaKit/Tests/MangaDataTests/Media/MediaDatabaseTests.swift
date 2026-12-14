@@ -27,6 +27,7 @@ struct MediaSchemaTests {
         try Schema.migrator().migrate(queue, upTo: "habits-reading-log")
         let query = "SELECT name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE tbl_name NOT LIKE 'media%' "
             + "AND tbl_name NOT LIKE 'stremio%' AND tbl_name != 'title_alias' AND name NOT LIKE 'cloud%' "
+            + "AND tbl_name NOT LIKE 'novel%' AND name NOT LIKE 'novel%' "
             + "AND name != 'grdb_migrations' ORDER BY name"
         let before = try await queue.read { try String.fetchAll($0, sql: query) }
         let after = try await full.writer.read { try String.fetchAll($0, sql: query) }

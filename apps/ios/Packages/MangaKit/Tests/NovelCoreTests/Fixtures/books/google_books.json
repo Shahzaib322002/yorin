@@ -1,0 +1,7 @@
+{"items": [
+  {"id": "gb1", "volumeInfo": {"title": "The Lantern Year", "authors": ["Ada Example"], "publishedDate": "2011-05-01",
+    "description": "A year told in lanterns.", "industryIdentifiers": [
+      {"type": "ISBN_10", "identifier": "0123456789"}, {"type": "ISBN_13", "identifier": "9780123456786"}],
+    "imageLinks": {"thumbnail": "http://books.example/c?id=gb1&zoom=1"}}},
+  {"id": "gb2", "volumeInfo": {"title": "Moon Letters"}}
+]}

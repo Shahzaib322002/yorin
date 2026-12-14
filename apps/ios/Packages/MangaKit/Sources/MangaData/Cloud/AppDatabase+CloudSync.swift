@@ -53,8 +53,10 @@ public extension AppDatabase {
             var rows = try reader.categories().filter { since == nil || $0.updatedAt + offset > since! }
             rows += try reader.mangaLibrary(sinceLocal: sinceLocal)
             rows += try reader.mediaLibrary(sinceLocal: sinceLocal)
+            rows += try reader.novelLibrary(sinceLocal: sinceLocal)
             rows += try reader.chapterProgress(sinceLocal: sinceLocal)
             rows += try reader.episodeProgress(sinceLocal: sinceLocal)
+            rows += try reader.novelProgress(sinceLocal: sinceLocal)
             let known = try CloudKnownRows.read(db)
             return rows.compactMap { local in
                 var row = local
@@ -123,12 +125,15 @@ public extension AppDatabase {
             try CloudLocalCounts(
                 library: Int.fetchOne(db, sql: """
                 SELECT (SELECT COUNT(*) FROM mangas WHERE favorite = 1) + (SELECT COUNT(*) FROM media WHERE favorite = 1)
+                    + (SELECT COUNT(*) FROM novel WHERE favorite = 1)
                 """) ?? 0,
                 progress: Int.fetchOne(db, sql: """
                 SELECT (SELECT COUNT(*) FROM chapters WHERE read = 1) + (SELECT COUNT(*) FROM media_episode WHERE seen = 1)
+                    + (SELECT COUNT(*) FROM novel_chapter WHERE read = 1)
                 """) ?? 0,
                 categories: Int.fetchOne(db, sql: """
                 SELECT (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM media_category)
+                    + (SELECT COUNT(*) FROM novel_category)
                 """) ?? 0
             )
         }
@@ -138,9 +143,10 @@ public extension AppDatabase {
     /// tables). Keep the returned object; releasing it stops the observation.
     func observeCloudChanges(_ onChange: @escaping @Sendable () -> Void) -> AnyObject {
         let observation = DatabaseRegionObservation(tracking: [
-            Table("sync_changes"), Table("media_sync_changes"), Table("cloud_sync_category_tombstones"),
+            Table("sync_changes"), Table("media_sync_changes"), Table("novel_sync_changes"),
+            Table("cloud_sync_category_tombstones"),
             // A history time alone (re-reading a chapter already read) is a change too: it carries read_at / seen_at.
-            Table("history"), Table("media_history"),
+            Table("history"), Table("media_history"), Table("novel_history"),
         ])
         return CloudChangeToken(observation.start(in: writer, onError: { _ in }, onChange: { _ in onChange() }))
     }
@@ -209,7 +215,13 @@ enum CloudKnownRows {
         let key: String = row["key"]
         let text: String = row["data"] ?? "{}"
         let data = (try? JSONDecoder().decode([String: CloudJSON].self, from: Data(text.utf8))) ?? [:]
-        var parsed = CloudRow(table: table, kind: row["kind"], data: data, updatedAt: row["updated_at"], deleted: row["deleted"])
+        var parsed = CloudRow(
+            table: table,
+            kind: row["kind"],
+            data: data,
+            updatedAt: row["updated_at"],
+            deleted: row["deleted"]
+        )
         switch table {
         case .library: parsed.itemKey = key
         case .categories: parsed.categoryKey = key
@@ -284,7 +296,7 @@ struct CloudApplier {
     }
 
     /// The server's time on this device's clock, for the change stamps.
-    private func localTime(_ row: CloudRow) -> Millis {
+    func localTime(_ row: CloudRow) -> Millis {
         max(1, row.updatedAt - offset)
     }
 
@@ -295,6 +307,10 @@ struct CloudApplier {
             try applyCategory(row)
             return true
         case .library:
+            if let novel = CloudKeys.parseNovel(row.itemKey) {
+                try applyNovelLibrary(row, source: novel.source, url: novel.url)
+                return true
+            }
             guard let item = CloudKeys.parseItem(row.itemKey) else { return true }
             if item.manga {
                 try applyMangaLibrary(row, source: item.source, url: item.url)
@@ -303,6 +319,9 @@ struct CloudApplier {
             }
             return true
         case .progress:
+            if let novel = CloudKeys.parseNovel(row.itemKey) {
+                return try applyNovelChapter(row, source: novel.source, url: novel.url)
+            }
             guard let item = CloudKeys.parseItem(row.itemKey) else { return true }
             return item.manga
                 ? try applyChapter(row, source: item.source, url: item.url)
@@ -310,7 +329,7 @@ struct CloudApplier {
         }
     }
 
-    private func stamp(_ changes: String, _ entity: String, _ key: String, _ field: String, _ time: Millis) throws {
+    func stamp(_ changes: String, _ entity: String, _ key: String, _ field: String, _ time: Millis) throws {
         try db.execute(
             sql: """
             INSERT INTO \(changes)(entity, key, field, updated_at) VALUES (?, ?, ?, ?)
@@ -324,9 +343,8 @@ struct CloudApplier {
 
     private mutating func applyCategory(_ row: CloudRow) throws {
         guard let (kind, name) = CloudKeys.parseCategory(row.categoryKey) else { return }
-        let manga = kind == CloudKeys.mangaCategoryKind
-        let table = manga ? "categories" : "media_category"
-        let changes = manga ? "sync_changes" : "media_sync_changes"
+        // An unknown kind (a newer build's) is skipped, never applied to another kind's categories.
+        guard let (table, changes) = Self.categoryTables(kind) else { return }
         let time = localTime(row)
         let matches = try Row.fetchAll(db, sql: "SELECT _id, name, sync_uuid FROM \(table)")
             .filter { ($0["name"] as String).lowercased() == name }
@@ -347,20 +365,19 @@ struct CloudApplier {
         let order = Int(row.data["order"]?.double ?? 0)
         if let match = matches.first {
             let id: Int64 = match["_id"]
-            try db.execute(sql: "UPDATE \(table) SET name = ?, sort = ? WHERE _id = ?", arguments: [displayName, order, id])
+            try db.execute(
+                sql: "UPDATE \(table) SET name = ?, sort = ? WHERE _id = ?",
+                arguments: [displayName, order, id]
+            )
             if let uuid: String = match["sync_uuid"] {
                 try stamp(changes, "category", uuid, "name", time)
                 try stamp(changes, "category", uuid, "order", time)
             }
         } else {
-            try db.execute(
-                sql: manga
-                    ? "INSERT INTO categories (name, sort, flags, manga_order) VALUES (?, ?, 0, '')"
-                    : "INSERT INTO media_category (name, sort) VALUES (?, ?)",
-                arguments: [displayName, order]
-            )
+            try db.execute(sql: Self.insertCategory(table), arguments: [displayName, order])
             let id = db.lastInsertedRowID
-            if let uuid = try String.fetchOne(db, sql: "SELECT sync_uuid FROM \(table) WHERE _id = ?", arguments: [id]) {
+            if let uuid = try String
+                .fetchOne(db, sql: "SELECT sync_uuid FROM \(table) WHERE _id = ?", arguments: [id]) {
                 try stamp(changes, "category", uuid, "name", time)
                 try stamp(changes, "category", uuid, "order", time)
             }
@@ -376,9 +393,9 @@ struct CloudApplier {
     }
 
     /// The local category for a key, created (from the server's copy when known) if missing.
-    private func categoryID(_ key: String, manga: Bool) throws -> Int64? {
-        guard let (_, name) = CloudKeys.parseCategory(key) else { return nil }
-        let table = manga ? "categories" : "media_category"
+    private func categoryID(_ key: String, kind: String) throws -> Int64? {
+        guard let (_, name) = CloudKeys.parseCategory(key),
+              let (table, _) = Self.categoryTables(kind) else { return nil }
         if let id = try Row.fetchAll(db, sql: "SELECT _id, name FROM \(table)")
             .first(where: { ($0["name"] as String).lowercased() == name })
             .map({ $0["_id"] as Int64 }) {
@@ -388,23 +405,34 @@ struct CloudApplier {
         let displayName = known?["name"]?.string ?? name
         let order = try known?["order"]?.double.map(Int.init)
             ?? (Int.fetchOne(db, sql: "SELECT COALESCE(MAX(sort), -1) + 1 FROM \(table)") ?? 0)
-        try db.execute(
-            sql: manga
-                ? "INSERT INTO categories (name, sort, flags, manga_order) VALUES (?, ?, 0, '')"
-                : "INSERT INTO media_category (name, sort) VALUES (?, ?)",
-            arguments: [displayName, order]
-        )
+        try db.execute(sql: Self.insertCategory(table), arguments: [displayName, order])
         return db.lastInsertedRowID
     }
 
-    private func wantedCategories(_ row: CloudRow, manga: Bool) throws -> [Int64]? {
+    /// The table and change-tracking table of a category kind; nil for a kind this build doesn't know.
+    private static func categoryTables(_ kind: String) -> (table: String, changes: String)? {
+        switch kind {
+        case CloudKeys.mangaCategoryKind: ("categories", "sync_changes")
+        case CloudKeys.mediaCategoryKind: ("media_category", "media_sync_changes")
+        case CloudKeys.novelCategoryKind: ("novel_category", "novel_sync_changes")
+        default: nil
+        }
+    }
+
+    private static func insertCategory(_ table: String) -> String {
+        table == "categories"
+            ? "INSERT INTO categories (name, sort, flags, manga_order) VALUES (?, ?, 0, '')"
+            : "INSERT INTO \(table) (name, sort) VALUES (?, ?)"
+    }
+
+    func wantedCategories(_ row: CloudRow, kind: String) throws -> [Int64]? {
         guard let keys = row.data["categories"]?.array else { return nil }
-        return try keys.compactMap(\.string).compactMap { try categoryID($0, manga: manga) }
+        return try keys.compactMap(\.string).compactMap { try categoryID($0, kind: kind) }
     }
 
     // MARK: Library
 
-    private func addedAt(_ row: CloudRow) -> Millis? {
+    func addedAt(_ row: CloudRow) -> Millis? {
         if let text = row.data["added_at"]?.string {
             return CloudTime.parse(text)
         }
@@ -464,7 +492,7 @@ struct CloudApplier {
             report.library += 1
         }
         guard let id else { return }
-        if favorite, let wanted = try wantedCategories(row, manga: true) {
+        if favorite, let wanted = try wantedCategories(row, kind: CloudKeys.mangaCategoryKind) {
             try db.execute(sql: "DELETE FROM mangas_categories WHERE manga_id = ?", arguments: [id])
             for category in Set(wanted).sorted() {
                 try db.execute(
@@ -505,7 +533,11 @@ struct CloudApplier {
             id = record.id
             report.added += 1
         } else if let id {
-            let current = try Row.fetchOne(db, sql: "SELECT favorite, date_added FROM media WHERE _id = ?", arguments: [id])
+            let current = try Row.fetchOne(
+                db,
+                sql: "SELECT favorite, date_added FROM media WHERE _id = ?",
+                arguments: [id]
+            )
             let wasFavorite: Bool = current?["favorite"] ?? false
             let dateAdded: Millis = favorite && !wasFavorite ? addedAt(row) ?? .now : current?["date_added"] ?? 0
             try db.execute(
@@ -531,7 +563,7 @@ struct CloudApplier {
                 arguments: [id, provider, text]
             )
         }
-        if favorite, let wanted = try wantedCategories(row, manga: false) {
+        if favorite, let wanted = try wantedCategories(row, kind: CloudKeys.mediaCategoryKind) {
             try db.execute(sql: "DELETE FROM media_categories WHERE media_id = ?", arguments: [id])
             for category in Set(wanted).sorted() {
                 try db.execute(
@@ -558,7 +590,11 @@ struct CloudApplier {
         if chapterID == nil {
             guard !row.deleted else { return true }
             // Created from the synced details, as the folder sync does; the source fills in the rest.
-            let dateAdded = try Millis.fetchOne(db, sql: "SELECT date_added FROM mangas WHERE _id = ?", arguments: [mangaID])
+            let dateAdded = try Millis.fetchOne(
+                db,
+                sql: "SELECT date_added FROM mangas WHERE _id = ?",
+                arguments: [mangaID]
+            )
             var record = ChapterRecord(
                 mangaID: mangaID,
                 chapter: SChapter(
@@ -600,7 +636,11 @@ struct CloudApplier {
 
     private mutating func applyEpisode(_ row: CloudRow, source: Int64, url: String) throws -> Bool {
         guard let mediaID = try reader.mediaID(source: source, url: url) else { return false }
-        let media = try Row.fetchOne(db, sql: "SELECT kind, season_number FROM media WHERE _id = ?", arguments: [mediaID])
+        let media = try Row.fetchOne(
+            db,
+            sql: "SELECT kind, season_number FROM media WHERE _id = ?",
+            arguments: [mediaID]
+        )
         let kind = MediaKind(rawValue: media?["kind"] ?? 0) ?? .anime
         let mediaSeason: Double = media?["season_number"] ?? -1
         let episodes = try Row.fetchAll(

@@ -34,6 +34,10 @@ public struct SyncRunResult: Sendable {
     public var mediaReport = MediaSyncApplyReport()
     /// Whether this device's media file was rewritten.
     public var wroteMediaFile = false
+    /// What the novel files changed here.
+    public var novelReport = NovelSyncApplyReport()
+    /// Whether this device's novels file was rewritten.
+    public var wroteNovelsFile = false
 }
 
 /// Where a device keeps what syncs outside its database (settings, custom covers). The engine
@@ -62,6 +66,8 @@ public struct SyncEngine: Sendable {
     public var extras: (any SyncExtrasStore)?
     /// Media (anime, TV, movies) through `media/<installID>.json.gz`, next to the manga files.
     public var syncsMedia = true
+    /// Novels through `novels/<installID>.json.gz`.
+    public var syncsNovels = true
 
     public init(
         database: AppDatabase,
@@ -98,6 +104,7 @@ public struct SyncEngine: Sendable {
             try publish(file, previous: gathered.own, now: now)
         }.value
         let media = syncsMedia ? try await runMedia(now: now) : MediaRun()
+        let novels = syncsNovels ? try await runNovels(now: now) : NovelRun()
         return SyncRunResult(
             report: outcome.report,
             peers: gathered.remotes.map { remote in
@@ -107,13 +114,86 @@ public struct SyncEngine: Sendable {
                     libraryCount: remote.snapshot.manga.count { $0.library.value.favorite }
                 )
             },
-            pending: gathered.pending + media.pending,
-            problems: gathered.problems + media.problems,
+            pending: gathered.pending + media.pending + novels.pending,
+            problems: gathered.problems + media.problems + novels.problems,
             wroteFile: wrote,
             extrasChanged: extrasChanged,
             mediaReport: media.report,
-            wroteMediaFile: media.wrote
+            wroteMediaFile: media.wrote,
+            novelReport: novels.report,
+            wroteNovelsFile: novels.wrote
         )
+    }
+
+    // MARK: Novels
+
+    private struct NovelRun: Sendable {
+        var report = NovelSyncApplyReport()
+        var wrote = false
+        var pending: [String] = []
+        var problems: [String] = []
+    }
+
+    private struct NovelGathered: Sendable {
+        var remotes: [NovelSyncFile] = []
+        var own: NovelSyncFile?
+        var pending: [String] = []
+        var problems: [String] = []
+    }
+
+    /// The novels half of a sync: the same read, merge and publish, on the novels files.
+    private func runNovels(now: Date) async throws -> NovelRun {
+        let gathered = try await Task.detached(priority: .utility) { [self] in try gatherNovels() }.value
+        let outcome = try await database.applyNovelSync(
+            gathered.remotes.map(\.snapshot),
+            device: SyncPositionDevice(id: device.installID, name: device.name)
+        )
+        let file = NovelSyncFile(
+            device: device,
+            writtenAt: Millis(now.timeIntervalSince1970 * 1000),
+            snapshot: outcome.snapshot
+        )
+        let wrote = try await Task.detached(priority: .utility) { [self] in
+            try publishNovels(file, previous: gathered.own, now: now)
+        }.value
+        return NovelRun(report: outcome.report, wrote: wrote, pending: gathered.pending, problems: gathered.problems)
+    }
+
+    private func gatherNovels() throws -> NovelGathered {
+        let listing = try folder.listNovels()
+        var gathered = NovelGathered(pending: listing.pending.map { "novels/\($0)" })
+        let ownName = folder.novelsFileURL(installID: device.installID).lastPathComponent
+        for url in listing.ready {
+            let isOwn = url.lastPathComponent == ownName
+            do {
+                let file = try NovelSyncFile.decode(folder.read(url))
+                if isOwn || file.device.installID == device.installID {
+                    gathered.own = isOwn ? file : gathered.own
+                } else {
+                    gathered.remotes.append(file)
+                }
+            } catch {
+                if !isOwn {
+                    gathered.problems.append("novels/\(url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+        }
+        return gathered
+    }
+
+    /// Writes this device's novels file unless it would say the same as the one there. A device that has
+    /// never had a novel writes none.
+    private func publishNovels(_ file: NovelSyncFile, previous: NovelSyncFile?, now: Date) throws -> Bool {
+        if let previous {
+            if previous.snapshot == file.snapshot, previous.device == file.device, previous.format == file.format,
+               now.timeIntervalSince1970 * 1000 - Double(previous.writtenAt) < heartbeat * 1000 {
+                return false
+            }
+        } else if file.snapshot.isEmpty {
+            return false
+        }
+        try folder.writeNovels(file.encoded(), installID: device.installID)
+        return true
     }
 
     // MARK: Media

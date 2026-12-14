@@ -53,6 +53,13 @@ public struct MediaDownloadItem: Codable, Sendable, Hashable, Identifiable {
     public var category: String?
     public var artworkURL: String?
     public var queuedAt: Int64
+    /// The catalog bulk download this item belongs to, when it came from one: the Downloads screen's batch card
+    /// groups by it. Nil for downloads queued one by one or from a title's page. Optional so queues saved
+    /// before bulk downloads existed still decode.
+    public var batchID: String?
+    public var batchTitle: String?
+    /// The batch's source rule (`DownloadSourceRule` raw value); nil is `.standard`.
+    public var sourceRule: String?
 
     public var phase: MediaDownloadPhase = .preparing
     public var waitingForWiFi = false
@@ -151,6 +158,9 @@ public struct MediaDownloadItem: Codable, Sendable, Hashable, Identifiable {
             queuedAt: now
         )
         item.phase = .preparing
+        item.batchID = batchID
+        item.batchTitle = batchTitle
+        item.sourceRule = sourceRule
         return item
     }
 }
@@ -321,5 +331,65 @@ public struct MediaDownloadQueue: Codable, Sendable, Equatable {
             start.append(items[index].id)
         }
         return (start, stop)
+    }
+
+    /// Every catalog bulk download still represented in the queue, oldest first.
+    public var batchSummaries: [DownloadBatchSummary] {
+        var order: [String] = []
+        var groups: [String: [MediaDownloadItem]] = [:]
+        for item in items {
+            guard let batchID = item.batchID else { continue }
+            if groups[batchID] == nil {
+                order.append(batchID)
+            }
+            groups[batchID, default: []].append(item)
+        }
+        return order.map { batchID in
+            let list = groups[batchID] ?? []
+            return DownloadBatchSummary(
+                id: batchID,
+                title: list.first?.batchTitle,
+                total: list.count,
+                downloaded: list.count { $0.phase == .downloaded },
+                failed: list.count { $0.phase == .failed },
+                paused: list.count { $0.phase == .paused },
+                active: list.count { $0.phase.isActive }
+            )
+        }
+    }
+
+    /// Forgets a batch: its card goes away, the downloads themselves carry on.
+    public mutating func clearBatch(_ batchID: String) {
+        for index in items.indices where items[index].batchID == batchID {
+            items[index].batchID = nil
+            items[index].batchTitle = nil
+        }
+    }
+}
+
+/// One catalog bulk download's standing, for the Downloads screen's batch card.
+public struct DownloadBatchSummary: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String?
+    public var total: Int
+    public var downloaded: Int
+    public var failed: Int
+    public var paused: Int
+    /// Preparing, queued, downloading or waiting.
+    public var active: Int
+
+    public init(id: String, title: String?, total: Int, downloaded: Int, failed: Int, paused: Int, active: Int) {
+        self.id = id
+        self.title = title
+        self.total = total
+        self.downloaded = downloaded
+        self.failed = failed
+        self.paused = paused
+        self.active = active
+    }
+
+    /// Nothing is still on its way or paused: the batch is done, one way or another.
+    public var isFinished: Bool {
+        active == 0 && paused == 0
     }
 }
