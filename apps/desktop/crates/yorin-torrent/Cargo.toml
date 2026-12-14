@@ -23,3 +23,6 @@ libc = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util"] }
+
+[lints]
+workspace = true
