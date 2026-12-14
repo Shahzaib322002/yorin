@@ -78,6 +78,22 @@ final class AccountController {
         beta == .waitlist || beta == .blocked
     }
 
+    #if DEBUG
+        /// A signed-in account without the network, for the simulator's debug seeds (`SetupDebugSeed`).
+        func debugSignIn() {
+            enabled = true
+            session = AccountSession(
+                accessToken: "debug", refreshToken: "debug", expiresAt: .distantFuture, userID: "debug",
+                email: "you@example.org"
+            )
+            beta = .approved
+            debugOffline = true
+        }
+
+        /// The debug seed's fake account never syncs (its token would be refused and sign it out).
+        @ObservationIgnored var debugOffline = false
+    #endif
+
     var isSignedIn: Bool {
         enabled && session != nil
     }
@@ -100,7 +116,8 @@ final class AccountController {
     }
 
     var unseenRecommendations: Int {
-        inbox.filter { !$0.seen }.count
+        let dismissed = DismissedRecommendations.load()
+        return inbox.filter { !$0.seen && !dismissed.contains($0.id) }.count
     }
 
     var incomingRequests: Int {
@@ -116,13 +133,15 @@ final class AccountController {
     /// is out of sight), anime in Anime, movies and shows in Movies & TV. Newest first.
     func unseenInbox(for mode: MediaMode, mediaEnabled: Bool) -> [AccountRecommendation] {
         guard isSignedIn else { return [] }
+        let dismissed = DismissedRecommendations.load()
         return inbox.filter { recommendation in
-            guard !recommendation.seen else { return false }
+            guard !recommendation.seen, !dismissed.contains(recommendation.id) else { return false }
             let manga = recommendation.kind == "manga" || recommendation.item.isManga
             switch mode {
             case .manga: return manga || !mediaEnabled
             case .anime: return !manga && recommendation.kind == "anime"
             case .moviesTV: return recommendation.kind == "movie" || recommendation.kind == "tv"
+            case .novels: return false
             }
         }
         .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
@@ -147,6 +166,7 @@ final class AccountController {
         }
         session = await api.session
         guard isSignedIn else { return }
+        app.continueOn.appBecameActive(app: app)
         observeChanges()
         await sync(app: app, reason: "launch")
         await refreshSocial()
@@ -208,6 +228,7 @@ final class AccountController {
     }
 
     private func sessionEnded() {
+        app?.continueOn.reset()
         session = nil
         profile = nil
         stopObserving()
@@ -244,8 +265,10 @@ final class AccountController {
         // A new account starts from scratch: everything here is pushed (merged, never replaced), then pulled.
         saveState(CloudSyncState())
         try? await app.database.cloudForget()
+        await app.setup.forget()
         await registerDevice(app: app)
         await refreshProfile()
+        app.continueOn.appBecameActive(app: app)
         observeChanges()
         await sync(app: app, reason: "sign-in")
         await refreshSocial()
@@ -265,6 +288,11 @@ final class AccountController {
         }
     }
 
+    /// Server clock minus this device's clock, as the last sync found it (0 before the first).
+    var clockOffset: Int64 {
+        loadState().offset
+    }
+
     func deviceID(_ app: AppModel) -> String {
         app.sync.installID.lowercased()
     }
@@ -277,6 +305,8 @@ final class AccountController {
     /// Signs out; the library stays on this device and this device leaves the account's list.
     func signOut(app: AppModel) async {
         stopObserving()
+        // Removing the device also deletes its now-playing row.
+        app.continueOn.reset()
         try? await api?.removeDevice(id: deviceID(app))
         await api?.signOut()
         await forgetLocally(app: app)
@@ -286,6 +316,7 @@ final class AccountController {
     func deleteAccount(app: AppModel) async throws {
         try await api?.deleteAccount()
         stopObserving()
+        app.continueOn.reset()
         await forgetLocally(app: app)
     }
 
@@ -301,6 +332,7 @@ final class AccountController {
 
     private func forgetLocally(app: AppModel) async {
         try? await app.database.cloudForget()
+        await app.setup.forget()
         defaults.removeObject(forKey: Keys.syncState)
         defaults.removeObject(forKey: Keys.lastSync)
         defaults.removeObject(forKey: Keys.posted)
@@ -387,6 +419,11 @@ final class AccountController {
     /// One sync at a time; a request while one runs makes it run once more.
     func sync(app: AppModel, reason: String) async {
         guard isSignedIn, let api else { return }
+        #if DEBUG
+            if debugOffline {
+                return
+            }
+        #endif
         if let running {
             runAgain = true
             await running.value
@@ -405,7 +442,7 @@ final class AccountController {
     private func runSync(app: AppModel, api: AccountAPI, reason: String) async {
         isSyncing = true
         defer { isSyncing = false }
-        let engine = CloudSyncEngine(local: app.database, remote: api)
+        let engine = CloudSyncEngine(local: app.database, remote: api, setup: app.setup.hooks(app: app))
         let start = loadState()
         do {
             let (state, summary) = try await engine.sync(start)
@@ -418,6 +455,7 @@ final class AccountController {
             Self.logger.info(
                 "Sync (\(reason, privacy: .public)): pulled \(summary.pulled), pushed \(summary.pushed)"
             )
+            await app.setup.synced(summary.setup, app: app)
             try? await api.touchDevice(id: deviceID(app), appVersion: Bundle.main.shortVersion)
             if start.pushedUntil != nil {
                 await postAdded(summary.pushedLibrary)

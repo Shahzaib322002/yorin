@@ -12,7 +12,7 @@ final class HybridPlaybackEngine: PlaybackEngine {
     var onEvent: ((PlaybackEngineEvent) -> Void)?
     let av: AVPlayerEngine
     private(set) var active: any PlaybackEngine
-    var preference: @MainActor () -> PlayerEnginePreference = { PlayerSettings.shared.engine }
+    var preference: @MainActor () -> PlayerEnginePreference = { PlayerEnginePreference.current }
     /// Remote items for mpv go through the loopback proxy: URLSession does the TLS checks and the headers.
     var proxy: (@Sendable (URL, [String: String]) async throws -> URL)? = { url, headers in
         try await LoopbackProxy.shared.url(for: url, headers: headers)

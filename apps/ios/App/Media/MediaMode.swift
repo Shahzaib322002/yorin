@@ -8,6 +8,7 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
     case manga
     case anime
     case moviesTV
+    case novels
 
     var id: String {
         rawValue
@@ -18,6 +19,7 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .manga: "Manga"
         case .anime: "Anime"
         case .moviesTV: "Movies & TV"
+        case .novels: "Books"
         }
     }
 
@@ -26,6 +28,7 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .manga: "book.fill"
         case .anime: "play.rectangle.fill"
         case .moviesTV: "film.fill"
+        case .novels: "book.closed.fill"
         }
     }
 
@@ -35,7 +38,13 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .manga: "books.vertical.fill"
         case .anime: "play.rectangle.on.rectangle.fill"
         case .moviesTV: "film.stack.fill"
+        case .novels: "books.vertical"
         }
+    }
+
+    /// The tint as text or an icon on the app background: Novels' gold is darkened on light backgrounds.
+    var textTint: Color {
+        self == .novels ? .novelsAccentText : tint
     }
 
     var tint: Color {
@@ -43,6 +52,7 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .manga: .accentColor
         case .anime: .pink
         case .moviesTV: .purple
+        case .novels: .novelsAccent
         }
     }
 
@@ -52,19 +62,26 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .manga: []
         case .anime: [.anime]
         case .moviesTV: [.tv, .movie]
+        case .novels: []
         }
     }
 
+    /// Anime and Movies & TV (the `media` table). Novels have their own tables and screens.
     var isMedia: Bool {
-        self != .manga
+        self == .anime || self == .moviesTV
     }
 
-    /// ⌃⌘1, ⌃⌘2, ⌃⌘3.
+    var isNovels: Bool {
+        self == .novels
+    }
+
+    /// ⌃⌘1 … ⌃⌘4.
     var shortcut: KeyEquivalent {
         switch self {
         case .manga: "1"
         case .anime: "2"
         case .moviesTV: "3"
+        case .novels: "4"
         }
     }
 }
@@ -76,6 +93,7 @@ enum MediaMode: String, CaseIterable, Identifiable, Hashable, Sendable {
 final class MediaModeStore {
     static let shared = MediaModeStore()
     static let enabledKey = "media_enabled"
+    static let novelsEnabledKey = "novels_enabled"
     static let modeKey = "media_mode"
     static let hiddenModesKey = "media_hidden_modes"
 
@@ -89,9 +107,14 @@ final class MediaModeStore {
         }
     }
 
+    /// `FeatureSwitch.novels`: Novels as a fourth mode. Off until the user turns it on.
+    var novelsEnabled: Bool {
+        didSet { defaults.set(novelsEnabled, forKey: Self.novelsEnabledKey) }
+    }
+
     /// The mode picked last; read `mode` for the one in effect.
     private(set) var storedMode: MediaMode
-    /// Modes left out of the chip ("Manage modes…"). Manga can't be hidden.
+    /// Modes turned off in Settings › Modes. Any mode can be hidden, but one always stays on.
     var hiddenModes: Set<MediaMode> {
         didSet { defaults.set(hiddenModes.map(\.rawValue).sorted(), forKey: Self.hiddenModesKey) }
     }
@@ -107,33 +130,87 @@ final class MediaModeStore {
         self.defaults = defaults
         // On by default: only an explicit "off" from the user keeps it off (a friend couldn't find the switch).
         featureEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+        novelsEnabled = defaults.object(forKey: Self.novelsEnabledKey) as? Bool ?? false
         storedMode = defaults.string(forKey: Self.modeKey).flatMap(MediaMode.init(rawValue:)) ?? .manga
         hiddenModes = Set((defaults.stringArray(forKey: Self.hiddenModesKey) ?? []).compactMap(MediaMode.init))
-            .subtracting([.manga])
+        // Leftovers of the old "Show in the chip" list: the four switches show exactly what is visible.
+        let flags = modeFlags
+        let fixed = flags.normalized
+        if fixed != flags {
+            apply(fixed)
+        }
     }
 
-    /// The mode in effect: Manga whenever the feature is off or the stored mode is hidden.
+    /// Whether the switch that owns `mode` is on (Manga always is).
+    func isAvailable(_ mode: MediaMode) -> Bool {
+        switch mode {
+        case .manga: true
+        case .novels: novelsEnabled
+        case .anime, .moviesTV: featureEnabled
+        }
+    }
+
+    /// Whether the chip and the sidebar segment show: more than one mode is on.
+    var chipEnabled: Bool {
+        visibleModes.count > 1
+    }
+
+    /// The mode in effect: the stored one while it is on, else Manga, else the first mode that is on.
     var mode: MediaMode {
-        guard featureEnabled, !hiddenModes.contains(storedMode) else { return .manga }
-        return storedMode
+        if isAvailable(storedMode), !hiddenModes.contains(storedMode) {
+            return storedMode
+        }
+        return visibleModes.first ?? .manga
     }
 
     /// The modes the chip offers.
     var visibleModes: [MediaMode] {
-        MediaMode.allCases.filter { !hiddenModes.contains($0) }
+        modeFlags.onModes
     }
 
     /// Switches mode; false (and nothing changes) when the feature is off or the mode is hidden.
     @discardableResult
     func select(_ mode: MediaMode) -> Bool {
-        guard featureEnabled || mode == .manga, !hiddenModes.contains(mode), mode != self.mode else { return false }
+        guard isAvailable(mode), !hiddenModes.contains(mode), mode != self.mode else { return false }
         storedMode = mode
         defaults.set(mode.rawValue, forKey: Self.modeKey)
         return true
     }
 
+    /// The four switches of Settings › Modes, read from the stored flags.
+    var modeFlags: ModeFlags {
+        ModeFlags(media: featureEnabled, novels: novelsEnabled, hidden: hiddenModes)
+    }
+
+    /// Turns `mode` on or off through `ModeFlags`; false when it is the last one on.
+    @discardableResult
+    func setOn(_ mode: MediaMode, _ on: Bool) -> Bool {
+        guard let next = modeFlags.setting(mode, on: on) else { return false }
+        apply(next)
+        return true
+    }
+
+    /// The "Anime, Movies & TV" feature switch: both modes on or both off; false when that would leave none on.
+    @discardableResult
+    func setMediaOn(_ on: Bool) -> Bool {
+        guard let next = modeFlags.settingMedia(on: on) else { return false }
+        apply(next)
+        return true
+    }
+
+    private func apply(_ next: ModeFlags) {
+        if next.media != featureEnabled {
+            featureEnabled = next.media
+        }
+        if next.novels != novelsEnabled {
+            novelsEnabled = next.novels
+        }
+        if next.hidden != hiddenModes {
+            hiddenModes = next.hidden
+        }
+    }
+
     func setHidden(_ mode: MediaMode, _ hidden: Bool) {
-        guard mode != .manga else { return }
         if hidden {
             hiddenModes.insert(mode)
         } else {

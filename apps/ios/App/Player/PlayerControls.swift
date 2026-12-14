@@ -216,6 +216,8 @@ struct PlayerIconFace: View {
     let systemImage: String
     var plain = false
 
+    static let hitSize: CGFloat = 44
+
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 17, weight: .semibold))
@@ -226,6 +228,9 @@ struct PlayerIconFace: View {
                     ReaderGlass(shape: Circle(), tint: 0.3)
                 }
             }
+            // A plain face has no fill, so without this only the 17 pt glyph took taps. 44 pt is the minimum target.
+            .frame(width: Self.hitSize, height: Self.hitSize)
+            .contentShape(Rectangle())
             .contentShape(.hoverEffect, Circle())
             .hoverEffect(.highlight)
     }

@@ -22,7 +22,8 @@ final class Onboarding {
             Launch(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
         }
 
-        /// UI tests (`-uitest-reset`), the player launcher (`-uitest-player`), Movies & TV screenshots (`-uitest-tv`)
+        /// UI tests (`-uitest-reset`), the player launcher (`-uitest-player`), Movies & TV screenshots (`-uitest-tv`),
+        /// Novels screenshots (`-uitest-novels`)
         /// and unit tests (the app as a test host) never see onboarding or What's new, whose sheet would otherwise take
         /// the launcher's presentation.
         var isTesting: Bool {
@@ -30,7 +31,9 @@ final class Onboarding {
                 || arguments.contains("-uitest-tv") || arguments.contains("-uitest-browse")
                 || arguments.contains("-uitest-search") || arguments.contains("-uitest-servers")
                 || environment["XCTestConfigurationFilePath"] != nil
-                || arguments.contains("-uitest-media-download") || arguments.contains("-uitest-video-downloads")
+                || arguments.contains("-uitest-reader-ui") || arguments.contains("-uitest-novels") || arguments
+                .contains("-uitest-media-download") || arguments
+                .contains("-uitest-video-downloads")
         }
 
         /// `-show-onboarding` shows it regardless, for screenshots and UI tests of the flow itself.

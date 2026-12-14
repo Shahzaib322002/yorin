@@ -109,99 +109,118 @@ struct ReaderChapterList: View {
 /// strip settings.
 struct ReaderSettingsSheet: View {
     let model: ReaderModel
+    @Binding var tab: ReaderSettingsTab
 
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
     @AppStorage(ReaderCapture.longTapKey) private var longTap = true
 
     var body: some View {
-        @Bindable var preferences = preferences
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Reading mode", selection: Binding(
-                        get: { model.seriesFlags.readingMode },
-                        set: { mode in Task { await model.setReadingMode(mode, app: app, preferences: preferences) } }
-                    )) {
-                        ForEach(ReadingMode.allCases) { mode in
-                            Text(mode == .default ? "Default (\(preferences.defaultReadingMode.title))" : mode.title)
-                                .tag(mode)
-                        }
-                    }
-                    Toggle("Panel by panel", isOn: Binding(
-                        get: { model.seriesFlags.panelByPanel },
-                        set: { on in Task { await model.setPanelByPanel(on, app: app, preferences: preferences) } }
-                    ))
-                    .disabled(model.readingMode.isWebtoon)
-                    if model.seriesFlags.isCustomized {
-                        Button("Use default settings for this series") {
-                            Task { await model.setSeriesFlags(SeriesReaderFlags(), app: app, preferences: preferences) }
-                        }
-                    }
-                } header: {
-                    Text("For this series")
-                } footer: {
-                    Text(
-                        "Scale, zoom start and crop can also be kept for this series from the quick settings. "
-                            + "Panel by panel zooms from panel to panel in the paged modes."
-                    )
+            VStack(spacing: 0) {
+                Picker("Settings", selection: $tab) {
+                    ForEach(ReaderSettingsTab.allCases) { Text($0.rawValue).tag($0) }
                 }
-                .themedRows()
-                Section("General") {
-                    Picker("Default reading mode", selection: $preferences.defaultReadingMode) {
-                        ForEach(ReadingMode.allCases.filter { $0 != .default }) { Text($0.title).tag($0) }
-                    }
-                    Picker("Background", selection: $preferences.readerBackground) {
-                        ForEach(ReaderBackground.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Show page number", isOn: $preferences.showPageNumber)
-                    Toggle("Keep screen on", isOn: $preferences.keepScreenOn)
-                    Toggle("Long tap for page actions", isOn: $longTap)
-                    Stepper(
-                        "Preload \(preferences.readerPreloadSize) pages",
-                        value: $preferences.readerPreloadSize,
-                        in: 2 ... 20
-                    )
-                }
-                .themedRows()
-                Section {
-                    Picker("Page slider", selection: $preferences.readerSliderPlacement) {
-                        ForEach(ReaderSliderPlacement.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Show web page button", isOn: $preferences.readerShowWebButton)
-                    Toggle("Show tap zones when opening", isOn: $preferences.readerShowTapZonesOnOpen)
-                } header: {
-                    Text("Display")
-                } footer: {
-                    Text("The side slider is J2K's vertical seekbar, with a tick per page.")
-                }
-                .themedRows()
-                Section("Paged") {
-                    Picker("Tap zones", selection: $preferences.pagerNavigation) {
-                        ForEach(TapNavigation.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("Invert tapping", selection: $preferences.invertTapping) {
-                        ForEach(TappingInvert.allCases) { Text($0.title).tag($0) }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.bottom, 8)
+                Form {
+                    if tab == .interface {
+                        ReaderInterfaceSettingsSections()
+                    } else {
+                        readingSections
                     }
                 }
-                .themedRows()
-                Section("Long strip") {
-                    Picker("Tap zones", selection: $preferences.webtoonNavigation) {
-                        ForEach(TapNavigation.allCases) { Text($0.title).tag($0) }
-                    }
-                    Stepper(
-                        "Side padding \(preferences.webtoonSidePadding)%",
-                        value: $preferences.webtoonSidePadding,
-                        in: 0 ... 25,
-                        step: 5
-                    )
-                }
-                .themedRows()
-                ReaderDisplaySettingsSections()
             }
             .navigationTitle("Reader settings")
             .navigationBarTitleDisplayMode(.inline)
             .themedBackground()
+        }
+    }
+
+    @ViewBuilder
+    private var readingSections: some View {
+        @Bindable var preferences = preferences
+        Group {
+            Section {
+                Picker("Reading mode", selection: Binding(
+                    get: { model.seriesFlags.readingMode },
+                    set: { mode in Task { await model.setReadingMode(mode, app: app, preferences: preferences) } }
+                )) {
+                    ForEach(ReadingMode.allCases) { mode in
+                        Text(mode == .default ? "Default (\(preferences.defaultReadingMode.title))" : mode.title)
+                            .tag(mode)
+                    }
+                }
+                Toggle("Panel by panel", isOn: Binding(
+                    get: { model.seriesFlags.panelByPanel },
+                    set: { on in Task { await model.setPanelByPanel(on, app: app, preferences: preferences) } }
+                ))
+                .disabled(model.readingMode.isWebtoon)
+                if model.seriesFlags.isCustomized {
+                    Button("Use default settings for this series") {
+                        Task { await model.setSeriesFlags(SeriesReaderFlags(), app: app, preferences: preferences) }
+                    }
+                }
+            } header: {
+                Text("For this series")
+            } footer: {
+                Text(
+                    "Scale, zoom start and crop can also be kept for this series from the quick settings. "
+                        + "Panel by panel zooms from panel to panel in the paged modes."
+                )
+            }
+            .themedRows()
+            Section("General") {
+                Picker("Default reading mode", selection: $preferences.defaultReadingMode) {
+                    ForEach(ReadingMode.allCases.filter { $0 != .default }) { Text($0.title).tag($0) }
+                }
+                Picker("Background", selection: $preferences.readerBackground) {
+                    ForEach(ReaderBackground.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Show page number", isOn: $preferences.showPageNumber)
+                Toggle("Keep screen on", isOn: $preferences.keepScreenOn)
+                Toggle("Long tap for page actions", isOn: $longTap)
+                Stepper(
+                    "Preload \(preferences.readerPreloadSize) pages",
+                    value: $preferences.readerPreloadSize,
+                    in: 2 ... 20
+                )
+            }
+            .themedRows()
+            Section {
+                Picker("Page slider", selection: $preferences.readerSliderPlacement) {
+                    ForEach(ReaderSliderPlacement.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Show web page button", isOn: $preferences.readerShowWebButton)
+                Toggle("Show tap zones when opening", isOn: $preferences.readerShowTapZonesOnOpen)
+            } header: {
+                Text("Display")
+            } footer: {
+                Text("The side slider is J2K's vertical seekbar, with a tick per page.")
+            }
+            .themedRows()
+            Section("Paged") {
+                Picker("Tap zones", selection: $preferences.pagerNavigation) {
+                    ForEach(TapNavigation.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Invert tapping", selection: $preferences.invertTapping) {
+                    ForEach(TappingInvert.allCases) { Text($0.title).tag($0) }
+                }
+            }
+            .themedRows()
+            Section("Long strip") {
+                Picker("Tap zones", selection: $preferences.webtoonNavigation) {
+                    ForEach(TapNavigation.allCases) { Text($0.title).tag($0) }
+                }
+                Stepper(
+                    "Side padding \(preferences.webtoonSidePadding)%",
+                    value: $preferences.webtoonSidePadding,
+                    in: 0 ... 25,
+                    step: 5
+                )
+            }
+            .themedRows()
+            ReaderDisplaySettingsSections()
         }
     }
 }

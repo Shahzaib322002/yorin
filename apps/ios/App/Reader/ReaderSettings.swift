@@ -1,4 +1,5 @@
 import Foundation
+import MangaCore
 import Observation
 import SwiftUI
 import UIKit
@@ -338,6 +339,79 @@ final class ReaderSettings {
         didSet { defaults.set(sidePanelWidth, forKey: Keys.sidePanelWidth) }
     }
 
+    /// The reader's overlay: Regular bars, or Minimal glass controls at the edges.
+    var overlayStyle: ReaderOverlayStyle {
+        didSet { defaults.set(overlayStyle.rawValue, forKey: Keys.overlayStyle) }
+    }
+
+    /// "Show on screen" for the page slider, chapter buttons, rotation lock and crop borders
+    /// (the page number is `AppPreferences.showPageNumber`).
+    var showPageSlider: Bool {
+        didSet { defaults.set(showPageSlider, forKey: Keys.showPageSlider) }
+    }
+
+    var showChapterButtons: Bool {
+        didSet { defaults.set(showChapterButtons, forKey: Keys.showChapterButtons) }
+    }
+
+    var showRotationLock: Bool {
+        didSet { defaults.set(showRotationLock, forKey: Keys.showRotationLock) }
+    }
+
+    var showCropButton: Bool {
+        didSet { defaults.set(showCropButton, forKey: Keys.showCropButton) }
+    }
+
+    /// Dragging the pages hides the controls.
+    var hideControlsWhenScrolling: Bool {
+        didSet { defaults.set(hideControlsWhenScrolling, forKey: Keys.hideControlsWhenScrolling) }
+    }
+
+    /// Where Minimal's page slider and shortcuts column sit: left, right or along the bottom.
+    var minimalSliderSide: ReaderMinimalSliderSide {
+        didSet { defaults.set(minimalSliderSide.rawValue, forKey: Keys.minimalSliderSide) }
+    }
+
+    /// How high Minimal's side column sits (low, lower middle, middle, high).
+    var minimalSliderPlacement: ReaderMinimalSliderPlacement {
+        didSet { defaults.set(minimalSliderPlacement.rawValue, forKey: Keys.minimalSliderPlacement) }
+    }
+
+    /// The side the reader picked for the gear and its buttons; nil (nothing stored) follows the slider.
+    var minimalButtonsSideChoice: ReaderMinimalButtonsSide? {
+        didSet {
+            if let choice = minimalButtonsSideChoice {
+                defaults.set(choice.rawValue, forKey: Keys.minimalButtonsSide)
+            } else {
+                defaults.removeObject(forKey: Keys.minimalButtonsSide)
+            }
+        }
+    }
+
+    /// The side of the gear and its buttons: the choice, else opposite the slider as before.
+    var minimalButtonsSide: ReaderMinimalButtonsSide {
+        get { minimalButtonsSideChoice ?? .standard(sliderSide: minimalSliderSide) }
+        set { minimalButtonsSideChoice = newValue }
+    }
+
+    /// The buttons under Minimal's gear, in order (at most `ReaderMinimalButton.maxCount`).
+    var minimalButtons: [ReaderMinimalButton] {
+        didSet {
+            // @Observable routes this assignment back through didSet: only assign when it changes the list.
+            let clean = ReaderMinimalButton.list(rawValues: minimalButtons.map(\.rawValue))
+            if clean != minimalButtons {
+                minimalButtons = clean
+                return
+            }
+            defaults.set(clean.map(\.rawValue), forKey: Keys.minimalButtons)
+        }
+    }
+
+    /// What each gesture on Minimal's shortcuts button does.
+    var shortcuts: ReaderShortcutMap {
+        didSet { defaults.set(shortcuts.rawValues, forKey: Keys.shortcuts) }
+    }
+
     /// Series with brightness and filters of their own, by manga ID.
     var seriesFilters: [Int64: ReaderFilterConfig] {
         didSet { Self.saveSeriesFilters(seriesFilters, to: defaults) }
@@ -383,6 +457,44 @@ final class ReaderSettings {
         colorFilterMode = ColorFilterMode(rawValue: defaults.integer(forKey: Keys.colorFilterMode)) ?? .default
         grayscale = defaults.bool(forKey: Keys.grayscale)
         invertedColors = defaults.bool(forKey: Keys.invertedColors)
+        overlayStyle = ReaderOverlayStyle(rawValue: defaults.string(forKey: Keys.overlayStyle) ?? "") ?? .regular
+        showPageSlider = defaults.object(forKey: Keys.showPageSlider) as? Bool ?? true
+        showChapterButtons = defaults.object(forKey: Keys.showChapterButtons) as? Bool ?? true
+        showRotationLock = defaults.object(forKey: Keys.showRotationLock) as? Bool ?? true
+        showCropButton = defaults.object(forKey: Keys.showCropButton) as? Bool ?? false
+        hideControlsWhenScrolling = defaults.object(forKey: Keys.hideControlsWhenScrolling) as? Bool ?? true
+        shortcuts = ReaderShortcutMap(rawValues: defaults
+            .dictionary(forKey: Keys.shortcuts) as? [String: String] ?? [:])
+        minimalSliderSide = ReaderMinimalSliderSide(stored: defaults.string(forKey: Keys.minimalSliderSide))
+        minimalSliderPlacement = .init(stored: defaults.string(forKey: Keys.minimalSliderPlacement))
+        minimalButtonsSideChoice = ReaderMinimalButtonsSide(stored: defaults.string(forKey: Keys.minimalButtonsSide))
+        minimalButtons = Self.minimalButtons(in: defaults)
+    }
+
+    /// The stored Minimal buttons; a reader that never chose any gets what the old "Show on screen"
+    /// toggles showed, once.
+    private static func minimalButtons(in defaults: UserDefaults) -> [ReaderMinimalButton] {
+        if let stored = defaults.stringArray(forKey: Keys.minimalButtons) {
+            return ReaderMinimalButton.list(rawValues: stored)
+        }
+        let migrated = ReaderMinimalButton.migrated(
+            showRotationLock: defaults.object(forKey: Keys.showRotationLock) as? Bool ?? true,
+            showCropBorders: defaults.object(forKey: Keys.showCropButton) as? Bool ?? false,
+            rotationLockSupported: OrientationLock.isSupported
+        )
+        defaults.set(migrated.map(\.rawValue), forKey: Keys.minimalButtons)
+        return migrated
+    }
+
+    /// The "Show on screen" toggles; the page number is passed in, as it lives in the preferences.
+    func visibility(pageNumber: Bool) -> ReaderOverlayVisibility {
+        ReaderOverlayVisibility(
+            pageSlider: showPageSlider,
+            chapterButtons: showChapterButtons,
+            rotationLock: showRotationLock,
+            cropBorders: showCropButton,
+            pageNumber: pageNumber
+        )
     }
 
     /// The settings a page is shown with in `mode`, the series' own winning over the defaults.
@@ -454,5 +566,16 @@ final class ReaderSettings {
         static let sidePanel = "reader_side_panel"
         static let sidePanelOpen = "reader_side_panel_open"
         static let sidePanelWidth = "reader_side_panel_width"
+        static let overlayStyle = "reader_overlay_style"
+        static let showPageSlider = "reader_show_page_slider"
+        static let showChapterButtons = "reader_show_chapter_buttons"
+        static let showRotationLock = "reader_show_rotation_lock"
+        static let showCropButton = "reader_show_crop_button"
+        static let hideControlsWhenScrolling = "reader_hide_controls_when_scrolling"
+        static let shortcuts = "reader_shortcuts"
+        static let minimalSliderSide = "reader_minimal_slider_side"
+        static let minimalSliderPlacement = "reader_minimal_slider_placement"
+        static let minimalButtons = "reader_minimal_buttons"
+        static let minimalButtonsSide = "reader_minimal_buttons_side"
     }
 }

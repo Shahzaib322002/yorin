@@ -135,8 +135,15 @@ final class AppPreferences {
         get { showAllCategories ? .sections : categoryTitleOnly ? .titleOnly : .tabs }
         set {
             showAllCategories = newValue == .sections
-            if newValue != .sections { categoryTitleOnly = newValue == .titleOnly }
+            if newValue != .sections {
+                categoryTitleOnly = newValue == .titleOnly
+            }
         }
+    }
+
+    /// Settings › Library › Category header; a display preference of this device, not synced.
+    var categoryHeaderBehaviour: LibraryCategoryHeaderBehaviour {
+        didSet { defaults.set(categoryHeaderBehaviour.rawValue, forKey: Keys.categoryHeader) }
     }
 
     var collapsedCategories: Set<String> {
@@ -364,6 +371,8 @@ final class AppPreferences {
         downloadBadge = defaults.bool(forKey: Keys.downloadBadge)
         showAllCategories = defaults.object(forKey: Keys.showAllCategories) as? Bool ?? true
         categoryTitleOnly = defaults.bool(forKey: Keys.categoryTitleOnly)
+        categoryHeaderBehaviour = LibraryCategoryHeaderBehaviour(stored: defaults.string(forKey: Keys.categoryHeader))
+            ?? .stick
         collapsedCategories = set(Keys.collapsedCategories) ?? []
         categoryItemCounts = defaults.object(forKey: Keys.categoryItemCounts) as? Bool ?? true
         librarySort = LibrarySort(rawValue: defaults.integer(forKey: Keys.librarySort)) ?? .title
@@ -463,6 +472,7 @@ final class AppPreferences {
         static let downloadBadge = "display_download_badge"
         static let showAllCategories = "show_all_categories"
         static let categoryTitleOnly = "library_category_title_only"
+        static let categoryHeader = "library_category_header"
         static let collapsedCategories = "collapsed_categories"
         static let categoryItemCounts = "display_number_of_items"
         static let librarySort = "library_sorting_mode"
@@ -524,6 +534,34 @@ enum LibraryCategoryLayout: String, CaseIterable, Identifiable {
         case .sections: "Sections"
         case .tabs: "Tabs"
         case .titleOnly: "Title only"
+        }
+    }
+}
+
+/// Settings › Library › Category header: whether the category header stays under the top bar while scrolling.
+enum LibraryCategoryHeaderBehaviour: String, CaseIterable, Identifiable {
+    /// Pins under the top bar; once pinned it is one Liquid Glass bar with the toolbar.
+    case stick
+    /// An ordinary row that scrolls away with the covers.
+    case scrollAway
+
+    var id: Self {
+        self
+    }
+
+    var title: String {
+        switch self {
+        case .stick: "Stick"
+        case .scrollAway: "Scroll away"
+        }
+    }
+
+    /// Reads a stored value, including the earlier "glass" (stick) and "hideOnScroll" (scroll away).
+    init?(stored: String?) {
+        switch stored {
+        case "stick", "glass": self = .stick
+        case "scrollAway", "hideOnScroll": self = .scrollAway
+        default: return nil
         }
     }
 }

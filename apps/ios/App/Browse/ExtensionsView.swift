@@ -11,13 +11,17 @@ struct ExtensionsView: View {
     @Environment(\.palette) private var palette
     @State private var model = SourcesModel()
     @State private var lists = AidokuSourceLists.shared
-    @State private var query = ""
+    @State private var query: String
     @State private var addingSuwayomi = false
     /// In a sheet it has Done; pushed on the Browse tab, Back.
     private let showsDone: Bool
+    /// Inside the Extensions page's Manga tab: that page has the title.
+    private let embedded: Bool
 
-    init(showsDone: Bool = true) {
+    init(showsDone: Bool = true, embedded: Bool = false, initialQuery: String = "") {
         self.showsDone = showsDone
+        self.embedded = embedded
+        _query = State(initialValue: initialQuery)
     }
 
     var body: some View {
@@ -51,8 +55,7 @@ struct ExtensionsView: View {
             Haptics.play(.press)
             await refresh(reload: true)
         }
-        .navigationTitle("Sources")
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(SourcesTitle(embedded: embedded))
         .toolbar { toolbar }
         .sheet(isPresented: $addingSuwayomi) {
             MediaServerAddSheet(prefill: .init(kind: .suwayomi))
@@ -94,6 +97,12 @@ struct ExtensionsView: View {
                 Image(systemName: "list.bullet.rectangle")
             }
             .accessibilityLabel("Source lists")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            NavigationLink(value: Route.manageSources(.manga)) {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .accessibilityLabel("Manage sources")
         }
     }
 
@@ -340,6 +349,19 @@ struct SourcePackageRow: View {
             .frame(width: 24, height: 24)
             .padding(2)
             .accessibilityLabel("Downloading, \(Int(fraction * 100)) percent")
+        }
+    }
+}
+
+/// "Sources" as the page's title, unless the Extensions page already has its own.
+private struct SourcesTitle: ViewModifier {
+    let embedded: Bool
+
+    func body(content: Content) -> some View {
+        if embedded {
+            content
+        } else {
+            content.navigationTitle("Sources").navigationBarTitleDisplayMode(.inline)
         }
     }
 }

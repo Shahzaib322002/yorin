@@ -16,12 +16,12 @@ final class MediaDownloadSettings {
         didSet { defaults.set(wifiOnly, forKey: Keys.wifiOnly) }
     }
 
-    /// Downloads at once: 1, 2 (default) or 3.
+    /// Downloads at once: 1 to 20 (20 by default in this fork).
     var concurrent: Int {
         didSet { defaults.set(concurrent, forKey: Keys.concurrent) }
     }
 
-    static let concurrentChoices = [1, 2, 3]
+    static let concurrentChoices = [1, 2, 3, 5, 10, 15, 20]
 
     /// Download quality as a height; nil is "Best available". 720p by default.
     var quality: Int? {
@@ -66,8 +66,16 @@ final class MediaDownloadSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         wifiOnly = defaults.object(forKey: Keys.wifiOnly) as? Bool ?? true
-        let concurrent = defaults.integer(forKey: Keys.concurrent)
-        self.concurrent = Self.concurrentChoices.contains(concurrent) ? concurrent : 2
+        // Simultaneous downloads were capped at 3; this fork raises the cap to 20 and moves existing installs
+        // to 20 once. After that the picker is the user's again and the stored value sticks.
+        if defaults.bool(forKey: Keys.concurrentRaisedTo20) {
+            let concurrent = defaults.integer(forKey: Keys.concurrent)
+            self.concurrent = Self.concurrentChoices.contains(concurrent) ? concurrent : 20
+        } else {
+            self.concurrent = 20
+            defaults.set(20, forKey: Keys.concurrent)
+            defaults.set(true, forKey: Keys.concurrentRaisedTo20)
+        }
         let quality = defaults.object(forKey: Keys.quality) as? Int ?? 720
         self.quality = quality > 0 ? quality : nil
         saveSubtitles = defaults.object(forKey: Keys.saveSubtitles) as? Bool ?? true
@@ -91,6 +99,7 @@ final class MediaDownloadSettings {
     enum Keys {
         static let wifiOnly = "media_download_wifi_only"
         static let concurrent = "media_download_concurrent"
+        static let concurrentRaisedTo20 = "media_download_concurrent_raised_to_20"
         static let quality = "media_download_quality"
         static let saveSubtitles = "media_download_subtitles"
         static let deleteAfterWatching = "media_download_delete_after_watching"

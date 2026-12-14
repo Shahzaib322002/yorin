@@ -86,10 +86,11 @@ struct PlayerOverlays: View {
         .background { ReaderGlass(shape: Capsule(), tint: 0.55) }
     }
 
-    /// Above the bottom bar while it shows.
+    /// Above the bottom bar while it shows. In portrait the bar is the time row (44 pt, with the full screen button
+    /// at its right end) over the seek bar, so the pill has to clear all of it or it covers the button.
     private var bottomInset: CGFloat {
         guard model.controlsVisible else { return landscape ? 28 : 12 }
-        return landscape ? 120 : 52
+        return landscape ? 120 : 88
     }
 
     @ViewBuilder private var trailingPill: some View {

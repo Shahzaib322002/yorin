@@ -32,6 +32,7 @@ struct MediaSourcesSectionPage: View {
     @State private var pendingUnverified: MediaRepoEntry?
     @State private var addingAddon = false
     @State private var addingServer = false
+    @State private var removingServer: ServerRemovalTarget?
 
     var body: some View {
         List {
@@ -54,6 +55,7 @@ struct MediaSourcesSectionPage: View {
             }
         }
         .themedBackground()
+        .serverRemovalDialog($removingServer)
         .sheet(isPresented: $addingAddon) {
             StremioAddAddonSheet()
         }
@@ -92,8 +94,8 @@ struct MediaSourcesSectionPage: View {
     private var sourcesContent: some View {
         // Your Jellyfin / Emby servers and shared folders, listed with the sources and opening their libraries.
         if query.isEmpty {
-            MediaServersBrowseSection()
-            MediaSharesBrowseSection()
+            MediaServersBrowseSection(removing: $removingServer)
+            MediaSharesBrowseSection(removing: $removingServer)
         }
         Section {
             NavigationLink {
@@ -251,6 +253,7 @@ struct MediaRepositoriesView: View {
     @State private var adding = false
     @State private var message: String?
     @State private var refusedKind: RepositoryLinkCheck.Kind?
+    @State private var removing: MediaSourceRepoRecordSummary?
     @Environment(\.navigate) private var navigate
     @Environment(\.dismiss) private var dismiss
 
@@ -296,10 +299,10 @@ struct MediaRepositoriesView: View {
                         Text(MediaRepoInput.formatLabel(repo.kind)).font(.caption).foregroundStyle(.secondary)
                     }
                     .swipeActions {
-                        Button("Remove", role: .destructive) { remove(repo) }
+                        Button("Remove", role: .destructive) { askToRemove(repo) }
                     }
                     .contextMenu {
-                        Button("Remove", systemImage: "trash", role: .destructive) { remove(repo) }
+                        Button("Remove", systemImage: "trash", role: .destructive) { askToRemove(repo) }
                     }
                 }
                 if repos.isEmpty {
@@ -315,6 +318,28 @@ struct MediaRepositoriesView: View {
         .themedBackground()
         .navigationTitle("Repositories")
         .task { await load() }
+        .confirmationDialog(
+            "Remove \(removing?.name.isEmpty == false ? removing?.name ?? "" : "this repository")?",
+            isPresented: Binding { removing != nil } set: {
+                if !$0 {
+                    removing = nil
+                }
+            },
+            titleVisibility: .visible,
+            presenting: removing
+        ) { repo in
+            let sources = installed(from: repo)
+            Button(
+                "Remove and its \(sources.count) installed source\(sources.count == 1 ? "" : "s")",
+                role: .destructive
+            ) {
+                remove(repo, sources: sources.map(\.id))
+            }
+            Button("Remove, keep the sources") { remove(repo, sources: []) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Library titles from these sources stay in your library.")
+        }
     }
 
     private func load() async {
@@ -369,9 +394,28 @@ struct MediaRepositoriesView: View {
         return data
     }
 
-    private func remove(_ repo: MediaSourceRepoRecordSummary) {
+    private func installed(from repo: MediaSourceRepoRecordSummary) -> [MediaHub.SourceSummary] {
+        app.media.installed.filter { ManageSourcesLogic.sameRepository($0.repository.absoluteString, repo.url) }
+    }
+
+    private func askToRemove(_ repo: MediaSourceRepoRecordSummary) {
+        if installed(from: repo).isEmpty {
+            remove(repo, sources: [])
+        } else {
+            removing = repo
+        }
+    }
+
+    private func remove(_ repo: MediaSourceRepoRecordSummary, sources: [Int64]) {
+        removing = nil
         guard let url = URL(string: repo.url) else { return }
         Task {
+            for id in sources {
+                try? await app.media.manager.uninstall(id)
+            }
+            if !sources.isEmpty {
+                await app.media.refresh()
+            }
             try? await app.media.manager.removeRepository(url)
             await load()
             onChange()

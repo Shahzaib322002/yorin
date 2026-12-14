@@ -194,6 +194,45 @@ extension View {
     }
 }
 
+extension View {
+    /// Liquid Glass on iOS 26 (`glassEffect`, like the toolbar's pills), the frosted `glassBackground` before, and a
+    /// solid fill with Reduce Transparency on.
+    func liquidGlass(
+        in shape: some InsettableShape,
+        tint: Color? = nil,
+        interactive: Bool = false,
+        fallback: Material = .thinMaterial
+    ) -> some View {
+        modifier(LiquidGlass(shape: shape, tint: tint, interactive: interactive, fallback: fallback))
+    }
+}
+
+private struct LiquidGlass<Fill: InsettableShape>: ViewModifier {
+    let shape: Fill
+    let tint: Color?
+    let interactive: Bool
+    let fallback: Material
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(Self.glass(tint: tint, interactive: interactive), in: shape)
+        } else {
+            content.glassBackground(fallback, in: shape)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private static func glass(tint: Color?, interactive: Bool) -> Glass {
+        var glass = Glass.regular
+        if let tint {
+            glass = glass.tint(tint)
+        }
+        return interactive ? glass.interactive() : glass
+    }
+}
+
 private struct GlassBackground<Fill: InsettableShape>: ViewModifier {
     let material: Material
     let solid: Color

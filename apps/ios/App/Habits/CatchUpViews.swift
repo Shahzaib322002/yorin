@@ -4,6 +4,8 @@ import SwiftUI
 /// The top of Library and Recents: the "today" pill, and in Recents, series to pick up again.
 struct HabitsHeader: View {
     var showsPickUpAgain = false
+    /// Recents' Today's reading option; nil (Library) shows the pill only with the daily goal on.
+    var showsToday: Bool?
 
     @Environment(AppModel.self) private var app
     @Environment(\.navigate) private var navigate
@@ -12,9 +14,12 @@ struct HabitsHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                TodayPill()
-                Spacer(minLength: 0)
+            // In Library, with the goal off nothing about habits shows; Recents has its own option.
+            if showsToday ?? settings.goalEnabled {
+                HStack {
+                    TodayPill()
+                    Spacer(minLength: 0)
+                }
             }
             if showsPickUpAgain, settings.pickUpAgain, !stalled.isEmpty {
                 pickUpAgain

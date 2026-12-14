@@ -124,6 +124,7 @@ struct MediaServerAddSheet: View {
         var kind = Kind.jellyfin
         var address = ""
         var username = ""
+        var name = ""
     }
 
     @Environment(AppModel.self) private var app
@@ -132,7 +133,7 @@ struct MediaServerAddSheet: View {
     @State private var address: String
     @State private var username: String
     @State private var password = ""
-    @State private var name = ""
+    @State private var name: String
     @State private var signingIn = false
     @State private var testing = false
     @State private var tested: String?
@@ -147,6 +148,7 @@ struct MediaServerAddSheet: View {
         _kind = State(initialValue: prefill.kind)
         _address = State(initialValue: prefill.address)
         _username = State(initialValue: prefill.username)
+        _name = State(initialValue: prefill.name)
     }
 
     var body: some View {
@@ -347,6 +349,7 @@ struct MediaServerAddSheet: View {
 /// Browse › Sources (Movies & TV): the servers, each opening its page.
 struct MediaServersBrowseSection: View {
     @Environment(AppModel.self) private var app
+    @Binding var removing: ServerRemovalTarget?
 
     var body: some View {
         let servers = app.media.jellyfin.servers
@@ -356,6 +359,10 @@ struct MediaServersBrowseSection: View {
                     NavigationLink(value: Route.mediaServer(sourceID: server.sourceID)) {
                         MediaServerRow(server: server, iconSize: 32)
                     }
+                    .removeServerMenu(
+                        ServerRemovalTarget(kind: .jellyfin(server.sourceID), name: server.name),
+                        request: $removing
+                    )
                 }
             }
             .themedRows()
@@ -431,6 +438,7 @@ struct MediaServerView: View {
     let sourceID: Int64
 
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var model = MediaServerModel()
     @State private var tab = MediaServerModel.home
     @State private var query = ""
@@ -466,6 +474,11 @@ struct MediaServerView: View {
                     home
                 } else {
                     library
+                }
+                if let server {
+                    ServerRemoveRow(target: ServerRemovalTarget(kind: .jellyfin(sourceID), name: server.name)) {
+                        dismiss()
+                    }
                 }
             }
             .padding(.vertical, 10)

@@ -66,6 +66,12 @@ final class JellyfinHub {
         return URLSession(configuration: config)
     }()
 
+    #if os(tvOS)
+        private static let deviceName = "Yorin tvOS"
+    #else
+        private static let deviceName = "Yorin iOS"
+    #endif
+
     private static func tokenKey(_ sourceID: Int64) -> String {
         "jellyfin.token.\(sourceID)"
     }
@@ -82,6 +88,7 @@ final class JellyfinHub {
 
     private var clientInfo: JellyfinClientInfo {
         JellyfinClientInfo(
+            device: Self.deviceName,
             deviceID: deviceID,
             version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         )
@@ -161,19 +168,6 @@ final class JellyfinHub {
         Keychain.set(nil, for: Self.tokenKey(server.sourceID))
         servers.removeAll { $0.sourceID == server.sourceID }
         save()
-    }
-
-    // MARK: Playback
-
-    /// Streams for one item (an episode or a movie): one per version, with the auth header. Remembers the play
-    /// session so the reports can name it.
-    nonisolated static func loader(client: JellyfinClient, reporter: JellyfinReporter?) -> MediaPlaybackBuilder
-        .StreamLoader {
-        { url, _ in
-            let info = try await client.playbackInfo(url)
-            await reporter?.remember(item: url, info: info)
-            return info.streams.map { $0.mediaStream(headers: client.headers) }
-        }
     }
 
     /// Watched marks set by hand go to the server too (best effort).

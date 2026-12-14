@@ -41,7 +41,9 @@ actor ImageLoader {
         memory.removeObject(forKey: url as NSString)
     }
 
-    func image(for url: String, referer: String?) async throws -> UIImage {
+    /// - Parameter guarded: for addresses a novel plugin chose: local and private addresses are refused, on the URL
+    ///   and on every redirect (`NetworkGuard`).
+    func image(for url: String, referer: String?, guarded: Bool = false) async throws -> UIImage {
         if let cached = memory.object(forKey: url as NSString) {
             return cached
         }
@@ -51,7 +53,7 @@ actor ImageLoader {
         let task = Task { [session] in
             // Local covers are stored relative to the local folder (see `LocalCoverPath`).
             guard let target = LocalCoverPath.fileURL(for: url) ?? URL(string: url) else { throw URLError(.badURL) }
-            let data = try await Self.data(for: target, referer: referer, session: session)
+            let data = try await Self.data(for: target, referer: referer, session: session, guarded: guarded)
             guard let image = UIImage(data: data)?.preparingForDisplay() ?? UIImage(data: data) else {
                 throw URLError(.cannotDecodeContentData)
             }
@@ -74,8 +76,13 @@ extension ImageLoader {
         for url: URL,
         referer: String?,
         session: URLSession,
-        browser: ImageBrowserAccess = .live
+        browser: ImageBrowserAccess = .live,
+        guarded: Bool = false
     ) async throws -> Data {
+        let networkGuard = guarded ? NetworkGuard() : nil
+        if let networkGuard, !url.isFileURL {
+            try await networkGuard.check(url)
+        }
         if url.isFileURL {
             // Without the query a custom cover's URL carries to tell versions apart.
             return try Data(contentsOf: URL(fileURLWithPath: url.path))
@@ -86,6 +93,10 @@ extension ImageLoader {
             return data
         }
         var request = URLRequest(url: url)
+        if guarded {
+            // Plugin covers: a slow site gives way to the catalog cover instead of waiting a minute.
+            request.timeoutInterval = min(request.timeoutInterval, 15)
+        }
         if let referer {
             request.setValue(referer, forHTTPHeaderField: "Referer")
         }
@@ -97,7 +108,7 @@ extension ImageLoader {
         if let userAgent = browser.userAgents?.userAgent(forHost: host) {
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request, session: session, networkGuard: networkGuard)
         if isSuccess(response) {
             return data
         }
@@ -109,12 +120,31 @@ extension ImageLoader {
             return data
         }
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (fresh, freshResponse) = try await session.data(for: request)
+        let (fresh, freshResponse) = try await send(request, session: session, networkGuard: networkGuard)
         guard isSuccess(freshResponse) else {
             session.configuration.urlCache?.removeCachedResponse(for: request)
             throw URLError(.badServerResponse)
         }
         return fresh
+    }
+
+    /// `session.data`, with every redirect hop checked when a guard is given.
+    private nonisolated static func send(
+        _ request: URLRequest,
+        session: URLSession,
+        networkGuard: NetworkGuard?
+    ) async throws -> (Data, URLResponse) {
+        guard let networkGuard else { return try await session.data(for: request) }
+        let delegate = GuardedRedirectDelegate(networkGuard: networkGuard)
+        do {
+            let result = try await session.data(for: request, delegate: delegate)
+            if let refused = delegate.refusal {
+                throw refused
+            }
+            return result
+        } catch {
+            throw delegate.refusal ?? error
+        }
     }
 
     private nonisolated static func isSuccess(_ response: URLResponse) -> Bool {
@@ -164,6 +194,12 @@ struct CoverImage: View {
     let url: String?
     var referer: String?
     var cornerRadius: CGFloat = 6
+    /// The address came from a novel plugin: never fetched from the local network.
+    var guarded = false
+    /// Called when the image could not be loaded (a caller may fall back to another cover).
+    var onFailure: (() -> Void)?
+    /// Called when the image has loaded.
+    var onSuccess: (() -> Void)?
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -186,13 +222,16 @@ struct CoverImage: View {
                 guard let url else { return }
                 if let cached = await ImageLoader.shared.cachedImage(for: url) {
                     image = cached
+                    onSuccess?()
                     return
                 }
                 do {
-                    image = try await ImageLoader.shared.image(for: url, referer: referer)
+                    image = try await ImageLoader.shared.image(for: url, referer: referer, guarded: guarded)
                     failed = false
+                    onSuccess?()
                 } catch {
                     failed = true
+                    onFailure?()
                 }
             }
     }

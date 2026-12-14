@@ -1,3 +1,4 @@
+import MangaCore
 import MangaData
 import SwiftUI
 
@@ -36,13 +37,26 @@ struct ResolvedSeries: Identifiable, Equatable {
 }
 
 /// The binge queue: series lined up to read next, in the reader's order. Drag to reorder,
-/// swipe to take one out. Finishing a series offers the next one here.
+/// swipe to take one out. Finishing a series offers the next one here. With the goal built from the queue
+/// (`docs/reading-plan.md`) it also holds each series' chapters a day, today's total and the streak; opened from the
+/// Today pill (`todayList`) it is today's list: each row opens that series at its next chapter.
 struct BingeQueueView: View {
+    var todayList = false
+    var inSheet = false
+
     @Environment(AppModel.self) private var app
+    @Environment(\.navigate) private var navigate
+    @Environment(\.dismiss) private var dismiss
     @State private var resolved: [SeriesKey: ResolvedSeries] = [:]
+    private let plan = HabitPlan.shared
+    private let settings = HabitSettings.shared
 
     private var store: PersonalStore {
         .shared
+    }
+
+    private var planMode: Bool {
+        settings.queueMode
     }
 
     /// The queued library series, in queue order.
@@ -51,53 +65,189 @@ struct BingeQueueView: View {
         return queue.compactMap { byKey[$0] }
     }
 
+    private var footerText: String {
+        if planMode {
+            return "Set chapters a day on each series. Only those chapters count towards today's goal, "
+                + "each towards its own series. A series with nothing left to read is skipped."
+        }
+        return "Add series from their page or by holding a cover in the library. When you finish a "
+            + "series, the reader offers the next one with chapters left."
+    }
+
+    /// The rows shown: the whole queue, or in today's list the series in today's plan.
+    private var keys: [SeriesKey] {
+        guard todayList, planMode else { return store.queue }
+        return plan.rows.map(\.key)
+    }
+
     var body: some View {
         List {
+            if planMode, !store.queue.isEmpty {
+                Section { header }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
             Section {
-                ForEach(store.queue, id: \.self) { key in
-                    if let series = resolved[key] {
-                        NavigationLink(value: Route.manga(id: series.manga.id ?? 0)) {
-                            MangaListRow(
-                                title: series.manga.displayTitle,
-                                coverURL: series.manga.coverURL,
-                                referer: app.referer(sourceID: series.manga.source),
-                                subtitle: series.subtitle
-                            )
-                        }
-                    } else {
-                        Text("Series not found").foregroundStyle(.secondary)
-                    }
+                ForEach(Array(keys.enumerated()), id: \.element) { index, key in
+                    row(key, number: index + 1)
                 }
                 .onMove { store.moveQueue(from: $0, to: $1) }
                 .onDelete { offsets in
-                    for key in offsets.map({ store.queue[$0] }) {
+                    for key in offsets.map({ keys[$0] }) {
                         store.removeFromQueue(key)
                     }
                 }
+                .moveDisabled(todayList && planMode)
             } footer: {
-                Text("Add series from their page or by holding a cover in the library. When you finish a "
-                    + "series, the reader offers the next one with chapters left.")
+                Text(footerText)
             }
             .themedRows()
         }
         .overlay {
-            if store.queue.isEmpty {
+            if keys.isEmpty {
                 ContentUnavailableView(
-                    "Nothing queued",
+                    todayList ? "Nothing left today" : "Nothing queued",
                     systemImage: "text.line.first.and.arrowtriangle.forward",
-                    description: Text("Line up series to binge, one after another.")
+                    description: Text(todayList
+                        ? "Every series in today's plan is read or has nothing left."
+                        : "Line up series to binge, one after another.")
                 )
             }
         }
-        .navigationTitle("Binge queue")
+        .navigationTitle(todayList ? "Today's plan" : "Binge queue")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
         .toolbar {
-            if !store.queue.isEmpty {
-                EditButton()
+            if !store.queue.isEmpty, !todayList {
+                ToolbarItem(placement: .primaryAction) { EditButton() }
+            }
+            if inSheet {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
         .task(id: store.queue) { resolved = await ResolvedSeries.load(store.queue, app: app) }
+        .task(id: store.dailyCounts) {
+            await HabitStore.shared.refresh(database: app.database)
+            await plan.refresh(app: app)
+        }
+    }
+
+    // MARK: Header
+
+    /// "Today 14 / 24 · 12 days (best 30)" over a bar.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Today").font(.subheadline).foregroundStyle(.secondary)
+                Text(plan.todayText).font(.title3.weight(.bold).monospacedDigit())
+                Spacer()
+                if plan.streak.current > 0 || plan.streak.longest > 0 {
+                    Label("\(plan.streakText) (best \(plan.streak.longest))", systemImage: "flame.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+            }
+            ProgressView(value: plan.fraction)
+                .tint(plan.goalMet ? .orange : .accentColor)
+        }
+        .themedCard(padding: 14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "Today \(plan.done) of \(plan.target) chapters. \(plan.streakText) streak, best \(plan.streak.longest)"
+        )
+        .accessibilityIdentifier("queue-header")
+    }
+
+    // MARK: Rows
+
+    @ViewBuilder
+    private func row(_ key: SeriesKey, number: Int) -> some View {
+        if let series = resolved[key] {
+            let planRow = plan.row(for: key)
+            HStack(spacing: 8) {
+                Text("\(number)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 14)
+                    .accessibilityHidden(true)
+                Button {
+                    open(series, planRow: planRow)
+                } label: {
+                    MangaListRow(
+                        title: series.manga.displayTitle,
+                        coverURL: series.manga.coverURL,
+                        referer: app.referer(sourceID: series.manga.source),
+                        subtitle: subtitle(series, planRow: planRow)
+                    )
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Color.primary)
+                if planMode, !todayList {
+                    DailyCountStepper(
+                        count: store.dailyCount(key),
+                        title: series.manga.displayTitle
+                    ) { store.setDailyCount($0, for: key) }
+                }
+            }
+        } else {
+            Text("Series not found").foregroundStyle(.secondary)
+        }
+    }
+
+    private func subtitle(_ series: ResolvedSeries, planRow: PlanRow?) -> String? {
+        guard planMode else { return series.subtitle }
+        guard let planRow else {
+            if plan.skipped.contains(series.key) {
+                return "Nothing left to read"
+            }
+            return store.dailyCount(series.key) == nil ? "Not in today's plan" : series.subtitle
+        }
+        return "\(planRow.done) / \(planRow.target) today" + (planRow.finished ? " ✓" : "")
+    }
+
+    private func open(_ series: ResolvedSeries, planRow: PlanRow?) {
+        guard let mangaID = series.manga.id else { return }
+        if inSheet {
+            dismiss()
+        }
+        if todayList, let chapterID = planRow?.nextChapterID {
+            navigate(.reader(mangaID: mangaID, chapterID: chapterID))
+        } else {
+            navigate(.manga(id: mangaID))
+        }
+    }
+}
+
+/// Chapters a day for a queued series: 1 to 20, or none (not in today's plan).
+struct DailyCountStepper: View {
+    let count: Int?
+    let title: String
+    let onChange: (Int?) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button {
+                guard let count else { return }
+                onChange(count > ReadingPlan.countRange.lowerBound ? count - 1 : nil)
+            } label: {
+                Image(systemName: "minus.circle").imageScale(.large).frame(minWidth: 32, minHeight: 36)
+            }
+            .disabled(count == nil)
+            .accessibilityLabel("Fewer chapters a day for \(title)")
+            if let count {
+                Text("\(count)").font(.subheadline.weight(.semibold).monospacedDigit()).frame(minWidth: 22)
+                    .accessibilityLabel("\(count) chapters a day")
+            }
+            Button {
+                onChange(min((count ?? 0) + 1, ReadingPlan.countRange.upperBound))
+            } label: {
+                Image(systemName: "plus.circle").imageScale(.large).frame(minWidth: 32, minHeight: 36)
+            }
+            .disabled(count == ReadingPlan.countRange.upperBound)
+            .accessibilityLabel("More chapters a day for \(title)")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("daily-count-stepper")
     }
 }
 

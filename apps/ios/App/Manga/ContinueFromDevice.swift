@@ -1,5 +1,6 @@
 import MangaData
 import SwiftUI
+import YorinAccount
 
 /// Above the read button: "Continue from page 23 · iPhone · 5 min ago" when the latest reading
 /// position of this manga came from another device. Tapping opens the reader there (the
@@ -19,6 +20,9 @@ struct ContinueFromDeviceBanner: View {
         Group {
             if let hint {
                 Button {
+                    if let page = hint.resumePage {
+                        app.continuity.setResumePage(page, chapterID: hint.chapterID)
+                    }
                     navigate(.reader(mangaID: mangaID, chapterID: hint.chapterID))
                 } label: {
                     label(hint)
@@ -29,13 +33,38 @@ struct ContinueFromDeviceBanner: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .task(id: "\(reloadKey)-\(app.sync.lastSync?.timeIntervalSince1970 ?? 0)") {
+        .task(id: "\(reloadKey)-\(app.sync.lastSync?.timeIntervalSince1970 ?? 0)-\(app.continueOn.revision)") {
             let position = try? await app.database.latestReadingPosition(mangaID: mangaID)
-            let fresh = ReadingPositionSync.hint(for: position, installID: app.sync.installID)
+            var fresh = ReadingPositionSync.hint(for: position, installID: app.sync.installID)
+            // The newest of the folder sync's position and what an account device is reading now.
+            if let live = await nowPlayingHint(), live.updatedAt > (fresh?.updatedAt ?? 0) {
+                fresh = live
+            }
             if fresh != hint {
                 withAnimation(.snappy) { hint = fresh }
             }
         }
+    }
+
+    /// The account's now-playing record for this manga as a hint, when the chapter is here.
+    private func nowPlayingHint() async -> ContinueHint? {
+        guard let manga = try? await app.database.manga(id: mangaID),
+              let record = await app.continueOn.hintRecord(
+                  itemKey: CloudKeys.manga(source: manga.source, url: manga.url)
+              ),
+              record.kind == .manga, record.position > 0, record.unitKey.hasPrefix("ch:"),
+              let chapter = try? await app.database.chapters(mangaID: mangaID)
+              .first(where: { $0.url == String(record.unitKey.dropFirst(3)) }),
+              let chapterID = chapter.id
+        else { return nil }
+        return ContinueHint(
+            chapterID: chapterID,
+            chapterName: record.unitLabel.flatMap { $0.isEmpty ? nil : $0 } ?? chapter.name,
+            page: Int(record.position) + 1,
+            deviceName: record.deviceName,
+            updatedAt: record.at - app.account.clockOffset,
+            resumePage: Int(record.position)
+        )
     }
 
     private func label(_ hint: ContinueHint) -> some View {

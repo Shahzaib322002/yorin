@@ -25,17 +25,21 @@ struct SourceSettingsView: View {
     }
 }
 
-private struct PreferenceRow: View {
+struct PreferenceRow: View {
     let definition: SourcePreference
     let store: SourcePreferences
+    /// Outside a Form (the source sheet's card): a picker shows its title on the left and a menu on the right,
+    /// as it would in a Form, instead of only the menu button.
+    var inline = false
 
     @State private var value: SourcePreferenceValue?
 
     /// Read up front: a row starts as EmptyView until it has a value, and an EmptyView never
     /// appears, so loading it in onAppear left every row blank.
-    init(definition: SourcePreference, store: SourcePreferences) {
+    init(definition: SourcePreference, store: SourcePreferences, inline: Bool = false) {
         self.definition = definition
         self.store = store
+        self.inline = inline
         _value = State(initialValue: store.value(of: definition))
     }
 
@@ -53,10 +57,19 @@ private struct PreferenceRow: View {
                 }
             }
         case let (.list(key, title, entries, _), .string(current)?):
-            Picker(title, selection: Binding(get: { current }, set: { store.set($0, for: key)
+            let picker = Picker(title, selection: Binding(get: { current }, set: { store.set($0, for: key)
                 value = .string($0)
             })) {
                 ForEach(entries, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            if inline {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    picker.labelsHidden().pickerStyle(.menu)
+                }
+            } else {
+                picker
             }
         case let (.multiSelect(key, title, summary, entries, _), .stringSet(current)?):
             DisclosureGroup {
@@ -94,6 +107,17 @@ private struct PreferenceRow: View {
             }
         default:
             EmptyView()
+        }
+    }
+}
+
+extension SourcePreference {
+    /// A switch or a one-of-many picker: fits on one row of the source sheet's card. Text fields and multi-selects
+    /// open on the full settings page.
+    var fitsInlineRow: Bool {
+        switch self {
+        case .toggle, .list: true
+        case .multiSelect, .text: false
         }
     }
 }

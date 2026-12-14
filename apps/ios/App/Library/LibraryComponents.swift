@@ -50,7 +50,7 @@ struct LibraryCategoryHeader: View {
                             .foregroundStyle(palette.readableAccent(on: palette.background))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(palette.primary.opacity(0.14), in: Capsule())
+                            .liquidGlass(in: Capsule(), tint: palette.primary.opacity(0.25))
                     }
                     Spacer(minLength: 8)
                 }
@@ -58,7 +58,8 @@ struct LibraryCategoryHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(category.name)
-            .accessibilityValue(collapsible ? "\(count) series, \(collapsed ? "collapsed" : "expanded")" : "\(count) series")
+            .accessibilityValue(collapsible ? "\(count) series, \(collapsed ? "collapsed" : "expanded")" :
+                "\(count) series")
             .accessibilityHint(!collapsible ? "" : collapsed ? "Expands the category" : "Collapses the category")
             .accessibilityAddTraits(.isHeader)
             .accessibilityActions {
@@ -75,7 +76,6 @@ struct LibraryCategoryHeader: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 8)
-        .background(palette.background)
         .contextMenu { categoryActions }
     }
 
@@ -118,7 +118,7 @@ struct LibraryCategoryHeader: View {
             .foregroundStyle(palette.readableAccent(on: card))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(card, in: Capsule())
+            .liquidGlass(in: Capsule(), interactive: true)
             .contentShape(Capsule())
         }
         .accessibilityLabel("Sort \(category.name)")
@@ -151,42 +151,69 @@ struct LibraryCategoryTabs: View {
         }
     }
 
-    private func pills(card: Color) -> some View {
-        HStack(spacing: 8) {
-            ForEach(groups) { group in
-                let active = group.id == selected
-                // `select` plays the haptic and animates the switch.
-                Button {
-                    select(group.id)
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(group.category.name).font(.subheadline.weight(.semibold))
-                        if showCounts {
-                            Text("\(group.items.count)")
-                                .numericTransition(group.items.count)
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .opacity(0.75)
+    private func pills(card _: Color) -> some View {
+        LibraryGlassGroup {
+            HStack(spacing: 8) {
+                ForEach(groups) { group in
+                    let active = group.id == selected
+                    // `select` plays the haptic and animates the switch.
+                    Button {
+                        select(group.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(group.category.name).font(.subheadline.weight(.semibold))
+                            if showCounts {
+                                Text("\(group.items.count)")
+                                    .numericTransition(group.items.count)
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .opacity(0.75)
+                            }
                         }
-                    }
-                    .foregroundStyle(active ? palette.onPrimary : Color.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background {
-                        if active {
-                            Capsule().fill(palette.primary).matchedGeometryEffect(id: "tab", in: namespace)
-                        } else {
-                            Capsule().fill(card)
+                        .foregroundStyle(active ? palette.onPrimary : Color.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background {
+                            if active {
+                                Capsule().fill(palette.primary).matchedGeometryEffect(id: "tab", in: namespace)
+                            }
                         }
+                        .modifier(TabGlass(active: active))
+                        .contentShape(Capsule())
                     }
-                    .contentShape(Capsule())
+                    .buttonStyle(PressableStyle())
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .id(group.id)
                 }
-                .buttonStyle(PressableStyle())
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .id(group.id)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
+    }
+}
+
+/// An inactive category tab: glass; the chosen one is the theme-coloured capsule behind it instead.
+private struct TabGlass: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+        } else {
+            content.liquidGlass(in: Capsule(), interactive: true)
+        }
+    }
+}
+
+/// Glass pieces that sit together share one container on iOS 26, so they blend and sample the same backdrop.
+struct LibraryGlassGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) { content }
+        } else {
+            content
+        }
     }
 }
 
@@ -516,5 +543,78 @@ struct EmptyCategoryNote: View {
             )
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
+    }
+}
+
+/// What a category header sits on. Scrolling with the content it is solid, in the theme's background colour; once it
+/// pins under the
+/// navigation bar, one Liquid Glass slab (a material before iOS 26) rises behind the bar and the header together, so
+/// the toolbar row and the category row read as a single bar with no seam between them.
+private struct LibraryPinnedGlass: ViewModifier {
+    @State private var pinned = false
+    @Environment(\.palette) private var palette
+    /// Where the navigation bar ends, measured outside the scroll view (inside it the safe area reads as zero).
+    @Environment(\.libraryBarInset) private var barHeight
+
+    func body(content: Content) -> some View {
+        content
+            .background(alignment: .bottom) {
+                if pinned {
+                    slab
+                } else {
+                    // Solid until it reaches the bar: the theme's own background, no blur.
+                    palette.background
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).minY
+            } action: { minY in
+                let now = barHeight > 0 && minY <= barHeight + 1
+                if now != pinned {
+                    withAnimation(.easeInOut(duration: 0.15)) { pinned = now }
+                }
+            }
+    }
+
+    private var slab: some View {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: 22, bottomTrailingRadius: 22, style: .continuous)
+        return Color.clear
+            .liquidGlass(in: shape, fallback: .bar)
+            .padding(.top, -barHeight)
+            .allowsHitTesting(false)
+    }
+}
+
+extension EnvironmentValues {
+    /// The height of the navigation bar and status bar above the Library's scroll view.
+    @Entry var libraryBarInset: CGFloat = 0
+}
+
+extension View {
+    /// On the Library's scroll view: tells the pinned headers where the navigation bar ends.
+    func libraryMeasuringBar() -> some View {
+        modifier(LibraryMeasuringBar())
+    }
+}
+
+private struct LibraryMeasuringBar: ViewModifier {
+    @State private var inset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { inset = $0 }
+            .environment(\.libraryBarInset, inset)
+    }
+}
+
+extension View {
+    /// On a pinned category header: merges it with the navigation bar into one glass bar while it is pinned.
+    @ViewBuilder
+    func libraryPinnedGlass(enabled: Bool = true) -> some View {
+        if enabled {
+            modifier(LibraryPinnedGlass())
+        } else {
+            self
+        }
     }
 }

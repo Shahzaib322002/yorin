@@ -81,6 +81,8 @@ struct BrowseSectionCatalog {
                 )
             }
             return BrowseSectionCatalog(mode: mode, entries: fixed + shelves) { _ in true }
+        case .novels:
+            return BrowseSectionCatalog(mode: mode, entries: fixed) { _ in true }
         }
     }
 
@@ -270,6 +272,7 @@ struct CustomizeBrowseForm: View {
         case .manga: "the first shelf's titles"
         case .anime: "trending anime"
         case .moviesTV: "top rated movies"
+        case .novels: "popular novels"
         }
     }
 
@@ -366,6 +369,8 @@ struct CustomizeBrowseForm: View {
             pinsSection(app.media.sources(for: .anime).map(ModernMediaSources.tile))
         case .moviesTV:
             pinsSection(app.media.stremio.addons.map { ModernMediaSources.tile($0, pinned: []) })
+        case .novels:
+            EmptyView()
         }
     }
 

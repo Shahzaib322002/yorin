@@ -129,6 +129,8 @@ enum BrowseSection {
             ]
         case .moviesTV:
             [continueReading, pinnedSources, "recommended", shelves, "genres", allSources]
+        case .novels:
+            [continueReading, pinnedSources, allSources]
         }
     }
 

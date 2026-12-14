@@ -202,6 +202,7 @@ final class MangaDetailsModel {
     func setFavorite(_ favorite: Bool, categories chosen: Set<Int64>, app: AppModel) async {
         Haptics.play(favorite ? .success : .toggle)
         try? await app.database.setFavorite(mangaID: mangaID, favorite, categories: Array(chosen))
+        MediaModeStore.shared.libraryChanged()
         await reloadCategories(app: app)
         manga = try? await app.database.manga(id: mangaID)
         mangaCategories = favorite ? chosen : []

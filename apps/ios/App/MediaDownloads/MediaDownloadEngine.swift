@@ -57,7 +57,10 @@ final class MediaDownloadEngine: NSObject, URLSessionDownloadDelegate, @unchecke
         configuration.isDiscretionary = false
         configuration.allowsCellularAccess = !wifiOnly
         configuration.allowsExpensiveNetworkAccess = !wifiOnly
-        configuration.httpMaximumConnectionsPerHost = 4
+        // Up to 20 downloads run at once; the per-host cap must not quietly re-impose a lower limit when a
+        // batch's links share one CDN host. (Some hosts throttle parallel connections themselves; their
+        // failures retry and fail over as before.)
+        configuration.httpMaximumConnectionsPerHost = 20
         configuration.httpCookieStorage = .shared
         configuration.timeoutIntervalForRequest = 60
         return URLSession(configuration: configuration, delegate: self, delegateQueue: operations)

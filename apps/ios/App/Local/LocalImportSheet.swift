@@ -7,6 +7,11 @@ extension LocalImport {
     static var contentTypes: [UTType] {
         [UTType(filenameExtension: "cbz"), .zip, .folder, .image].compactMap(\.self)
     }
+
+    /// What the Files picker offers in the Novels mode: EPUB and PDF books (imported by `NovelImporter`).
+    static var novelContentTypes: [UTType] {
+        [UTType(filenameExtension: "epub") ?? .data, .pdf]
+    }
 }
 
 /// One batch of picked files waiting for the import sheet.
@@ -54,6 +59,7 @@ private struct LocalImporter: ViewModifier {
             }
             .sheet(item: $request) { request in
                 LocalImportSheet(urls: request.urls, finished: finished)
+                    .themedRoot()
             }
             .alert("Couldn't open the files", isPresented: Binding(
                 get: { error != nil },
@@ -83,6 +89,7 @@ private struct LocalImportOnOpen: ViewModifier {
                 LocalImportSheet(urls: request.urls) { series in
                     Task { await open(series) }
                 }
+                .themedRoot()
             }
     }
 

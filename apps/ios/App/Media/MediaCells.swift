@@ -236,6 +236,14 @@ struct CapsuleTabs<ID: Hashable>: View {
     @Namespace private var namespace
 
     var body: some View {
+        ScrollViewReader { proxy in
+            scroller
+                // The chosen capsule is always in view, also when it opens past the right edge.
+                .task { proxy.scrollTo(selection, anchor: .center) }
+        }
+    }
+
+    private var scroller: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
@@ -265,6 +273,7 @@ struct CapsuleTabs<ID: Hashable>: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .accessibilityLabel(item.count.map { "\(item.title), \($0)" } ?? item.title)
+                    .id(item.id)
                 }
             }
             .padding(.horizontal, 16)

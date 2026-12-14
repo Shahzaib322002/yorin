@@ -90,6 +90,9 @@ struct LibraryOptionsSheet: View {
                             ForEach(LibraryCategoryLayout.allCases) { Text($0.title).tag($0) }
                         }
                         Toggle("Show number of items", isOn: $preferences.categoryItemCounts)
+                        Picker("Category header", selection: $preferences.categoryHeaderBehaviour) {
+                            ForEach(LibraryCategoryHeaderBehaviour.allCases) { Text($0.title).tag($0) }
+                        }
                     }
                     .themedRows()
                 case .categories:

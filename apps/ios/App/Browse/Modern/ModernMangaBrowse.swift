@@ -236,11 +236,14 @@ struct ModernMangaBrowseView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showingExtensions = true } label: { Image(systemName: "shippingbox") }
-                    .accessibilityLabel("Sources")
+                Button { showingExtensions = true } label: { Label("Extensions", systemImage: "puzzlepiece.extension") }
+                    .accessibilityIdentifier("browse-extensions")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 BrowseOptionsMenu(mode: .manga, customize: { customizing = true }, extra: {
+                    NavigationLink(value: Route.manageSources(.manga)) {
+                        Label("Manage sources", systemImage: "slider.horizontal.3")
+                    }
                     NavigationLink {
                         MigrationSourcesView()
                     } label: {
@@ -256,7 +259,7 @@ struct ModernMangaBrowseView: View {
                 })
             }
         }
-        .pushesSources($showingExtensions, route: .mangaSources)
+        .pushesSources($showingExtensions, route: .extensions(.manga))
         .sheet(isPresented: $customizing) {
             CustomizeBrowseSheet(mode: .manga)
         }

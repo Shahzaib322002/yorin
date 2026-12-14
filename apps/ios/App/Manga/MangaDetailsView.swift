@@ -19,6 +19,8 @@ struct MangaDetailsView: View {
     @State private var showingChapterOptions = false
     @State private var showingTracking = false
     @State private var showingShareCard = false
+    @State private var customizing = false
+    private let titleLayout = TitleLayout(.manga)
     @State private var socialSheet: SocialSheet? // Friends builds: suggest to a friend
     @State private var recommending: RecommendTarget? // Yorin account: recommend to a friend
     @State private var duplicates = DuplicateCheck()
@@ -114,6 +116,7 @@ struct MangaDetailsView: View {
             .motionAnimation(Motion.bouncy, value: removedFrom)
         }
         .toolbar { toolbar }
+        .titlePageEditor(.manga, isPresented: $customizing) { previewContent }
         .sheet(isPresented: $showingCategories, onDismiss: {
             Task { await model.reloadCategories(app: app) }
         }, content: {
@@ -212,7 +215,9 @@ struct MangaDetailsView: View {
                 editCategories: { showingCategories = true },
                 openTracking: { showingTracking = true },
                 webURL: webURL(for: manga),
-                shareImage: { showingShareCard = true }
+                shareImage: { showingShareCard = true },
+                available: barAvailable(manga),
+                extraButton: { extraButton($0, manga: manga) }
             )
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.frame(in: .global).minY
@@ -237,16 +242,12 @@ struct MangaDetailsView: View {
     private var toolbar: some ToolbarContent {
         if selecting {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Done") {
-                    withAnimation(.snappy) {
-                        selecting = false
-                        selection = []
-                    }
-                }
+                Button("Done") { endSelection() }
             }
             ToolbarItem(placement: .bottomBar) {
                 HStack {
                     let chosen = model.chapters.filter { selection.contains($0.id ?? -1) }
+                    // Like the library: a haptic, then the selection ends, so the rows show what changed.
                     Button("Read", systemImage: "eye") {
                         Haptics.play(.toggle)
                         Task { await model.setRead(
@@ -255,23 +256,32 @@ struct MangaDetailsView: View {
                             app: app,
                             removeDownloads: preferences.removeAfterMarkedAsRead
                         ) }
+                        endSelection()
                     }
                     Spacer()
                     Button("Unread", systemImage: "eye.slash") {
                         Haptics.play(.toggle)
                         Task { await model.setRead(chosen, false, app: app) }
+                        endSelection()
                     }
                     Spacer()
                     Button("Bookmark", systemImage: "bookmark") {
                         Haptics.play(.toggle)
                         Task { await model.setBookmark(chosen, !chosen.allSatisfy(\.bookmark), app: app) }
+                        endSelection()
                     }
                     Spacer()
                     Button("Download", systemImage: "arrow.down.circle") {
                         if let manga = model.manga {
+                            Haptics.play(.toggle)
                             app.downloads.enqueue(chosen, manga: manga, app: app)
+                            AccessibilityNotification.Announcement(
+                                chosen.count == 1 ? "Downloading 1 chapter" : "Downloading \(chosen.count) chapters"
+                            ).post()
                         }
+                        endSelection()
                     }
+                    .disabled(model.manga == nil)
                     Spacer()
                     Button("All", systemImage: "checklist") {
                         selection = Set(model.displayedChapters.compactMap(\.id))
@@ -279,60 +289,184 @@ struct MangaDetailsView: View {
                 }
             }
         } else {
-            ToolbarItem(placement: .topBarTrailing) {
+            TitleTopRight(layout: titleLayout.value, showShare: model.manga != nil) {
                 Menu {
-                    Button("Select chapters", systemImage: "checkmark.circle") {
-                        withAnimation(.snappy) { selecting = true }
-                    }
-                    if model.manga?.favorite == true, !model.categories.isEmpty {
-                        Button("Edit categories", systemImage: "folder") { showingCategories = true }
-                    }
-                    // J2K offers "Edit" for library and local manga.
-                    if let manga = model.manga, CustomCovers.canChange(manga) {
-                        Button("Edit", systemImage: "pencil") {
-                            Task { editing = await model.sourceManga(app: app) }
-                        }
-                    }
-                    SourceSettingsMenuItem(sourceID: model.manga?.source)
-                    if let manga = model.manga, manga.favorite {
-                        NavigationLink {
-                            MigrationSearchView(manga: manga)
-                        } label: {
-                            Label("Migrate", systemImage: "arrow.left.arrow.right")
-                        }
-                    }
-                    Social.features?.mangaMenu(manga: model.manga, sourceName: model.sourceName) { socialSheet = $0 }
-                    if app.account.isSignedIn, let manga = model.manga {
-                        Button("Recommend to a friend", systemImage: "paperplane") {
-                            recommending = RecommendTarget(item: SharedTitle(manga: manga), kind: "manga")
-                        }
-                    }
-                    Button("Mark all as read", systemImage: "eye") {
-                        Task { await model.setRead(
-                            model.chapters,
-                            true,
-                            app: app,
-                            removeDownloads: preferences.removeAfterMarkedAsRead
-                        ) }
-                    }
-                    if let manga = model.manga {
-                        Menu("Download", systemImage: "arrow.down.circle") {
-                            Button("Next chapter") {
-                                app.downloads.enqueue(Array(unread.prefix(1)), manga: manga, app: app)
-                            }
-                            Button("Next 5 chapters") {
-                                app.downloads.enqueue(Array(unread.prefix(5)), manga: manga, app: app)
-                            }
-                            Button("Unread") { app.downloads.enqueue(unread, manga: manga, app: app) }
-                            Button("All") { app.downloads.enqueue(model.chapters, manga: manga, app: app) }
-                        }
-                    }
+                    MangaShareItems(url: model.manga.flatMap(webURL(for:))) { showingShareCard = true }
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share")
+            } more: {
+                Menu {
+                    TitleMenu(
+                        layout: titleLayout.value,
+                        entries: menuEntries,
+                        inBar: titleLayout.value.shownButtons(available: barAvailable(model.manga)),
+                        actions: barActionEntries,
+                        customize: { customizing = true }
+                    )
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("More")
             }
         }
+    }
+
+    /// The bar actions this title can show: WebView needs a web page, Edit a library or local title.
+    private func barAvailable(_ manga: MangaRecord?) -> Set<TitleAction> {
+        var available = Set(TitleAction.available(for: .manga))
+        guard let manga else { return available.subtracting([.webView, .edit]) }
+        if webURL(for: manga) == nil { available.remove(.webView) }
+        if !CustomCovers.canChange(manga) { available.remove(.edit) }
+        return available
+    }
+
+    /// The ⋯ menu's version of the bar-only actions, for the ones the bar doesn't show.
+    private var barActionEntries: [TitleAction: AnyView] {
+        guard let manga = model.manga else { return [:] }
+        var actions: [TitleAction: AnyView] = [:]
+        if manga.favorite {
+            actions[.library] = AnyView(Menu("In library", systemImage: "heart.fill") {
+                Button("Remove from library", systemImage: "heart.slash", role: .destructive, action: removeFromLibrary)
+                // With categories the menu has Edit categories of its own; without, the sheet creates the first.
+                if model.categories.isEmpty {
+                    Button("Edit categories", systemImage: "folder") { showingCategories = true }
+                }
+            })
+        } else {
+            actions[.library] = AnyView(Button("Add to library", systemImage: "heart", action: addToLibrary))
+        }
+        actions[.tracking] = AnyView(Button("Tracking", systemImage: "arrow.triangle.2.circlepath") {
+            showingTracking = true
+        })
+        if let url = webURL(for: manga) {
+            actions[.webView] = AnyView(Button("WebView", systemImage: "globe") { navigate(.webView(url)) })
+        }
+        actions[.share] = AnyView(Menu("Share", systemImage: "square.and.arrow.up") {
+            MangaShareItems(url: webURL(for: manga)) { showingShareCard = true }
+        })
+        return actions
+    }
+
+    /// The ⋯ menu's entries in their default order; `TitleMenu` arranges and hides them as the layout says.
+    private var menuEntries: [TitleMenuEntry] {
+        var entries = [TitleMenuEntry("selectChapters") {
+            Button("Select chapters", systemImage: "checkmark.circle") { startSelecting() }
+        }]
+        if model.manga?.favorite == true, !model.categories.isEmpty {
+            entries.append(TitleMenuEntry("editCategories") {
+                Button("Edit categories", systemImage: "folder") { showingCategories = true }
+            })
+        }
+        // J2K offers "Edit" for library and local manga.
+        if let manga = model.manga, CustomCovers.canChange(manga) {
+            entries.append(TitleMenuEntry("edit") {
+                Button("Edit", systemImage: "pencil") { startEditing() }
+            })
+        }
+        entries.append(TitleMenuEntry("sourceSettings") { SourceSettingsMenuItem(sourceID: model.manga?.source) })
+        if let manga = model.manga, manga.favorite {
+            entries.append(TitleMenuEntry("migrate") {
+                NavigationLink {
+                    MigrationSearchView(manga: manga)
+                } label: {
+                    Label("Migrate", systemImage: "arrow.left.arrow.right")
+                }
+            })
+        }
+        entries.append(TitleMenuEntry("social") {
+            Social.features?.mangaMenu(manga: model.manga, sourceName: model.sourceName) { socialSheet = $0 }
+        })
+        if app.account.isSignedIn, let manga = model.manga {
+            entries.append(TitleMenuEntry("recommend") {
+                Button("Recommend to a friend", systemImage: "paperplane") {
+                    recommending = RecommendTarget(item: SharedTitle(manga: manga), kind: "manga")
+                }
+            })
+        }
+        entries.append(TitleMenuEntry("markAllRead") {
+            Button("Mark all as read", systemImage: "eye") {
+                Task { await model.setRead(
+                    model.chapters,
+                    true,
+                    app: app,
+                    removeDownloads: preferences.removeAfterMarkedAsRead
+                ) }
+            }
+        })
+        if let manga = model.manga {
+            entries.append(TitleMenuEntry("download") {
+                Menu("Download", systemImage: "arrow.down.circle") { downloadOptions(manga) }
+            })
+        }
+        return entries
+    }
+
+    @ViewBuilder
+    private func downloadOptions(_ manga: MangaRecord) -> some View {
+        Button("Next chapter") {
+            app.downloads.enqueue(Array(unread.prefix(1)), manga: manga, app: app)
+        }
+        Button("Next 5 chapters") {
+            app.downloads.enqueue(Array(unread.prefix(5)), manga: manga, app: app)
+        }
+        Button("Unread") { app.downloads.enqueue(unread, manga: manga, app: app) }
+        Button("All") { app.downloads.enqueue(model.chapters, manga: manga, app: app) }
+    }
+
+    private func startSelecting() {
+        withAnimation(.snappy) { selecting = true }
+    }
+
+    private func startEditing() {
+        Task { editing = await model.sourceManga(app: app) }
+    }
+
+    /// The bar's buttons beyond Library, Tracking, WebView and Share.
+    private func extraButton(_ action: TitleAction, manga: MangaRecord) -> AnyView? {
+        switch action {
+        case .download:
+            AnyView(Menu {
+                downloadOptions(manga)
+            } label: {
+                ActionLabel(title: "Download", filled: false) { Image(systemName: "arrow.down.circle").font(.title3) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Download"))
+        case .selectChapters:
+            AnyView(Button(action: startSelecting) {
+                ActionLabel(title: "Select", filled: false) { Image(systemName: "checkmark.circle").font(.title3) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Select chapters"))
+        case .edit where CustomCovers.canChange(manga):
+            AnyView(Button(action: startEditing) {
+                ActionLabel(title: "Edit", filled: false) { Image(systemName: "pencil").font(.title3) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit"))
+        default:
+            nil
+        }
+    }
+
+    /// The open series, for Customize page's preview.
+    private var previewContent: TitlePreviewContent? {
+        guard let manga = model.manga else { return nil }
+        let status = MangaStatus(rawValue: manga.status) ?? .unknown
+        var details: [(icon: String, text: String)] = []
+        if let author = manga.author, !author.isEmpty { details.append(("person", author)) }
+        if let artist = manga.artist, !artist.isEmpty, artist != manga.author { details.append(("paintbrush", artist)) }
+        details.append((status.systemImage, status.title))
+        details.append(("safari", model.sourceName))
+        return TitlePreviewContent(
+            title: manga.displayTitle,
+            otherTitle: TitleAliases.shared.otherName(manga.title, kind: .manga),
+            details: details,
+            inLibrary: manga.favorite,
+            cover: AnyView(CoverImage(url: manga.coverURL, referer: app.referer(sourceID: manga.source)))
+        )
     }
 
     // MARK: Actions
@@ -515,6 +649,13 @@ extension MangaDetailsView {
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func endSelection() {
+        withAnimation(.snappy) {
+            selecting = false
+            selection = []
         }
     }
 

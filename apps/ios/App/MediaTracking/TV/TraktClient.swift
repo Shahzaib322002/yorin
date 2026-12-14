@@ -37,7 +37,7 @@ final class TraktClient {
     static let writeSpacing: Millis = 1000
 
     private(set) var token: TraktToken?
-    private(set) var username: String?
+    var username: String?
 
     @ObservationIgnored let defaults: UserDefaults
 
@@ -45,6 +45,7 @@ final class TraktClient {
     var loginRedirect: String {
         defaults.string(forKey: Keys.loginRedirect) ?? TraktRequests.redirect
     }
+
     @ObservationIgnored var transport: TVTransport
     @ObservationIgnored var now: () -> Millis = { .now }
     /// The saved login was rejected: the owner logs out and asks to log in again.
@@ -93,21 +94,24 @@ final class TraktClient {
         )
     }
 
-    /// The browser-sheet login.
-    func logIn(with session: WebAuthenticationSession) async throws {
-        let url = startLogin(oob: false)
-        let callback = try await session.authenticate(
-            using: url,
-            callbackURLScheme: TraktRequests.redirectScheme,
-            preferredBrowserSession: .shared
-        )
-        guard let pending = pendingLogin, let code = TraktRequests.authCode(
-            fromRedirect: callback,
-            state: pending.state
-        )
-        else { throw TrackerError.api("Trakt didn't return a login code.") }
-        try await finishLogin(code: code)
-    }
+    #if !os(tvOS)
+        /// The browser-sheet login.
+        func logIn(with session: WebAuthenticationSession) async throws {
+            let url = startLogin(oob: false)
+            let callback = try await session.authenticate(
+                using: url,
+                callbackURLScheme: TraktRequests.redirectScheme,
+                preferredBrowserSession: .shared
+            )
+            guard let pending = pendingLogin, let code = TraktRequests.authCode(
+                fromRedirect: callback,
+                state: pending.state
+            )
+            else { throw TrackerError.api("Trakt didn't return a login code.") }
+            try await finishLogin(code: code)
+        }
+
+    #endif
 
     var pendingLogin: PendingLogin? {
         defaults.data(forKey: Keys.pending).flatMap { try? JSONDecoder().decode(PendingLogin.self, from: $0) }

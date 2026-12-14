@@ -42,7 +42,12 @@ private struct ListRow: Identifiable, Hashable {
 /// Aidoku source lists. Adding a URL fetches it and works out which kind it is. The languages
 /// shown in Browse and the sources page are set here too.
 struct ExtensionSettingsView: View {
+    @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
+    /// Lists being removed, waiting for "also remove its sources?".
+    @State private var removing: [ListRow] = []
+    /// Installed packages (entry IDs, `js:`/`aix:`) per list address.
+    @State private var installedByList: [String: [String]] = [:]
     @Environment(\.palette) private var palette
     @State private var lists = AidokuSourceLists.shared
     @State private var names: [String: String] = [:]
@@ -118,6 +123,28 @@ struct ExtensionSettingsView: View {
         .themedBackground()
         .navigationTitle("Source lists")
         .task { await loadNames() }
+        .task { await loadInstalled() }
+        .confirmationDialog(
+            removing.count == 1 ? "Remove this list?" : "Remove \(removing.count) lists?",
+            isPresented: Binding { !removing.isEmpty } set: {
+                if !$0 {
+                    removing = []
+                }
+            },
+            titleVisibility: .visible
+        ) {
+            let packages = removing.flatMap { installedByList[$0.url] ?? [] }
+            Button(
+                "Remove and its \(packages.count) installed source\(packages.count == 1 ? "" : "s")",
+                role: .destructive
+            ) {
+                remove(removing, packages: packages)
+            }
+            Button("Remove, keep the sources") { remove(removing, packages: []) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Library titles from these sources stay in your library and can be migrated.")
+        }
     }
 
     /// "What can I add here?": the kinds of links that work here, and where the others go.
@@ -186,6 +213,44 @@ struct ExtensionSettingsView: View {
 
     private func delete(_ offsets: IndexSet) {
         let removed = offsets.map { rows[$0] }
+        if removed.contains(where: { !(installedByList[$0.url] ?? []).isEmpty }) {
+            removing = removed
+        } else {
+            remove(removed, packages: [])
+        }
+    }
+
+    private func loadInstalled() async {
+        var map: [String: [String]] = [:]
+        for installed in await app.extensions.installedExtensions() {
+            map[installed.repository.absoluteString, default: []].append("js:\(installed.info.pkg)")
+        }
+        for installed in await app.aidoku.installedSources() {
+            if let list = installed.list {
+                map[list.absoluteString, default: []].append("aix:\(installed.entry.id)")
+            }
+        }
+        // Keyed by the lists as the user saved them.
+        installedByList = Dictionary(uniqueKeysWithValues: rows.map { row in
+            (row.url, map.filter { ManageSourcesLogic.sameRepository($0.key, row.url) }.flatMap(\.value))
+        })
+    }
+
+    private func remove(_ removed: [ListRow], packages: [String]) {
+        removing = []
+        Task {
+            for id in packages {
+                if id.hasPrefix("js:") {
+                    try? await app.extensions.uninstall(pkg: String(id.dropFirst(3)))
+                } else if id.hasPrefix("aix:") {
+                    try? await app.aidoku.uninstall(id: String(id.dropFirst(4)))
+                }
+            }
+            if !packages.isEmpty {
+                await app.refreshSources()
+            }
+            await loadInstalled()
+        }
         for row in removed {
             switch row.runtime {
             case .aidoku: lists.urls.removeAll { $0 == row.url }

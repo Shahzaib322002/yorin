@@ -35,6 +35,9 @@ final class MediaDownloadCenter {
     @ObservationIgnored private var preparing: Set<String> = []
     /// The stream picked in "Download from…", by item id, for its first attempt.
     @ObservationIgnored private var pinned: [String: MediaStream] = [:]
+    /// Batch items the user explicitly retried or resumed: they prepare at once instead of waiting for their
+    /// place in the batch (see `pumpPrepares`).
+    @ObservationIgnored private var urgentPrepares: Set<String> = []
     /// Transient download speeds, never persisted: the smoothed rate per item, the value last shown, and when
     /// it was shown (the display updates at most twice a second). Cleared whenever an item stops.
     @ObservationIgnored private var speedTrackers: [String: DownloadSpeedTracker] = [:]
@@ -45,6 +48,11 @@ final class MediaDownloadCenter {
     @ObservationIgnored private var remuxesInFlight = 0
     /// Items already being remuxed, so a second finish event cannot start a second export of the same files.
     @ObservationIgnored private var remuxing: Set<String> = []
+    /// Remuxes waiting for a slot: at most two exports run at once, however many downloads finish together
+    /// (with 20 at once, an uncapped burst of exports is a memory spike).
+    @ObservationIgnored private var remuxQueue: [(id: String, folder: URL, entry: String, finishing: Bool)] = []
+    /// When an item's progress last reached the queue, so 20 running downloads don't churn the UI per event.
+    @ObservationIgnored private var lastProgressAt: [String: Date] = [:]
     /// A background wake's run was cut short by iOS; the wait loop in runBackgroundDownloads stops with it.
     @ObservationIgnored private var backgroundRunExpired = false
     private static let logger = Logger(subsystem: "Tachiyomi", category: "media-downloads")
@@ -61,7 +69,9 @@ final class MediaDownloadCenter {
         queue = (try? Data(contentsOf: root.appendingPathComponent("index.json")))
             .flatMap { try? JSONDecoder().decode(MediaDownloadQueue.self, from: $0) } ?? MediaDownloadQueue()
         engine.onEvent = { [weak self] event in self?.handle(event) }
-        engine.shouldDelayBackgroundCompletion = { [weak self] _ in (self?.remuxesInFlight ?? 0) > 0 }
+        engine.shouldDelayBackgroundCompletion = { [weak self] _ in
+            (self?.remuxesInFlight ?? 0) > 0 || !(self?.remuxQueue.isEmpty ?? true)
+        }
         startMonitoring()
     }
 
@@ -181,6 +191,38 @@ final class MediaDownloadCenter {
         MediaDownloadBackgroundTask.schedule()
     }
 
+    /// Queues a whole catalog batch at once: one save, one haptic. The items prepare as they near the front
+    /// of the queue (`pumpPrepares`), not all at once.
+    func downloadBatch(_ items: [MediaDownloadItem]) {
+        var added = 0
+        for item in items where queue.enqueue(item) {
+            added += 1
+        }
+        guard added > 0 else { return }
+        Haptics.play(.press)
+        save()
+        pumpPrepares()
+        MediaDownloadBackgroundTask.schedule()
+    }
+
+    /// Catalog bulk downloads still in the queue, for the Downloads screen's batch cards.
+    var batchSummaries: [DownloadBatchSummary] {
+        queue.batchSummaries
+    }
+
+    /// Retries a batch's failed downloads, with fresh stream URLs, prepared at once.
+    func retryFailed(batchID: String) {
+        for item in queue.items where item.batchID == batchID && item.phase == .failed {
+            retry(item.id)
+        }
+    }
+
+    /// Removes a batch's card; the downloads themselves carry on.
+    func dismissBatch(_ batchID: String) {
+        queue.clearBatch(batchID)
+        changed()
+    }
+
     func pause(_ id: String) {
         engine.stop(id)
         clearSpeed(id)
@@ -192,6 +234,8 @@ final class MediaDownloadCenter {
         clearSpeed(id)
         queue.resume(id)
         if queue[id]?.phase == .preparing {
+            // An explicit resume prepares at once, even inside a batch.
+            urgentPrepares.insert(id)
             prepare(id)
         }
         changed()
@@ -223,6 +267,8 @@ final class MediaDownloadCenter {
         clearSpeed(id)
         guard let fresh = queue.retry(id, at: Int64(now().timeIntervalSince1970 * 1000)) else { return }
         save()
+        // An explicit retry prepares at once, even inside a batch.
+        urgentPrepares.insert(fresh)
         prepare(fresh)
     }
 
@@ -306,8 +352,40 @@ final class MediaDownloadCenter {
 
     // MARK: Preparing
 
+    /// Asks for an item to be prepared. Downloads queued one by one (and a title page's episode bulk, which
+    /// has no batch) prepare at once, as they always have. A catalog batch's items prepare only as they near
+    /// the front of the queue: queueing fifty at once must not fire fifty stream lookups, add fifty torrents
+    /// to the debrid accounts, and mint fifty links that expire long before their download slot.
     private func prepare(_ id: String) {
-        guard !preparing.contains(id), let item = queue[id] else { return }
+        pumpPrepares()
+    }
+
+    /// Starts preparing every item that may: non-batch items always, batch items when fewer than
+    /// `concurrent + 1` active items are ahead of them (so the next downloads are ready as slots free) and
+    /// fewer than four batch prepares are already running. Called whenever the queue changes.
+    private func pumpPrepares() {
+        let aheadLimit = settings.concurrent + 1
+        var batchInFlight = preparing.count { queue[$0]?.batchID != nil }
+        var activeAhead = 0
+        for item in queue.items {
+            if item.phase == .preparing, !preparing.contains(item.id) {
+                if item.batchID == nil || urgentPrepares.contains(item.id) {
+                    startPrepare(item.id)
+                } else if !queue.pausedAll, activeAhead < aheadLimit, batchInFlight < 4 {
+                    // Paused-all holds the batch where it is; without this, pausing everything would make
+                    // every remaining batch item "near the front" and prepare the lot.
+                    batchInFlight += 1
+                    startPrepare(item.id)
+                }
+            }
+            if item.phase.isActive {
+                activeAhead += 1
+            }
+        }
+    }
+
+    private func startPrepare(_ id: String) {
+        guard !preparing.contains(id), let item = queue[id], item.phase == .preparing else { return }
         preparing.insert(id)
         let settings = settings
         let preferences = StreamPreferences(
@@ -322,8 +400,13 @@ final class MediaDownloadCenter {
         let folder = engine.folder(for: id)
         let picked = pinned.removeValue(forKey: id)
         let remembered = DownloadSourceMemory.shared.label(mediaID: item.mediaID)
+        let rule = item.sourceRule.flatMap(DownloadSourceRule.init(rawValue:)) ?? .standard
         Task {
-            defer { preparing.remove(id) }
+            defer {
+                preparing.remove(id)
+                urgentPrepares.remove(id)
+                pumpPrepares()
+            }
             do {
                 guard let resolver else { throw MediaDownloadPreparer.Failure.noStream("Media isn't ready yet") }
                 let streams = try await resolver(item)
@@ -331,7 +414,8 @@ final class MediaDownloadCenter {
                     streams,
                     picked: picked,
                     remembered: remembered,
-                    preferences: preferences
+                    preferences: preferences,
+                    rule: rule
                 )
                 if candidates.isEmpty, let why = DownloadSources.unavailable(streams) {
                     throw MediaDownloadPreparer.Failure.unavailable(why)
@@ -365,13 +449,15 @@ final class MediaDownloadCenter {
         }
     }
 
-    /// The order streams are tried in: the picked one, the remembered source's, then the rest best first. Web streams
-    /// are ranked as before; TorBox links follow them; torrents and MKV never download.
+    /// The order streams are tried in: the picked one first, then the batch rule's order (`.standard` is the
+    /// remembered source's, then the rest best first). Web streams are ranked as before; torrents and MKV
+    /// never download.
     static func candidates(
         _ streams: [MediaStream],
         picked: MediaStream?,
         remembered: String?,
-        preferences: StreamPreferences
+        preferences: StreamPreferences,
+        rule: DownloadSourceRule = .standard
     ) -> [MediaStream] {
         let web = DownloadStreamChoice.candidates(
             streams.filter { !DownloadSources.isDebridPlaceholder($0.url) },
@@ -380,7 +466,13 @@ final class MediaDownloadCenter {
         let debrid = streams.filter {
             DownloadSources.isDebridPlaceholder($0.url) && DownloadSources.isDownloadable($0)
         }
-        var ordered = DownloadSources.preferring(remembered, web + debrid)
+        var ordered = DownloadSources.ordered(
+            web: web,
+            debrid: debrid,
+            remembered: remembered,
+            rule: rule,
+            quality: preferences.quality
+        )
         if let picked, DownloadSources.isDownloadable(picked) {
             ordered = [picked] + ordered.filter { $0.url != picked.url }
         }
@@ -458,6 +550,14 @@ final class MediaDownloadCenter {
         do {
             recordSpeed(id: id, bytes: written)
             guard let item = queue[id], item.required.count <= 1 else { return }
+            // Twenty running downloads report progress constantly; the queue (and any visible list) only
+            // needs it twice a second per item. The finish event sets the final size.
+            let at = now()
+            if expected <= 0 || written < expected,
+               let last = lastProgressAt[id], at.timeIntervalSince(last) < 0.5 {
+                return
+            }
+            lastProgressAt[id] = at
             let before = item.progress
             queue.update(id) { item in
                 item.bytes = written
@@ -526,7 +626,25 @@ final class MediaDownloadCenter {
     /// segments are deleted. Only when both fail is the segmented copy kept. `finishing` items are completed
     /// afterwards; already-downloaded items are just saved.
     private func remux(id: String, folder: URL, entry: String, finishing: Bool) {
-        guard !remuxing.contains(id) else { return }
+        guard !remuxing.contains(id), !remuxQueue.contains(where: { $0.id == id }) else { return }
+        // At most two exports at once: with 20 downloads running, finishes bunch up, and a burst of
+        // AVFoundation exports is a memory spike. The item stays `.downloading` while it waits its turn.
+        guard remuxesInFlight < 2 else {
+            remuxQueue.append((id: id, folder: folder, entry: entry, finishing: finishing))
+            return
+        }
+        startRemux(id: id, folder: folder, entry: entry, finishing: finishing)
+    }
+
+    private func pumpRemuxes() {
+        while remuxesInFlight < 2, !remuxQueue.isEmpty {
+            let next = remuxQueue.removeFirst()
+            guard queue[next.id] != nil else { continue }
+            startRemux(id: next.id, folder: next.folder, entry: next.entry, finishing: next.finishing)
+        }
+    }
+
+    private func startRemux(id: String, folder: URL, entry: String, finishing: Bool) {
         let remuxer = MediaDownloadRemuxer()
         remuxing.insert(id)
         remuxesInFlight += 1
@@ -542,7 +660,8 @@ final class MediaDownloadCenter {
                 backgroundTask.end()
                 remuxing.remove(id)
                 remuxesInFlight -= 1
-                if remuxesInFlight == 0 {
+                pumpRemuxes()
+                if remuxesInFlight == 0, remuxQueue.isEmpty {
                     engine.releaseAllDelayedBackgroundCompletions()
                 }
             }
@@ -609,6 +728,7 @@ final class MediaDownloadCenter {
         speedTrackers.removeValue(forKey: id)
         displayedSpeeds.removeValue(forKey: id)
         lastSpeedDisplayAt.removeValue(forKey: id)
+        lastProgressAt.removeValue(forKey: id)
     }
 
     // MARK: Background downloads
@@ -628,8 +748,11 @@ final class MediaDownloadCenter {
             prepare(item.id)
         }
         schedule()
+        // Wait only while work is actually running. Batch items still gated in `.preparing` (behind waiting
+        // or paused items) must not hold the wake open until it expires; completions pump the next prepares
+        // and downloads through `changed()`, so the chain keeps itself going.
         while !backgroundRunExpired,
-              queue.items.contains(where: { $0.phase == .downloading || $0.phase == .preparing }) {
+              queue.items.contains(where: { $0.phase == .downloading }) || !preparing.isEmpty {
             if Task.isCancelled { break }
             try? await Task.sleep(for: .seconds(5))
         }
@@ -698,6 +821,8 @@ final class MediaDownloadCenter {
         if !plan.start.isEmpty || !plan.stop.isEmpty {
             save()
         }
+        // Slots may have freed (or filled): batch items prepare as they near the front.
+        pumpPrepares()
     }
 
     private func save() {

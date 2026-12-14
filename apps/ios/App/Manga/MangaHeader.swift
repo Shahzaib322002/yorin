@@ -19,10 +19,15 @@ struct MangaHeader: View {
     let webURL: URL?
     /// Opens the share card sheet ("Share as image").
     let shareImage: () -> Void
+    /// The bar actions this title can show (a title without a web page has no WebView, a source title no Edit).
+    let available: Set<TitleAction>
+    /// The page's own button for a bar action the header doesn't know (Download, Select, Edit).
+    let extraButton: (TitleAction) -> AnyView?
+
+    private let titleLayout = TitleLayout(.manga)
 
     @Environment(\.palette) private var palette
     @Environment(\.navigate) private var navigate
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -59,7 +64,11 @@ struct MangaHeader: View {
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             // "English titles": the other name stays visible under the one shown.
-            if let other = TitleAliases.shared.otherName(manga.title, kind: .manga) {
+            if let other = TitlePageLayout.otherTitle(
+                shown: manga.displayTitle,
+                other: TitleAliases.shared.otherName(manga.title, kind: .manga),
+                enabled: titleLayout.value.showOtherTitle
+            ) {
                 Text(other)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -78,19 +87,20 @@ struct MangaHeader: View {
         .labelStyle(HeaderLabelStyle())
     }
 
-    /// The buttons in a row, or two by two at accessibility text sizes so their captions fit.
+    /// The bar's buttons in the layout's style; two by two at accessibility text sizes so their captions fit.
     private var actions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(GridRowsLayout(columns: 2, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            actionButtons
+        TitleActionBar(layout: titleLayout.value, available: available) { action in
+            switch action {
+            case .library: AnyView(favoriteButton)
+            case .tracking: AnyView(trackingButton)
+            case .webView: webURL.map { url in AnyView(webViewButton(url)) }
+            case .share: AnyView(shareButton)
+            default: extraButton(action)
+            }
         }
     }
 
-    @ViewBuilder
-    private var actionButtons: some View {
-        favoriteButton
+    private var trackingButton: some View {
         Button(action: openTracking) {
             ActionLabel(
                 title: trackedBy.isEmpty ? "Tracking" : "Tracked",
@@ -106,18 +116,19 @@ struct MangaHeader: View {
         .buttonStyle(.plain)
         .accessibilityLabel(trackedBy
             .isEmpty ? "Tracking" : "Tracked on \(trackedBy.map(\.name).joined(separator: ", "))")
-        if let url = webURL {
-            Button { navigate(.webView(url)) } label: {
-                ActionLabel(title: "WebView", filled: false) { Image(systemName: "globe").font(.title3) }
-            }
-            .buttonStyle(.plain)
+    }
+
+    private func webViewButton(_ url: URL) -> some View {
+        Button { navigate(.webView(url)) } label: {
+            ActionLabel(title: "WebView", filled: false) { Image(systemName: "globe").font(.title3) }
         }
-        // The plain link as before, and a generated card with the cover and details.
+        .buttonStyle(.plain)
+    }
+
+    /// The plain link as before, and a generated card with the cover and details.
+    private var shareButton: some View {
         Menu {
-            if let url = webURL {
-                ShareLink(item: url) { Label("Share link", systemImage: "link") }
-            }
-            Button("Share as image", systemImage: "photo.on.rectangle.angled", action: shareImage)
+            MangaShareItems(url: webURL, shareImage: shareImage)
         } label: {
             ActionLabel(title: "Share", filled: false) {
                 Image(systemName: "square.and.arrow.up").font(.title3)
@@ -192,6 +203,19 @@ struct MangaHeader: View {
     }
 }
 
+/// The share menu's entries: the link, and a generated card with the cover and details.
+struct MangaShareItems: View {
+    let url: URL?
+    let shareImage: () -> Void
+
+    var body: some View {
+        if let url {
+            ShareLink(item: url) { Label("Share link", systemImage: "link") }
+        }
+        Button("Share as image", systemImage: "photo.on.rectangle.angled", action: shareImage)
+    }
+}
+
 /// J2K's header backdrop: the cover, blurred and faint, over the page background, reaching up
 /// under the navigation bar and fading into the background towards the bottom so the
 /// description and chapters sit on the plain page. Drawn behind the list, aligned to the header.
@@ -244,10 +268,9 @@ struct MangaHeaderBackdrop: View {
     }
 }
 
-/// The description, as J2K's: a few lines fading out with "More", growing smoothly to the full
-/// text. Both heights are measured, and only the clipping frame animates, so the text never
-/// reflows mid-animation and the list row resizes once per tap.
-private struct MangaDescription: View {
+/// The description, as J2K's: three lines with "More", growing to the full text. The text clamps with a line limit,
+/// so no line is cut through; the full height is measured against three lines to know whether "More" is needed.
+struct MangaDescription: View {
     let text: String
 
     @State private var expanded = false
@@ -264,24 +287,18 @@ private struct MangaDescription: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text)
                 .font(.subheadline)
+                .lineLimit(expanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                .frame(height: expandable && !expanded ? collapsedHeight : nil, alignment: .top)
-                .clipped()
-                .animation(.easeInOut(duration: 0.25), value: expanded)
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: expandable && !expanded ? 0.45 : 1),
-                            .init(color: .black.opacity(expandable && !expanded ? 0 : 1), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                .background(alignment: .topLeading) {
+                    // The whole text, unclamped and invisible, to know if it is longer than three lines.
+                    Text(text)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                 }
                 .background(alignment: .topLeading) {
-                    // Three lines of the same font, to size the collapsed preview.
+                    // Three lines of the same font, to compare with.
                     Text("A\nA\nA")
                         .font(.subheadline)
                         .fixedSize()
@@ -289,7 +306,7 @@ private struct MangaDescription: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeight = $0 }
                 }
             if expandable {
-                Button(expanded ? "Less" : "More") { expanded.toggle() }
+                Button(expanded ? "Less" : "More") { withAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() } }
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.borderless)
             }
@@ -298,36 +315,101 @@ private struct MangaDescription: View {
 }
 
 /// J2K's header buttons: an icon with a small caption underneath on a rounded card, as the
-/// Contacts app's action buttons; filled with the theme colour when checked.
-private struct ActionLabel<Icon: View>: View {
+/// Contacts app's action buttons; filled with the theme colour when checked. In a Connected or
+/// Compact bar (`TitleActionBar`) it draws the bar's segment or round button instead.
+struct ActionLabel<Icon: View>: View {
     let title: String
     let filled: Bool
+    /// A mode's own colours (Novels' gold) instead of the theme's, as a fill and the colour on it.
+    var accent: (fill: Color, onFill: Color, text: Color)?
     @ViewBuilder let icon: Icon
 
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.titleBar) private var bar
 
     var body: some View {
         let card = palette.card(dark: colorScheme == .dark)
+        switch bar.style {
+        case .tiles: tile(card: card)
+        case .connected: connected(card: card)
+        case .compact: compact(card: card)
+        }
+    }
+
+    /// Every glyph takes the chosen colour: the accent with Theme, the text colour with White. A button that is on
+    /// shows it with its filled symbol (and, with Theme, a filled tile), never with a colour of its own.
+    private func iconColor(on card: Color) -> Color {
+        bar.iconColor == .white ? .primary : accent?.text ?? palette.readableAccent(on: card)
+    }
+
+    /// Tiles and round buttons fill with the accent while on, with Theme only: White keeps every button alike.
+    private var showsFill: Bool {
+        filled && bar.iconColor == .theme
+    }
+
+    private func tile(card: Color) -> some View {
         VStack(spacing: 3) {
             icon
                 .frame(height: 24)
-                .foregroundStyle(filled ? palette.onPrimary : palette.readableAccent(on: card))
+                .foregroundStyle(showsFill ? (accent?.onFill ?? palette.onPrimary) : iconColor(on: card))
             Text(title)
                 .font(.caption2.weight(.medium))
                 .adaptiveLineLimit(1)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(filled ? palette.onPrimary : Color.primary)
+                .foregroundStyle(showsFill ? (accent?.onFill ?? palette.onPrimary) : Color.primary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .padding(.horizontal, 4)
         .background(
-            filled ? palette.primary : card,
+            showsFill ? (accent?.fill ?? palette.primary) : card,
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12, style: .continuous))
         .hoverEffect(.highlight)
+    }
+
+    /// A segment of the glass bar: a button that is on shows the accent on its icon and its label in the text colour.
+    private func connected(card: Color) -> some View {
+        let labelColor: Color = bar.iconColor == .white || filled ? .primary : .secondary
+        let content = Group {
+            if bar.labelBeside {
+                HStack(spacing: 6) { iconView(card: card); label(.subheadline.weight(.semibold), labelColor) }
+            } else {
+                VStack(spacing: 3) { iconView(card: card); label(.caption2.weight(.medium), labelColor) }
+            }
+        }
+        return content
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: TitleActionBar.height)
+            .contentShape(Rectangle())
+            .hoverEffect(.highlight)
+    }
+
+    private func compact(card: Color) -> some View {
+        VStack(spacing: 4) {
+            icon
+                .frame(width: TitleActionBar.height, height: TitleActionBar.height)
+                .foregroundStyle(showsFill ? (accent?.onFill ?? palette.onPrimary) : iconColor(on: card))
+                .background(showsFill ? (accent?.fill ?? palette.primary) : card, in: Circle())
+                .contentShape(Circle())
+            label(.caption2, .secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func iconView(card: Color) -> some View {
+        icon.foregroundStyle(iconColor(on: card))
+    }
+
+    private func label(_ font: Font, _ color: Color) -> some View {
+        Text(title)
+            .font(font)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(color)
     }
 }
 

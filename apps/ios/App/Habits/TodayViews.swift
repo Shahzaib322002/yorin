@@ -1,59 +1,120 @@
 import MangaData
 import SwiftUI
 
-/// "📖 3 today" near the top of Library and Recents, or with a daily goal, a ring "7/10" and the
-/// goal streak. Tapping it opens today's chapters in a sheet.
+/// Today's reading near the top of Library and Recents: a ring (with a daily goal) or a book, "Today" over
+/// the chapters read and the time spent, and the goal streak. Tapping it opens today's chapters in a sheet.
 struct TodayPill: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingToday = false
+    /// Active reading time today, from the reading clock.
+    @State private var timeToday: Millis = 0
     private let store = HabitStore.shared
     private let settings = HabitSettings.shared
+    private let plan = HabitPlan.shared
 
     var body: some View {
         // Read here so the pill follows the goal setting.
         let summary = store.summary()
+        let queueMode = settings.queueMode
         let card = palette.card(dark: colorScheme == .dark)
         let accent = palette.readableAccent(on: card)
+        let progress: Double? = queueMode ? plan.fraction : (summary.goal == nil ? nil : summary.progress)
         Button {
             showingToday = true
         } label: {
-            HStack(spacing: 8) {
-                if let goal = summary.goal {
-                    ring(summary.progress, accent: accent)
-                    Text("\(summary.today)/\(goal)").monospacedDigit()
-                    if summary.goalStreak > 0 {
-                        Text("🔥 \(summary.goalStreak)").monospacedDigit()
-                    }
-                } else {
-                    Text("📖 \(summary.today) today").monospacedDigit()
+            HStack(spacing: 10) {
+                badge(progress, accent: accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Today")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(figures(summary, queueMode: queueMode))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                 }
+                if (queueMode || summary.goal != nil), plan.streak.current > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "flame.fill")
+                        Text("\(plan.streak.current)").monospacedDigit()
+                    }
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.14), in: Capsule())
+                    .padding(.leading, 4)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 2)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(card, in: Capsule())
-            .contentShape(Capsule())
+            .padding(.leading, 8)
+            .padding(.trailing, 14)
+            .padding(.vertical, 8)
+            .background(card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(Self.accessibilityText(summary))
-        .accessibilityHint("Shows today's chapters")
+        .accessibilityLabel(queueMode ? Self.planAccessibilityText(plan) : Self.accessibilityText(summary, plan: plan))
+        .accessibilityHint(queueMode ? "Shows today's plan" : "Shows today's chapters")
         .accessibilityIdentifier("today-pill")
         .animation(.snappy, value: summary)
+        .animation(.snappy, value: plan.done)
+        .animation(.snappy, value: timeToday)
         .sheet(isPresented: $showingToday) {
             NavigationStack {
-                DayChaptersView(day: .now, inSheet: true)
+                if queueMode {
+                    BingeQueueView(todayList: true, inSheet: true)
+                } else {
+                    DayChaptersView(day: .now, inSheet: true)
+                }
             }
             .presentationDetents([.medium, .large])
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
                 await store.refresh(database: app.database)
+                await plan.refresh(app: app)
+                let key = ReadingDay.key(.now, calendar: .current)
+                timeToday = await (try? app.database.readingTimes(since: key))?[key] ?? 0
             }
         }
+    }
+
+    /// "3 chapters · 24m", "7/10 chapters · 1h 5m", or "Nothing yet" before the first chapter.
+    private func figures(_ summary: HabitSummary, queueMode: Bool) -> String {
+        let chapters = if queueMode {
+            "\(plan.done)/\(plan.target) chapters"
+        } else if let goal = summary.goal {
+            "\(summary.today)/\(goal) chapters"
+        } else if summary.today > 0 {
+            AccessibilityText.count(summary.today, "chapter")
+        } else {
+            "Nothing yet"
+        }
+        guard timeToday >= 60000 else { return chapters }
+        return chapters + " · " + SeriesReadingStats.durationText(TimeInterval(timeToday) / 1000)
+    }
+
+    /// The goal ring with a book inside, or the book alone without a goal.
+    private func badge(_ progress: Double?, accent: Color) -> some View {
+        ZStack {
+            Circle().fill(accent.opacity(0.14))
+            if let progress {
+                ring(progress, accent: accent)
+                    .padding(3)
+            }
+            Image(systemName: progress.map { $0 >= 1 } == true ? "checkmark" : "book.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(progress.map { $0 >= 1 } == true ? Color.orange : accent)
+        }
+        .frame(width: 34, height: 34)
     }
 
     private func ring(_ progress: Double, accent: Color) -> some View {
@@ -64,18 +125,24 @@ struct TodayPill: View {
                 .stroke(progress >= 1 ? Color.orange : accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
-        .frame(width: 16, height: 16)
     }
 
-    static func accessibilityText(_ summary: HabitSummary) -> String {
+    static func accessibilityText(_ summary: HabitSummary, plan: HabitPlan) -> String {
         var text = AccessibilityText.count(summary.today, "chapter") + " read today"
         if let goal = summary.goal {
             text += ", goal \(goal)"
-            if summary.goalStreak > 0 {
-                text += ", \(AccessibilityText.count(summary.goalStreak, "day")) streak"
-            }
+            text += streakText(plan)
         }
         return text
+    }
+
+    static func planAccessibilityText(_ plan: HabitPlan) -> String {
+        "\(plan.done) of \(AccessibilityText.count(plan.target, "chapter")) in today's plan" + streakText(plan)
+    }
+
+    private static func streakText(_ plan: HabitPlan) -> String {
+        guard plan.streak.current > 0 else { return "" }
+        return ", \(AccessibilityText.count(plan.streak.current, "day")) streak, best \(plan.streak.longest)"
     }
 }
 

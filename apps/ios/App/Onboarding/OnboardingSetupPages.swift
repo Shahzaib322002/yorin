@@ -38,13 +38,13 @@ struct SourcesStep: View {
                 }
             }
             OnboardingFootnote(
-                text: "Install the sources you want from Browse → Extensions. Lists can also be added later in "
-                    + "Settings → Browse."
+                text: "Install the sources you want from Browse → Sources. Lists can also be added later in "
+                    + "Settings → Sources."
             )
         }
         .sheet(isPresented: $addingList) {
             NavigationStack {
-                ExtensionSettingsView()
+                SettingsSourcesPage(jump: .manga)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { addingList = false }

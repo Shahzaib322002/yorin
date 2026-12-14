@@ -22,6 +22,14 @@ struct MediaDownloadsView: View {
         let active = center.active
         let groups = center.bytesByTitle
         List {
+            ForEach(center.batchSummaries) { summary in
+                Section {
+                    BatchSummaryRow(summary: summary)
+                } header: {
+                    Text("Bulk download")
+                }
+                .themedRows()
+            }
             if !active.isEmpty {
                 Section {
                     ForEach(active) { item in
@@ -175,6 +183,64 @@ struct MediaDownloadsView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+/// One catalog bulk download's standing: progress, what is still on its way or failed, retry and dismiss.
+/// The individual downloads are listed under "Downloading" and "On this device" as usual.
+private struct BatchSummaryRow: View {
+    let summary: DownloadBatchSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(summary.title ?? "Bulk download")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(summary.downloaded)/\(summary.total)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: Double(summary.downloaded), total: Double(max(1, summary.total)))
+            Text(statusLine)
+                .font(.caption)
+                .foregroundStyle(summary.failed > 0 ? Color.red : Color.secondary)
+            HStack(spacing: 16) {
+                if summary.failed > 0 {
+                    Button("Retry failed") {
+                        Haptics.play(.press)
+                        MediaDownloadCenter.shared.retryFailed(batchID: summary.id)
+                    }
+                }
+                Spacer()
+                Button("Dismiss") {
+                    Haptics.play(.press)
+                    MediaDownloadCenter.shared.dismissBatch(summary.id)
+                }
+                .foregroundStyle(.secondary)
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var statusLine: String {
+        var parts: [String] = []
+        if summary.active > 0 {
+            parts.append("\(summary.active) downloading or queued")
+        }
+        if summary.paused > 0 {
+            parts.append("\(summary.paused) paused")
+        }
+        if summary.failed > 0 {
+            parts.append("\(summary.failed) failed")
+        }
+        if parts.isEmpty {
+            return summary.downloaded == summary.total ? "All downloaded" : "Finished"
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

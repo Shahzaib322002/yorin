@@ -16,6 +16,18 @@ final class HabitSettings {
         static let dailyGoal = "habits_daily_goal"
         static let readerToast = "habits_reader_toast"
         static let pickUpAgain = "habits_pick_up_again"
+        /// The Reading plan (`docs/reading-plan.md`): how the goal is counted, the lock and the days met.
+        static let goalMode = "habits_goal_mode"
+        static let readingLock = "habits_reading_lock"
+        static let metDays = "habits_met_days"
+        /// Device-only: never synced, never backed up.
+        static let unlockedUntil = "habits_lock_unlocked_until"
+        static let resetRequestedAt = "habits_lock_reset_requested_at"
+    }
+
+    /// `habits_goal_mode`: any other stored value reads as `number`.
+    enum GoalMode: String {
+        case number, queue
     }
 
     static let goalRange = 1 ... 50
@@ -42,8 +54,44 @@ final class HabitSettings {
         didSet { defaults.set(pickUpAgain, forKey: Keys.pickUpAgain) }
     }
 
+    /// How the goal is counted: a number of chapters, or the plan from the Binge queue.
+    var goalMode: GoalMode {
+        didSet { defaults.set(goalMode.rawValue, forKey: Keys.goalMode) }
+    }
+
+    /// "Stop reading when today's goal is met"; off by default. Works only with the goal on.
+    var readingLock: Bool {
+        didSet { defaults.set(readingLock, forKey: Keys.readingLock) }
+    }
+
+    /// Local dates (`YYYY-MM-DD`) on which the goal was met; only grows, sorted.
+    private(set) var metDays: [String]
+
+    /// Device-only: the lock is open for the rest of the day until this instant.
+    var unlockedUntil: Int64? {
+        didSet { Self.store(unlockedUntil, Keys.unlockedUntil, in: defaults) }
+    }
+
+    /// Device-only: when "Forgot PIN" was asked, for the 24-hour wait.
+    var resetRequestedAt: Int64? {
+        didSet { Self.store(resetRequestedAt, Keys.resetRequestedAt, in: defaults) }
+    }
+
+    private static func store(_ value: Int64?, _ key: String, in defaults: UserDefaults) {
+        if let value {
+            defaults.set(value, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        goalMode = defaults.string(forKey: Keys.goalMode).flatMap(GoalMode.init) ?? .number
+        readingLock = defaults.bool(forKey: Keys.readingLock)
+        metDays = defaults.stringArray(forKey: Keys.metDays) ?? []
+        unlockedUntil = (defaults.object(forKey: Keys.unlockedUntil) as? NSNumber)?.int64Value
+        resetRequestedAt = (defaults.object(forKey: Keys.resetRequestedAt) as? NSNumber)?.int64Value
         goalEnabled = defaults.bool(forKey: Keys.goalEnabled)
         let goal = defaults.integer(forKey: Keys.dailyGoal)
         dailyGoal = Self.goalRange.contains(goal) ? goal : 5
@@ -54,6 +102,30 @@ final class HabitSettings {
     /// The daily goal when it's on.
     var activeGoal: Int? {
         goalEnabled ? dailyGoal : nil
+    }
+
+    /// The goal is the Binge queue's plan.
+    var queueMode: Bool {
+        goalEnabled && goalMode == .queue
+    }
+
+    /// The lock is on and has a goal to wait for.
+    var lockActive: Bool {
+        goalEnabled && readingLock
+    }
+
+    /// Nothing of the reading plan is in use: its settings row says "Off".
+    var allOff: Bool {
+        !goalEnabled && !readingLock
+    }
+
+    /// Notes that the goal was met on `day`; true when that was new.
+    @discardableResult
+    func addMetDay(_ day: String) -> Bool {
+        guard !metDays.contains(day) else { return false }
+        metDays = (metDays + [day]).sorted()
+        defaults.set(metDays, forKey: Keys.metDays)
+        return true
     }
 
     /// Picks up values another device synced into the defaults.
@@ -70,6 +142,15 @@ final class HabitSettings {
         }
         if pickUpAgain != fresh.pickUpAgain {
             pickUpAgain = fresh.pickUpAgain
+        }
+        if goalMode != fresh.goalMode {
+            goalMode = fresh.goalMode
+        }
+        if readingLock != fresh.readingLock {
+            readingLock = fresh.readingLock
+        }
+        if metDays != fresh.metDays {
+            metDays = fresh.metDays
         }
     }
 }
@@ -104,32 +185,16 @@ final class HabitStore {
     }
 }
 
-/// Settings → General: the daily goal and the reader's note.
+/// Settings → General: "Pick up again". The goal, streak and lock live in Settings → Reading habits.
 struct HabitSettingsSection: View {
     @Bindable private var settings = HabitSettings.shared
 
     var body: some View {
         Section {
-            Toggle(isOn: $settings.goalEnabled) {
-                Text("Daily reading goal")
-                Text("A ring and a streak on the “today” pill")
-            }
-            if settings.goalEnabled {
-                Stepper(value: $settings.dailyGoal, in: HabitSettings.goalRange) {
-                    Text(settings.dailyGoal == 1 ? "1 chapter a day" : "\(settings.dailyGoal) chapters a day")
-                        .monospacedDigit()
-                }
-            }
-            Toggle(isOn: $settings.readerToast) {
-                Text("Chapter count in the reader")
-                Text("“Chapter 7 today” when you finish a chapter")
-            }
             Toggle(isOn: $settings.pickUpAgain) {
                 Text("Pick up again")
                 Text("Series left for a month with new chapters, in Recents")
             }
-        } header: {
-            Text("Reading habits")
         }
         .themedRows()
     }

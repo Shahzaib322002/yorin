@@ -228,34 +228,14 @@ struct ShowSubDubToggle: View {
     }
 }
 
-/// A tile of the action row, as the manga page's: icon over a small caption on a rounded card; filled with the accent
-/// when it's "on".
+/// A button of the action row, as the manga page's (`ActionLabel`, which follows the title page's bar style).
 struct ShowActionTile<Icon: View>: View {
     let title: String
     let filled: Bool
     @ViewBuilder let icon: Icon
 
-    @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        let card = palette.card(dark: colorScheme == .dark)
-        VStack(spacing: 3) {
-            icon
-                .font(.title3)
-                .frame(height: 24)
-                .foregroundStyle(filled ? palette.onPrimary : palette.readableAccent(on: card))
-            Text(title)
-                .font(.caption2.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(filled ? palette.onPrimary : Color.primary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
-        .background(filled ? palette.primary : card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        ActionLabel(title: title, filled: filled) { icon.font(.title3) }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import MangaCore
 import MangaData
 import Observation
 
@@ -72,7 +73,10 @@ final class PersonalStore {
         static let queue = "personal_binge_queue"
         static let lists = "personal_top_lists"
         static let bookmarks = "personal_page_bookmarks"
-        static let all = [ratings, queue, lists, bookmarks]
+        /// Chapters a day per queued series: a JSON object from series key to count, beside the queue
+        /// so an older app keeps its queue (`contracts/fixtures/reading-plan/README.md`).
+        static let dailyCounts = "personal_binge_daily_counts"
+        static let all = [ratings, queue, lists, bookmarks, dailyCounts]
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -81,6 +85,8 @@ final class PersonalStore {
     private(set) var queue: [SeriesKey] = []
     private(set) var lists: [TopList] = []
     private(set) var bookmarks: [PageBookmark] = []
+    /// Series key to chapters a day (1...20); a series without an entry isn't in today's plan.
+    private(set) var dailyCounts: [String: Int] = [:]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -136,6 +142,57 @@ final class PersonalStore {
     private func setQueue(_ updated: [SeriesKey]) {
         queue = updated
         save(updated, Keys.queue)
+        // A series that leaves the queue takes its count with it.
+        let kept = dailyCounts.filter { entry in updated.contains { $0.rawValue == entry.key } }
+        if kept != dailyCounts {
+            setDailyCounts(kept)
+        }
+    }
+
+    // MARK: Chapters a day
+
+    /// The series' count as the plan reads it; nil when it isn't in today's plan.
+    func dailyCount(_ series: SeriesKey) -> Int? {
+        ReadingPlan.dailyCount(dailyCounts[series.rawValue])
+    }
+
+    /// Sets (1...20) or clears (nil) the series' count; only queued series have one.
+    func setDailyCount(_ count: Int?, for series: SeriesKey) {
+        var updated = dailyCounts
+        if isQueued(series), let count = ReadingPlan.dailyCount(count) {
+            updated[series.rawValue] = count
+        } else {
+            updated[series.rawValue] = nil
+        }
+        setDailyCounts(updated)
+    }
+
+    private func setDailyCounts(_ updated: [String: Int]) {
+        dailyCounts = updated
+        // Keys are written sorted.
+        save(updated, Keys.dailyCounts)
+    }
+
+    /// The queue as a backup holds it (7704).
+    func backupQueue() -> [BackupQueueEntry] {
+        queue.compactMap { key in
+            guard let source = key.source, let url = key.url else { return nil }
+            return BackupQueueEntry(source: source, url: url, dailyCount: dailyCount(key) ?? 0)
+        }
+    }
+
+    /// A restore keeps the union of both queues; a count fills in only where this device has none.
+    func mergeBackupQueue(_ incoming: [BackupQueueEntry]) {
+        guard !incoming.isEmpty else { return }
+        let merged = BackupQueueEntry.merged(local: backupQueue(), backup: incoming)
+        let keys = merged.map { SeriesKey(source: $0.source, url: $0.url) }
+        queue = keys
+        save(keys, Keys.queue)
+        var counts: [String: Int] = [:]
+        for (key, entry) in zip(keys, merged) {
+            counts[key.rawValue] = ReadingPlan.dailyCount(entry.dailyCount)
+        }
+        setDailyCounts(counts)
     }
 
     // MARK: Top lists
@@ -219,6 +276,10 @@ final class PersonalStore {
         let queue: [SeriesKey] = Self.decode(defaults.string(forKey: Keys.queue)) ?? []
         let lists: [TopList] = Self.decode(defaults.string(forKey: Keys.lists)) ?? []
         let bookmarks: [PageBookmark] = Self.decode(defaults.string(forKey: Keys.bookmarks)) ?? []
+        let counts: [String: Int] = Self.decode(defaults.string(forKey: Keys.dailyCounts)) ?? [:]
+        if counts != dailyCounts {
+            dailyCounts = counts
+        }
         if ratings != self.ratings {
             self.ratings = ratings
         }

@@ -68,6 +68,9 @@ struct MediaDetailPage: View {
     @State private var switchingSource = false
     @State private var matchingAniList = false
     @State private var recommending: RecommendTarget?
+    @State private var customizing = false
+    private let animeLayout = TitleLayout(.anime)
+    private let moviesLayout = TitleLayout(.movies)
 
     init(
         target: MediaTarget,
@@ -87,6 +90,15 @@ struct MediaDetailPage: View {
 
     private var kind: ShowKind {
         model.showKind
+    }
+
+    /// Anime has its own title page layout; movies and TV share one.
+    private var titleKind: TitlePageKind {
+        kind.isAnime ? .anime : .movies
+    }
+
+    private var pageLayout: TitlePageLayout {
+        (kind.isAnime ? animeLayout : moviesLayout).value
     }
 
     private var currentTab: ShowTab {
@@ -154,7 +166,23 @@ struct MediaDetailPage: View {
         } menu: {
             overflowMenu
         }
+        .topRight(
+            share: pageLayout.topShare
+                ? AnyView(ShareLink(item: shareText) { Image(systemName: "square.and.arrow.up") })
+                : nil,
+            tint: pageLayout.iconColor == .white ? .primary : nil
+        )
+        .titlePageEditor(titleKind, isPresented: $customizing) {
+            TitlePreviewContent(
+                title: displayTitle,
+                otherTitle: TitleAliases.shared.otherName(model.title, kind: TitleAliases.kind(model.mediaKind)),
+                details: model.facts.prefix(3).map { ($0.icon, $0.text) },
+                inLibrary: model.inLibrary,
+                cover: AnyView(MediaPoster(title: displayTitle, coverURL: model.posterURL, cornerRadius: 6))
+            )
+        }
         .showKind(kind, base: basePalette)
+        .onChange(of: app.continueOn.revision) { Task { await refreshContinueHint() } }
         .task {
             await model.load(app: app)
             // A Continue watching card asked: Where to watch for its episode, with the note.
@@ -165,9 +193,7 @@ struct MediaDetailPage: View {
             }
             await model.loadWatchChoices(app: app)
             await refreshTrackedCount()
-            if let id = model.media?.id {
-                continueHint = await WatchPositionSync.hint(mediaID: id, app: app)
-            }
+            await refreshContinueHint()
             #if DEBUG
                 if MediaDebugSeed.autoPlay {
                     play(nil, asked: true)
@@ -361,7 +387,11 @@ struct MediaDetailPage: View {
                     kindLabel: kind.label,
                     facts: model.facts,
                     rating: model.info?.rating,
-                    subtitle: TitleAliases.shared.otherName(model.title, kind: TitleAliases.kind(model.mediaKind))
+                    subtitle: TitlePageLayout.otherTitle(
+                        shown: displayTitle,
+                        other: TitleAliases.shared.otherName(model.title, kind: TitleAliases.kind(model.mediaKind)),
+                        enabled: pageLayout.showOtherTitle
+                    )
                 )
                 .padding(.top, 16)
             }
@@ -378,44 +408,138 @@ struct MediaDetailPage: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 8) {
-            libraryTile
-            Button {
-                showingTracking = true
-            } label: {
-                ShowActionTile(
-                    title: model.trackedCount == 0 ? "Tracking"
-                        : model.trackedCount == 1 ? "1 tracker" : "\(model.trackedCount) trackers",
-                    filled: model.trackedCount > 0
-                ) {
-                    Image(systemName: model.trackedCount > 0 ? "checkmark" : "arrow.triangle.2.circlepath")
+        TitleActionBar(layout: pageLayout, available: barAvailable) { action in
+            switch action {
+            case .library: AnyView(libraryTile)
+            case .tracking: AnyView(trackingButton)
+            case .trailer where !kind.isAnime: model.trailerURL.map { AnyView(trailerButton($0)) }
+            case .webView: model.webURL.map { AnyView(webViewTile($0)) }
+            case .share:
+                AnyView(ShareLink(item: shareText) {
+                    ActionLabel(title: "Share", filled: false) { Image(systemName: "square.and.arrow.up").font(.title3)
+                    }
                 }
-            }
-            .buttonStyle(.plain)
-            .disabled(model.media == nil)
-            if !kind.isAnime, let trailer = model.trailerURL {
-                Button {
-                    openURL(trailer)
-                } label: {
-                    ShowActionTile(title: "Trailer", filled: false) { Image(systemName: "play.rectangle") }
+                .buttonStyle(.plain))
+            case .download where model.media != nil && !model.episodes.isEmpty && !model.isLocalVideo:
+                AnyView(downloadButton)
+            case .selectChapters where model.media != nil && !model.episodes.isEmpty && !kind.usesMovieLayout:
+                AnyView(Button(action: startSelecting) {
+                    ActionLabel(title: "Select", filled: false) { Image(systemName: "checkmark.circle").font(.title3) }
                 }
                 .buttonStyle(.plain)
-            }
-            if let url = model.webURL {
-                ShowActionTile(title: "WebView", filled: false) { Image(systemName: "globe") }
-                    .onTapGesture { navigate(.webView(url)) }
-                    .onLongPressGesture {
-                        Haptics.play(.press)
-                        openURL(url)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("WebView")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction(.default) { navigate(.webView(url)) }
-                    .accessibilityAction(named: "Open in browser") { openURL(url) }
+                .accessibilityLabel("Select episodes"))
+            default: nil
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    /// The bar actions this title can show: no trailer, web page or episodes leaves those buttons out.
+    private var barAvailable: Set<TitleAction> {
+        var available = Set(TitleAction.available(for: titleKind))
+        if kind.isAnime || model.trailerURL == nil { available.remove(.trailer) }
+        if model.webURL == nil { available.remove(.webView) }
+        if model.media == nil || model.episodes.isEmpty {
+            available.subtract([.download, .selectChapters])
+        }
+        // Local video files are already on the device: nothing to download (the fork hides download UI for them).
+        if model.isLocalVideo {
+            available.subtract([.download, .selectChapters])
+        }
+        if kind.usesMovieLayout { available.remove(.selectChapters) }
+        return available
+    }
+
+    /// The ⋯ menu's version of the bar-only actions, for the ones the bar doesn't show.
+    private var barActionEntries: [TitleAction: AnyView] {
+        var actions: [TitleAction: AnyView] = [:]
+        if model.media != nil {
+            actions[.library] = AnyView(Button(
+                model.inLibrary ? "Remove from library" : "Add to library",
+                systemImage: model.inLibrary ? "heart.slash" : "heart"
+            ) {
+                Task { await model.toggleLibrary(database: app.database) }
+            })
+        }
+        if let trailer = model.trailerURL, !kind.isAnime {
+            actions[.trailer] = AnyView(Button("Trailer", systemImage: "play.rectangle") { openURL(trailer) })
+        }
+        if let url = model.webURL {
+            actions[.webView] = AnyView(Button("WebView", systemImage: "globe") { navigate(.webView(url)) })
+        }
+        return actions
+    }
+
+    private var trackingButton: some View {
+        Button {
+            showingTracking = true
+        } label: {
+            ShowActionTile(
+                title: model.trackedCount == 0 ? "Tracking"
+                    : model.trackedCount == 1 ? "1 tracker" : "\(model.trackedCount) trackers",
+                filled: model.trackedCount > 0
+            ) {
+                Image(systemName: model.trackedCount > 0 ? "checkmark" : "arrow.triangle.2.circlepath")
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(model.media == nil)
+    }
+
+    private func trailerButton(_ trailer: URL) -> some View {
+        Button {
+            openURL(trailer)
+        } label: {
+            ShowActionTile(title: "Trailer", filled: false) { Image(systemName: "play.rectangle") }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func webViewTile(_ url: URL) -> some View {
+        ShowActionTile(title: "WebView", filled: false) { Image(systemName: "globe") }
+            .onTapGesture { navigate(.webView(url)) }
+            .onLongPressGesture {
+                Haptics.play(.press)
+                openURL(url)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("WebView")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) { navigate(.webView(url)) }
+            .accessibilityAction(named: "Open in browser") { openURL(url) }
+    }
+
+    /// The bar's Download: a movie downloads at once, a series offers the bulk choices.
+    @ViewBuilder
+    private var downloadButton: some View {
+        let label = ActionLabel(title: "Download", filled: false) {
+            Image(systemName: "arrow.down.circle").font(.title3)
+        }
+        if kind.usesMovieLayout, let movie = model.movieEpisode {
+            Button { startDownload(movie) } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Download")
+        } else {
+            Menu { downloadChoices } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Download")
+        }
+    }
+
+    @ViewBuilder
+    private var downloadChoices: some View {
+        ForEach(EpisodeBulkDownload.allCases, id: \.self) { choice in
+            Button(choice.title) { bulkDownload(model.bulkDownloadEpisodes(choice)) }
+        }
+        Button("Select episodes", systemImage: "checkmark.circle") { startSelecting() }
+    }
+
+    private func startSelecting() {
+        tab = .episodes
+        Motion.animate(.snappy) {
+            model.selectedEpisodes = []
+            model.selectingEpisodes = true
+        }
     }
 
     /// Adds on tap; once in the library a tap removes it and a long press edits its categories.
@@ -440,58 +564,76 @@ struct MediaDetailPage: View {
         .accessibilityAction(.default) { Task { await model.toggleLibrary(database: app.database) } }
     }
 
-    @ViewBuilder
     private var overflowMenu: some View {
-        Button("Refresh", systemImage: "arrow.clockwise") {
-            Task { await model.load(app: app) }
-        }
+        TitleMenu(
+            layout: pageLayout,
+            entries: menuEntries,
+            inBar: pageLayout.shownButtons(available: barAvailable),
+            actions: barActionEntries,
+            customize: { customizing = true }
+        )
+    }
+
+    /// The ⋯ menu's entries in their default order; `TitleMenu` arranges and hides them as the layout says.
+    private var menuEntries: [TitleMenuEntry] {
+        var entries = [TitleMenuEntry("refresh") {
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.load(app: app) } }
+        }]
         if model.media != nil, !model.episodes.isEmpty {
-            if kind.usesMovieLayout {
-                let watched = model.movieEpisode?.seen ?? false
-                Button(
-                    watched ? "Mark as unwatched" : "Mark as watched",
-                    systemImage: watched ? "circle" : "checkmark.circle"
-                ) {
-                    Task { await model.markAll(seen: !watched, database: app.database) }
-                }
-            } else {
-                Button("Mark all as watched", systemImage: "checkmark.circle") {
-                    Task { await model.markAll(seen: true, database: app.database) }
-                }
-                Button("Mark all as unwatched", systemImage: "circle") {
-                    Task { await model.markAll(seen: false, database: app.database) }
-                }
-                Menu("Download", systemImage: "arrow.down.circle") {
-                    ForEach(EpisodeBulkDownload.allCases, id: \.self) { choice in
-                        Button(choice.title) { bulkDownload(model.bulkDownloadEpisodes(choice)) }
+            entries.append(TitleMenuEntry("markWatched") {
+                if kind.usesMovieLayout {
+                    let watched = model.movieEpisode?.seen ?? false
+                    Button(
+                        watched ? "Mark as unwatched" : "Mark as watched",
+                        systemImage: watched ? "circle" : "checkmark.circle"
+                    ) {
+                        Task { await model.markAll(seen: !watched, database: app.database) }
                     }
-                    Button("Select episodes", systemImage: "checkmark.circle") {
-                        tab = .episodes
-                        Motion.animate(.snappy) {
-                            model.selectedEpisodes = []
-                            model.selectingEpisodes = true
-                        }
+                } else {
+                    Button("Mark all as watched", systemImage: "checkmark.circle") {
+                        Task { await model.markAll(seen: true, database: app.database) }
+                    }
+                    Button("Mark all as unwatched", systemImage: "circle") {
+                        Task { await model.markAll(seen: false, database: app.database) }
                     }
                 }
+            })
+            if !kind.usesMovieLayout {
+                entries.append(TitleMenuEntry("download") {
+                    Menu("Download", systemImage: "arrow.down.circle") { downloadChoices }
+                })
             }
         }
         if model.inLibrary {
-            Button("Edit categories", systemImage: "folder") { editCategories() }
+            entries.append(TitleMenuEntry("editCategories") {
+                Button("Edit categories", systemImage: "folder") { editCategories() }
+            })
         }
         if model.media != nil {
-            Button("Tracking", systemImage: "arrow.triangle.2.circlepath") { showingTracking = true }
+            entries.append(TitleMenuEntry("tracking") {
+                Button("Tracking", systemImage: "arrow.triangle.2.circlepath") { showingTracking = true }
+            })
         }
         if model.media != nil, model.isAnime, !model.isStremio, !model.isAniList, model.info != nil,
            !model.anilistLinked {
-            Button("Match with AniList", systemImage: "link") { matchingAniList = true }
+            entries.append(TitleMenuEntry("matchAniList") {
+                Button("Match with AniList", systemImage: "link") { matchingAniList = true }
+            })
         }
         if app.account.isSignedIn, let media = model.media {
-            Button("Recommend to a friend", systemImage: "paperplane") { recommend(media) }
+            entries.append(TitleMenuEntry("recommend") {
+                Button("Recommend to a friend", systemImage: "paperplane") { recommend(media) }
+            })
         }
-        ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") }
+        entries.append(TitleMenuEntry("share") {
+            ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") }
+        })
         if let url = model.webURL {
-            Button("Open in browser", systemImage: "safari") { openURL(url) }
+            entries.append(TitleMenuEntry("openBrowser") {
+                Button("Open in browser", systemImage: "safari") { openURL(url) }
+            })
         }
+        return entries
     }
 
     private func recommend(_ media: MediaRecord) {
@@ -737,12 +879,47 @@ extension MediaDetailPage {
         }
     }
 
+    /// The newest of the folder sync's position and what an account device is playing now (Continue on).
+    private func refreshContinueHint() async {
+        guard let media = model.media, let id = media.id else { return }
+        let folder = await WatchPositionSync.hint(mediaID: id, app: app)
+        var live: WatchContinueHint?
+        let key = CloudKeys.media(source: media.sourceID, url: media.url)
+        if let record = await app.continueOn.hintRecord(itemKey: key) {
+            let offset = app.account.clockOffset
+            live = WatchPositionSync.hint(
+                from: record,
+                media: media,
+                episodes: model.episodes,
+                nowMs: app.nowPlaying.serverNowMs,
+                offset: offset
+            )
+        }
+        continueHint = WatchPositionSync.newest(folder, live)
+    }
+
+    /// Continues the hint's episode; a now-playing position is saved here first, so every way to play starts there.
+    private func continueFromHint(_ hint: WatchContinueHint, episode: PlayerEpisode) {
+        guard hint.savesPosition else {
+            play(episode)
+            return
+        }
+        Task {
+            try? await app.database.saveProgress(
+                episodeID: episode.id,
+                MediaProgress(positionMs: hint.positionMs, durationMs: episode.durationMs)
+            )
+            await model.reloadEpisodes(database: app.database)
+            play(model.continueHintEpisode(hint) ?? episode)
+        }
+    }
+
     /// "Continue at 12:31 · iPad": another device's position, which Resume continues from.
     @ViewBuilder
     private var continueHintButton: some View {
         if let hint = continueHint, let episode = model.continueHintEpisode(hint) {
             Button {
-                play(episode)
+                continueFromHint(hint, episode: episode)
             } label: {
                 Label(hint.text, systemImage: "ipad.and.iphone")
                     .font(.footnote.weight(.semibold))

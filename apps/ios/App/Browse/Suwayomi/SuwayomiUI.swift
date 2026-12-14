@@ -68,6 +68,7 @@ struct SuwayomiSourcesSections: View {
     let connect: () -> Void
 
     @Environment(AppModel.self) private var app
+    @State private var removing: SuwayomiServerRecord?
 
     var body: some View {
         let servers = app.suwayomi.servers
@@ -96,6 +97,12 @@ struct SuwayomiSourcesSections: View {
                         systemImage: "puzzlepiece.extension"
                     )
                 }
+                .swipeActions {
+                    Button("Remove server", role: .destructive) { removing = server }
+                }
+                .contextMenu {
+                    Button("Remove server", systemImage: "trash", role: .destructive) { removing = server }
+                }
             } header: {
                 CountedHeader(
                     title: SourceSections.title(server: SourceServer(id: server.serverID, name: server.name)),
@@ -122,6 +129,24 @@ struct SuwayomiSourcesSections: View {
             .accessibilityIdentifier("sources.suwayomi.connect")
         }
         .themedRows()
+        .confirmationDialog(
+            "Remove \(removing?.name ?? "server")?",
+            isPresented: Binding { removing != nil } set: {
+                if !$0 {
+                    removing = nil
+                }
+            },
+            titleVisibility: .visible
+        ) {
+            Button("Remove server", role: .destructive) {
+                if let server = removing {
+                    Task { await app.suwayomi.remove(server) }
+                }
+            }
+        } message: {
+            Text("Its sources leave your lists. Manga in your library stay; they update again once you add the "
+                + "server back, or migrate them to another source.")
+        }
     }
 }
 
@@ -178,6 +203,7 @@ struct SuwayomiServerView: View {
     let serverID: Int64
 
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var error: String?
 
     var body: some View {
@@ -229,6 +255,10 @@ struct SuwayomiServerView: View {
                 Text("Titles you add from these sources go into your manga library and update like any other.")
             }
             .themedRows()
+            if let server {
+                ServerRemoveRow(target: ServerRemovalTarget(kind: .suwayomi(serverID), name: server.name)) { dismiss() }
+                    .serverRemoveListRow()
+            }
         }
         .themedBackground()
         .navigationTitle(server?.name ?? "Suwayomi")

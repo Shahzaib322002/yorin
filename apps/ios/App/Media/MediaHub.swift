@@ -40,6 +40,7 @@ final class MediaHub {
             case .manga: return false
             case .anime: return lowered.isEmpty || lowered.contains("anime")
             case .moviesTV: return !lowered.isDisjoint(with: ["tv", "movie", "movies", "series"])
+            case .novels: return false
             }
         }
     }

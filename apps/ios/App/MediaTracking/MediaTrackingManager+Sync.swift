@@ -69,7 +69,7 @@ extension MediaTrackingManager {
 
     /// Every linked library entry, for the library refresh; also sends anything queued.
     /// Trakt and Simkl are skipped when their `last_activities` say nothing changed since the last pull.
-    func refreshLibrary() async {
+    func refreshLibrary(kinds: Set<MediaKind>? = nil) async {
         let loggedIn = allLoggedInTrackers
         guard !loggedIn.isEmpty else { return }
         await processQueue()
@@ -83,6 +83,10 @@ extension MediaTrackingManager {
             }
             for track in await (try? database.mediaTracks(trackerID: tracker.rawValue)) ?? []
                 where !mediaIDs.contains(track.mediaID) {
+                if let kinds, let media = try? await database.media(id: track.mediaID),
+                   !kinds.contains(media.kind) {
+                    continue
+                }
                 mediaIDs.append(track.mediaID)
             }
         }

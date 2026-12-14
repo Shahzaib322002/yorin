@@ -311,6 +311,7 @@ private struct AccountLinks: ViewModifier {
             )) { pending in
                 NavigationStack { ApproveSignInView(code: pending.code) }
                     .environment(app)
+                    .themedRoot()
             }
     }
 }

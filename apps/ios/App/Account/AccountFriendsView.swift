@@ -15,6 +15,9 @@ struct AccountFriendsView: View {
     @State private var adding = false
     @State private var addResult: String?
     @State private var opening: String?
+    @State private var filter = RecommendationFilter.all
+    @State private var dismissed = DismissedRecommendations.load()
+    @State private var marks = RecommendationLibrary()
 
     enum Tab: String, CaseIterable, Identifiable {
         case friends = "Friends"
@@ -50,6 +53,7 @@ struct AccountFriendsView: View {
         }
         .themedBackground()
         .navigationTitle("Friends")
+        .onChange(of: shownFilter) { _, shown in filter = shown }
         .refreshable { await account.refreshSocial() }
         .task { await account.refreshSocial() }
         .animation(.snappy, value: account.friends)
@@ -179,8 +183,9 @@ struct AccountFriendsView: View {
 
     @ViewBuilder
     private var inboxTab: some View {
-        Section {
-            if account.inbox.isEmpty {
+        let list = RecommendationList(account.inbox, filter: shownFilter, dismissed: dismissed)
+        if list.counts[.all] == 0 {
+            Section {
                 ContentUnavailableView(
                     "No recommendations yet",
                     systemImage: "sparkles",
@@ -188,37 +193,136 @@ struct AccountFriendsView: View {
                 )
                 .listRowBackground(Color.clear)
             }
-            ForEach(account.inbox) { recommendation in
-                Button {
-                    open(recommendation.item, kind: recommendation.kind, id: recommendation.id)
-                    Task { await account.markSeen(recommendation) }
-                } label: {
-                    TitleRow(
-                        item: recommendation.item,
-                        kind: recommendation.kind,
-                        headline: "\(account.name(of: recommendation.sender)) recommends",
-                        note: recommendation.note,
-                        date: recommendation.createdAt,
-                        unseen: !recommendation.seen,
-                        loading: opening == recommendation.id
-                    )
-                }
-                .buttonStyle(.plain)
-                .onAppear {
-                    // Seen once it has been on screen a moment.
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        await account.markSeen(recommendation)
+        } else {
+            Section {
+                filterChips(list)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            if !list.new.isEmpty {
+                Section {
+                    ForEach(list.new) { recommendationRow($0) }
+                } header: {
+                    HStack {
+                        Text("New · \(list.new.count)")
+                        Spacer()
+                        Text("Newest first").textCase(nil)
                     }
                 }
+                .themedRows()
+            }
+            if !list.earlier.isEmpty {
+                Section {
+                    ForEach(list.earlier) { recommendationRow($0) }
+                } header: {
+                    HStack {
+                        Text("Earlier")
+                        Spacer()
+                        if !list.new.isEmpty {
+                            markAllButton(list)
+                        }
+                    }
+                }
+                .themedRows()
+            } else if !list.new.isEmpty {
+                Section {
+                    markAllButton(list)
+                }
+                .themedRows()
             }
         }
-        .themedRows()
+    }
+
+    /// The chosen filter, or All once nothing is left under it.
+    private var shownFilter: RecommendationFilter {
+        let counts = RecommendationList(account.inbox, dismissed: dismissed).counts
+        return filter == .all || (counts[filter] ?? 0) > 0 ? filter : .all
+    }
+
+    private func markAllButton(_ list: RecommendationList) -> some View {
+        Button("Mark all as seen") {
+            Haptics.play(.selection)
+            Task { await account.markSeen(list.new) }
+        }
+        .font(.footnote.weight(.semibold))
+        .textCase(nil)
+    }
+
+    private func filterChips(_ list: RecommendationList) -> some View {
+        let current = shownFilter
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(list.filters) { item in
+                    let selected = current == item
+                    Button {
+                        Haptics.play(.selection)
+                        filter = item
+                    } label: {
+                        Text("\(item.title) \(list.counts[item] ?? 0)")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .background(Capsule().fill(selected ? palette.primary : Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func recommendationRow(_ recommendation: AccountRecommendation) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Button {
+                openRecommendation(recommendation)
+            } label: {
+                TitleRow(
+                    item: recommendation.item,
+                    kind: recommendation.kind,
+                    headline: "From \(account.name(of: recommendation.sender))",
+                    note: recommendation.note,
+                    date: recommendation.createdAt,
+                    unseen: !recommendation.seen,
+                    loading: opening == recommendation.id
+                )
+            }
+            .buttonStyle(.plain)
+            RecommendationMark(recommendation: recommendation, library: marks) {
+                openRecommendation(recommendation)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                dismiss(recommendation)
+            } label: {
+                Label("Dismiss", systemImage: "xmark")
+            }
+        }
+        .task(id: marksKey) { await marks.refresh([recommendation], app: app) }
+    }
+
+    private func openRecommendation(_ recommendation: AccountRecommendation) {
+        open(recommendation.item, kind: recommendation.kind, id: recommendation.id)
+        Task { await account.markSeen(recommendation) }
+    }
+
+    /// Hidden on this device (the backend has no delete) and marked seen, so it leaves the counts.
+    private func dismiss(_ recommendation: AccountRecommendation) {
+        Haptics.play(.toggle)
+        DismissedRecommendations.add(recommendation.id)
+        dismissed.insert(recommendation.id)
+        Task { await account.markSeen(recommendation) }
+    }
+
+    /// Looked up again when the library changes or the list does.
+    private var marksKey: String {
+        "\(MediaModeStore.shared.libraryVersion)-\(account.inbox.count)"
     }
 
     // MARK: Feed
 
-    @ViewBuilder
     private var feedTab: some View {
         Section {
             if account.feed.isEmpty {
@@ -327,6 +431,7 @@ private struct TitleRow: View {
         case "anime": "Anime"
         case "movie": "Movie"
         case "tv": "TV"
+        case "book", "novel": "Book"
         default: "Manga"
         }
     }
@@ -343,7 +448,10 @@ enum RecommendedTitleOpener {
         let url = item.url ?? parsed?.url
         if item.isManga || kind == "manga" {
             if let source, let url, app.sources.contains(where: { $0.id == source }),
-               let manga = try? await app.database.networkToLocalManga(SManga(url: url, title: item.title, thumbnailURL: item.cover), source: source),
+               let manga = try? await app.database.networkToLocalManga(
+                   SManga(url: url, title: item.title, thumbnailURL: item.cover),
+                   source: source
+               ),
                let id = manga.id {
                 return .manga(id: id)
             }
@@ -358,7 +466,13 @@ enum RecommendedTitleOpener {
             await app.media.start()
             let installed = await app.media.manager.installedSources().contains { $0.id == source }
             if installed || source == MediaRecord.stremioSourceID {
-                return .mediaDetail(MediaTarget(sourceID: source, url: url, title: item.title, coverURL: item.cover, kind: mediaKind))
+                return .mediaDetail(MediaTarget(
+                    sourceID: source,
+                    url: url,
+                    title: item.title,
+                    coverURL: item.cover,
+                    kind: mediaKind
+                ))
             }
         }
         switch mediaKind {

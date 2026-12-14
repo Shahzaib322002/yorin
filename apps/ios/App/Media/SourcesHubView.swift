@@ -100,6 +100,15 @@ struct MediaExtensionsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    let mode = MediaModeStore.shared.mode
+                    navigate(.manageSources(mode == .manga ? .anime : mode))
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel("Manage sources")
+            }
         }
         .onAppear {
             if let segment = initialSegment {

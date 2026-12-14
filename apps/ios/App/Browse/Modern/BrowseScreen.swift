@@ -1,13 +1,18 @@
 import SwiftUI
 
-/// The Browse tab's first page in every mode: Traditional (the source list for manga, Discover · Sources for media,
-/// unchanged) or Modern, as picked in the Browse options menu or Settings › Browse.
+/// The Browse tab's first page in every mode. Traditional opens on the mode's sources (Browse › Sources); in
+/// Anime, Movies & TV and Books it has Discover next to them. Modern opens on Discover, with Sources next to it.
+/// The style is picked in the Browse options menu or Settings › Browse.
 struct BrowseScreen: View {
     let mode: MediaMode
 
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
+    @Environment(\.navigate) private var navigate
     @State private var customizing = false
     @State private var debugCustomize = false
+    @AppStorage(BrowseSourcesKeys.traditionalSegment) private var traditionalSegment = 1
+    @AppStorage(BrowseSourcesKeys.modernSegment) private var modernSegment = 0
     private var store = BrowseStyleStore.shared
 
     init(mode: MediaMode) {
@@ -20,16 +25,14 @@ struct BrowseScreen: View {
             case .traditional:
                 traditional
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            BrowseOptionsMenu(mode: mode, customize: { customizing = true }, extra: {})
-                        }
+                        ToolbarItem(placement: .topBarTrailing) { optionsMenu }
                     }
                     .sheet(isPresented: $customizing) {
                         CustomizeBrowseSheet(mode: mode)
                     }
                     .modernBrowseHint()
             case .modern:
-                modern
+                modernWithSources
             }
         }
         .navigationTitle("Browse")
@@ -44,13 +47,101 @@ struct BrowseScreen: View {
         #endif
     }
 
+    private var optionsMenu: some View {
+        BrowseOptionsMenu(mode: mode, customize: { customizing = true }, extra: { extras })
+    }
+
+    /// Manage sources, Migration (manga) and Source health sit in the options menu in every mode.
+    @ViewBuilder
+    private var extras: some View {
+        NavigationLink(value: Route.manageSources(mode)) {
+            Label("Manage sources", systemImage: "slider.horizontal.3")
+        }
+        if mode == .manga {
+            NavigationLink {
+                MigrationSourcesView()
+            } label: {
+                Label("Migration", systemImage: "arrow.left.arrow.right")
+            }
+        }
+        NavigationLink(value: Route.sourceHealth) {
+            Label(
+                app.health.problemCount > 0 ? "Source health (\(app.health.problemCount))" : "Source health",
+                systemImage: "stethoscope"
+            )
+        }
+    }
+
+    // MARK: Traditional
+
+    /// Manga: the sources. The other modes: Discover | Sources, opening on Sources.
     @ViewBuilder
     private var traditional: some View {
         if mode == .manga {
-            BrowseView()
+            BrowseSourcesView(mode: mode)
         } else {
-            MediaBrowseView(mode: mode)
+            VStack(spacing: 0) {
+                segmentPicker($traditionalSegment)
+                if traditionalSegment == 0 {
+                    traditionalDiscover
+                } else {
+                    BrowseSourcesView(mode: mode)
+                }
+            }
+            .themedBackground()
+            .task { await app.media.start() }
         }
+    }
+
+    @ViewBuilder
+    private var traditionalDiscover: some View {
+        switch mode {
+        case .anime:
+            DiscoverView().catalogOpener()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { navigate(.schedule) } label: { Image(systemName: "calendar") }
+                            .accessibilityLabel("Schedule")
+                            .accessibilityIdentifier("discover.schedule")
+                    }
+                }
+        case .moviesTV:
+            TVDiscoverView()
+        default:
+            NovelBrowseView()
+        }
+    }
+
+    // MARK: Modern
+
+    /// Modern Browse with a Discover | Sources control on top (Discover first).
+    private var modernWithSources: some View {
+        VStack(spacing: 0) {
+            segmentPicker($modernSegment)
+            if modernSegment == 0 {
+                modern
+            } else {
+                BrowseSourcesView(mode: mode)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { optionsMenu }
+                    }
+                    .sheet(isPresented: $customizing) {
+                        CustomizeBrowseSheet(mode: mode)
+                    }
+            }
+        }
+        .themedBackground()
+    }
+
+    private func segmentPicker(_ selection: Binding<Int>) -> some View {
+        Picker("Browse", selection: selection) {
+            Text("Discover").tag(0)
+            Text("Sources").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("browse.segment")
     }
 
     /// Media modes wear their accent: anime pink, Movies & TV purple.
@@ -66,6 +157,8 @@ struct BrowseScreen: View {
         case .moviesTV:
             ModernTVBrowseView()
                 .browseAccent(mode, base: palette)
+        case .novels:
+            NovelBrowseView()
         }
     }
 }
@@ -78,6 +171,7 @@ extension View {
         case .manga: self
         case .anime: showKind(.anime, base: base)
         case .moviesTV: showKind(.tv, base: base)
+        case .novels: self
         }
     }
 }
@@ -251,7 +345,7 @@ struct BrowseStyleSettingsSection: View {
         } header: {
             Text("Browse style")
         } footer: {
-            Text(store.style.summary)
+            Text("Traditional opens on your sources. Modern opens on Discover, with Sources next to it.")
         }
         .themedRows()
     }

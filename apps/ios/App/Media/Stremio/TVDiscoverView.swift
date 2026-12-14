@@ -399,7 +399,9 @@ struct TVEditDiscoverSheet: View {
 }
 
 /// See all for an add-on catalog: an adaptive 112 grid paged with `skip`, capsules for the type (when the add-on
-/// has the same catalog for the other type) and the genre (when the catalog has genre options).
+/// has the same catalog for the other type) and the genre (when the catalog has genre options). Bulk download
+/// lives here too, for every add-on's catalogs: Select mode ticks tiles, the download menu takes the first N,
+/// and a long press downloads one title (every episode of a series or pack).
 struct TVCatalogGridView: View {
     @Environment(AppModel.self) private var app
     @State private var query: TVCatalogQuery
@@ -410,6 +412,11 @@ struct TVCatalogGridView: View {
     /// The search field's text. Only a submitted value reaches `query.search` (see below), so typing never
     /// fires a request per keystroke.
     @State private var searchText = ""
+    /// Bulk download: ticking tiles instead of opening them, and the batch being checked/confirmed.
+    @State private var selecting = false
+    @State private var selected: Set<StremioRef> = []
+    @State private var bulk = CatalogBulkDownloader()
+    @State private var bulkPresented = false
 
     init(query: TVCatalogQuery) {
         _query = State(initialValue: query)
@@ -429,7 +436,7 @@ struct TVCatalogGridView: View {
                 filters
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 12, alignment: .top)], spacing: 16) {
                     ForEach(items, id: \.ref) { item in
-                        TVPosterButton(item: item)
+                        tile(item)
                             .onAppear {
                                 // Prefetch while the user is near the end instead of waiting for the exact last
                                 // cell. This is more reliable with LazyVGrid's appearance batching on iOS.
@@ -473,6 +480,150 @@ struct TVCatalogGridView: View {
             if new.isEmpty, query.search != nil {
                 query.search = nil
             }
+        }
+        // A new catalog view (type, genre, sort, search) starts unticked.
+        .onChange(of: query) { _, _ in
+            selecting = false
+            selected = []
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if selecting {
+                    Button("Done") {
+                        selecting = false
+                        selected = []
+                    }
+                } else if !items.isEmpty {
+                    Menu {
+                        Button("First 10", systemImage: "arrow.down.circle") { downloadFirst(10) }
+                        Button("First 25", systemImage: "arrow.down.circle") { downloadFirst(25) }
+                        Button("First 50", systemImage: "arrow.down.circle") { downloadFirst(50) }
+                        Button("All \(items.count) loaded", systemImage: "arrow.down.circle") {
+                            startBulk(items)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                    .accessibilityLabel("Bulk download")
+                    Button("Select") { selecting = true }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                selectionBar
+            }
+        }
+        .sheet(isPresented: $bulkPresented, onDismiss: {
+            if case .queued = bulk.phase {
+                selecting = false
+                selected = []
+            }
+            bulk.cancel()
+        }) {
+            CatalogBulkDownloadSheet(downloader: bulk)
+        }
+    }
+
+    /// One grid tile: opens the title, or ticks it in Select mode. A long press downloads the title (every
+    /// episode of a series or pack) or starts selecting with it ticked.
+    @ViewBuilder
+    private func tile(_ item: StremioMetaPreview) -> some View {
+        if selecting {
+            Button {
+                if selected.contains(item.ref) {
+                    selected.remove(item.ref)
+                } else {
+                    selected.insert(item.ref)
+                }
+                Haptics.play(.selection)
+            } label: {
+                MediaPosterCell(
+                    title: item.name,
+                    coverURL: item.poster,
+                    subtitle: TVDiscoverModel.caption(item)
+                )
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: selected.contains(item.ref) ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected.contains(item.ref) ? Color.accentColor : Color.secondary)
+                        .background(Circle().fill(Color(uiColor: .systemBackground)).padding(3))
+                        .padding(6)
+                }
+                .opacity(selected.contains(item.ref) ? 1 : 0.75)
+            }
+            .buttonStyle(.plain)
+        } else {
+            TVPosterButton(item: item)
+                .contextMenu {
+                    Button(
+                        item.type == "movie" ? "Download" : "Download all episodes",
+                        systemImage: "arrow.down.circle"
+                    ) {
+                        startBulk([item])
+                    }
+                    Button("Select", systemImage: "checkmark.circle") {
+                        selecting = true
+                        selected = [item.ref]
+                    }
+                }
+        }
+    }
+
+    /// Select mode's bar: Done, the count, Select all/none and Download selected.
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Button("Done") {
+                selecting = false
+                selected = []
+            }
+            .font(.headline)
+            Text("\(selected.count) selected")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+            Spacer()
+            Button(selected.count == items.count ? "Select none" : "Select all") {
+                selected = selected.count == items.count ? [] : Set(items.map(\.ref))
+            }
+            Button {
+                startBulk(items.filter { selected.contains($0.ref) })
+            } label: {
+                Label("Download", systemImage: "arrow.down.circle.fill")
+                    .font(.headline)
+            }
+            .disabled(selected.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private var batchTitle: String {
+        if let search = query.search, !search.isEmpty {
+            return "\(query.title) · \(search)"
+        }
+        return query.title
+    }
+
+    private func startBulk(_ previews: [StremioMetaPreview]) {
+        guard !previews.isEmpty else { return }
+        bulk.start(previews: previews, batchTitle: batchTitle, app: app)
+        bulkPresented = true
+    }
+
+    /// Downloads the first `count` of the current view, loading more pages first when needed. Search, genre
+    /// and sort are already in the query, so "first 50" means the first 50 of what is on screen.
+    private func downloadFirst(_ count: Int) {
+        let wantedQuery = query
+        Task {
+            while items.count < count, !exhausted, query == wantedQuery {
+                let before = items.count
+                await loadMore()
+                if items.count == before {
+                    break
+                }
+            }
+            guard query == wantedQuery else { return }
+            startBulk(Array(items.prefix(count)))
         }
     }
 

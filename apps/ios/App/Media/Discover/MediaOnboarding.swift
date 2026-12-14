@@ -69,7 +69,9 @@ private struct MediaOnboardingPresenter: ViewModifier {
                 .formSheetSizing()
             }
             .sheet(isPresented: $showingExtensions) {
-                RoutedStack { MediaExtensionsView(initialSegment: extensionsSegment) }
+                RoutedStack {
+                    SettingsSourcesPage(jump: extensionsSegment == .sources ? .anime : .moviesTV, showsDone: true)
+                }
             }
             .task(id: trigger) {
                 try? await Task.sleep(for: .milliseconds(600))
@@ -142,6 +144,21 @@ private struct MediaOnboardingPresenter: ViewModifier {
 private struct ModeChipCoach: View {
     let dismiss: () -> Void
 
+    /// The modes that are on: Manga always; Anime and Movies & TV with media; Novels when it is on.
+    static var modesTip: String {
+        let modes = MediaModeStore.shared
+        var names = ["Manga"]
+        if modes.featureEnabled {
+            names += ["Anime", "Movies & TV"]
+        }
+        if modes.novelsEnabled {
+            names.append("Books")
+        }
+        let list = names.count > 1
+            ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] : names[0]
+        return "Tap to move between \(list)."
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.opacity(0.001)
@@ -154,7 +171,7 @@ private struct ModeChipCoach: View {
                     .padding(.leading, 34)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Switch modes here").font(.subheadline.weight(.semibold))
-                    Text("Tap to move between Manga, Anime and Movies & TV.").font(.footnote).opacity(0.85)
+                    Text(Self.modesTip).font(.footnote).opacity(0.85)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)

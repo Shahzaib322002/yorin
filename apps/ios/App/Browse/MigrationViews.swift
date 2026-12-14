@@ -53,27 +53,144 @@ struct SourceMigrationView: View {
     }
 }
 
+/// One source's library series: tap one to migrate it, or Select several (or all) to migrate them together.
 private struct MigrationMangaList: View {
     let sourceName: String
-    let manga: [LibraryManga]
+    let allManga: [LibraryManga]
 
     @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    /// Re-read on appear: series migrated away (by a batch) leave the list.
+    @State private var inLibrary: Set<Int64>?
+    @State private var selecting = false
+    @State private var selection: Set<Int64> = []
+    @State private var batch: BatchMigrationSelection?
+
+    init(sourceName: String, manga: [LibraryManga]) {
+        self.sourceName = sourceName
+        allManga = manga
+    }
+
+    private var manga: [LibraryManga] {
+        guard let inLibrary else { return allManga }
+        return allManga.filter { inLibrary.contains($0.id) }
+    }
+
+    private var sorted: [LibraryManga] {
+        manga.sorted { $0.manga.title.localizedCaseInsensitiveCompare($1.manga.title) == .orderedAscending }
+    }
 
     var body: some View {
-        List(manga.sorted { $0.manga.title < $1.manga.title }) { item in
-            NavigationLink {
-                MigrationSearchView(manga: item.manga)
-            } label: {
-                MangaListRow(
-                    title: item.manga.title,
-                    coverURL: item.manga.coverURL,
-                    referer: app.referer(sourceID: item.manga.source),
-                    subtitle: "\(item.totalChapters) chapters"
-                )
+        List {
+            if !selecting, manga.count > 1 {
+                Section {
+                    Button {
+                        selection = Set(manga.map(\.id))
+                        selecting = true
+                    } label: {
+                        Label("Migrate several at once", systemImage: "checklist")
+                    }
+                } footer: {
+                    Text(
+                        "Select series (or all \(manga.count)) to find each one on your other sources "
+                            + "and migrate them together."
+                    )
+                }
+                .themedRows()
             }
+            Section {
+                ForEach(sorted) { item in
+                    if selecting {
+                        Button { toggle(item.id) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selection.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selection.contains(item.id) ? palette.primary : .secondary)
+                                row(item)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
+                    } else {
+                        NavigationLink {
+                            MigrationSearchView(manga: item.manga)
+                        } label: {
+                            row(item)
+                        }
+                    }
+                }
+            }
+            .themedRows()
         }
         .themedBackground()
-        .navigationTitle(sourceName)
+        .navigationTitle(selecting ? "\(selection.count) of \(manga.count) selected" : sourceName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(selecting ? "Cancel" : "Select") {
+                    withAnimation(.snappy) {
+                        selecting.toggle()
+                        if !selecting {
+                            selection = []
+                        }
+                    }
+                }
+            }
+            if selecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    if selection.count == manga.count {
+                        Button("Deselect all") { selection = [] }
+                    } else {
+                        Button("Select all") { selection = Set(manga.map(\.id)) }
+                    }
+                }
+            }
+        }
+        .navigationBarBackButtonHidden(selecting)
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                Button {
+                    let chosen = sorted.filter { selection.contains($0.id) }
+                    batch = BatchMigrationSelection(items: chosen)
+                } label: {
+                    Text(selection.count == 1 ? "Migrate 1 series" : "Migrate \(selection.count) series")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selection.isEmpty)
+                .padding()
+            }
+        }
+        .navigationDestination(item: $batch) { batch in
+            BatchMigrationFlow(selection: batch)
+        }
+        .onAppear {
+            Task {
+                guard let library = try? await app.database.library() else { return }
+                inLibrary = Set(library.map(\.id))
+                selecting = false
+                selection = []
+            }
+        }
+    }
+
+    private func toggle(_ id: Int64) {
+        Haptics.play(.selection)
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
+        }
+    }
+
+    private func row(_ item: LibraryManga) -> some View {
+        MangaListRow(
+            title: item.manga.title,
+            coverURL: item.manga.coverURL,
+            referer: app.referer(sourceID: item.manga.source),
+            subtitle: "\(item.totalChapters) chapters"
+        )
     }
 }
 
@@ -98,7 +215,7 @@ struct MigrationSearchView: View {
         } else if quickStart, !triedQuickStart {
             ProgressView().task { startWithSavedSources() }
         } else {
-            PreMigrationView(manga: manga) { chosen in
+            PreMigrationView(excluding: manga.source) { chosen in
                 sources = chosen
                 searching = true
             }
@@ -124,8 +241,11 @@ struct MigrationSearchView: View {
 
 /// Choose and order the sources migration searches; the choice is saved (J2K's
 /// `migrationSources`) and preselected next time.
-private struct PreMigrationView: View {
-    let manga: MangaRecord
+struct PreMigrationView: View {
+    /// The series' own source, left out of the list.
+    let excluding: Int64
+    /// For a batch: how many series. The batch's options are set here too.
+    var batchCount: Int?
     let start: ([SourceItem]) -> Void
 
     @Environment(AppModel.self) private var app
@@ -153,7 +273,12 @@ private struct PreMigrationView: View {
             } header: {
                 Text("Sources to search")
             } footer: {
-                Text("Drag to change the order sources are searched in. Your choice is remembered.")
+                Text(batchCount == nil
+                    ? "Drag to change the order sources are searched in. Your choice is remembered."
+                    : "Drag to change the order. Each series takes the first good title match, from the top down.")
+            }
+            if batchCount != nil {
+                BatchMigrationOptionsSections()
             }
         }
         .environment(\.editMode, .constant(.active))
@@ -188,7 +313,8 @@ private struct PreMigrationView: View {
                 start(entries.filter(\.enabled).map(\.source))
             } label: {
                 let count = entries.filter(\.enabled).count
-                Text(count == 1 ? "Search 1 source" : "Search \(count) sources")
+                let sources = count == 1 ? "1 source" : "\(count) sources"
+                Text(batchCount.map { "Find \($0) series on \(sources)" } ?? "Search \(sources)")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
@@ -204,7 +330,7 @@ private struct PreMigrationView: View {
                 saved: preferences.migrationSources,
                 hidden: preferences.hiddenSources,
                 languages: preferences.enabledLanguages,
-                excluding: manga.source
+                excluding: excluding
             )
         }
     }
@@ -258,10 +384,12 @@ final class MigrationChapterModel {
 }
 
 /// Every chosen source's results for the manga; pick one to migrate or copy to.
-private struct MigrationResultsView: View {
+struct MigrationResultsView: View {
     let manga: MangaRecord
     let sources: [SourceItem]
     let editSources: () -> Void
+    /// Batch migration's "Search manually": a tap hands the result back instead of asking to migrate.
+    var onPick: ((BrowseItem) -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
@@ -314,8 +442,10 @@ private struct MigrationResultsView: View {
         .navigationTitle("Migrate \(manga.title)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Sources", systemImage: "list.bullet", action: editSources)
+            if onPick == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Sources", systemImage: "list.bullet", action: editSources)
+                }
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
@@ -386,7 +516,13 @@ private struct MigrationResultsView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(items) { item in
-                        Button { picked = item } label: {
+                        Button {
+                            if let onPick {
+                                onPick(item)
+                            } else {
+                                picked = item
+                            }
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 MangaGridCell(
                                     title: item.manga.title,

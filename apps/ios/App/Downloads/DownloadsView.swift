@@ -24,6 +24,32 @@ final class DownloadsModel {
 
     private(set) var items: [DownloadedManga] = []
     private(set) var loaded = false
+    /// Novels with chapters saved for offline reading, and those chapters.
+    private(set) var novels: [DownloadedNovel] = []
+
+    func loadNovels(app: AppModel) async {
+        guard MediaModeStore.shared.novelsEnabled else {
+            novels = []
+            return
+        }
+        var found: [DownloadedNovel] = []
+        for id in await (try? app.database.novelIDsWithDownloads()) ?? [] {
+            guard let novel = try? await app.database.novel(id: id) else { continue }
+            let chapters = await ((try? app.database.novelChapters(novelID: id)) ?? []).filter(\.downloaded)
+            found.append(DownloadedNovel(novel: novel, chapters: chapters))
+        }
+        novels = found.sorted { $0.novel.title.localizedStandardCompare($1.novel.title) == .orderedAscending }
+    }
+
+    func deleteDownloads(of item: DownloadedNovel, app: AppModel) async {
+        let loader = NovelContentLoader(hub: app.novels)
+        for chapter in item.chapters {
+            if let id = chapter.id {
+                try? await loader.removeDownload(novelID: item.id, chapterID: id)
+            }
+        }
+        await loadNovels(app: app)
+    }
 
     func load(app: AppModel) async {
         let root = DownloadPaths.root()
@@ -93,18 +119,29 @@ final class DownloadsModel {
     }
 }
 
+/// A novel with downloaded chapters.
+struct DownloadedNovel: Identifiable {
+    let novel: NovelRecord
+    let chapters: [NovelChapterRecord]
+
+    var id: Int64 {
+        novel.id ?? 0
+    }
+}
+
 /// The download manager: the active queue on top, then everything downloaded grouped by manga,
 /// with covers, sizes and chapter counts. Swipe to delete or cancel.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @State private var model = DownloadsModel()
     @State private var deleting: DownloadedManga?
+    @State private var deletingNovel: DownloadedNovel?
     @AppStorage("downloads_sort") private var sort: DownloadsModel.Sort = .size
 
     var body: some View {
         let queue = app.downloads.queue
         List {
-            if model.loaded, !model.items.isEmpty || !queue.isEmpty {
+            if model.loaded, !model.items.isEmpty || !queue.isEmpty || !model.novels.isEmpty {
                 Section {
                     DownloadsSummary(series: model.items.count, chapters: model.totalChapters, size: model.totalSize)
                         .listRowInsets(EdgeInsets())
@@ -113,6 +150,31 @@ struct DownloadsView: View {
             }
             if !queue.isEmpty {
                 DownloadQueueSection(queue: queue)
+            }
+            if !model.novels.isEmpty {
+                Section {
+                    ForEach(model.novels) { item in
+                        NavigationLink(value: Route.novel(id: item.id)) {
+                            HStack(spacing: 12) {
+                                NovelCoverView(novel: item.novel, cornerRadius: 4).frame(width: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.novel.title).font(.body.weight(.medium)).lineLimit(2)
+                                    Text("\(item.chapters.count) chapter\(item.chapters.count == 1 ? "" : "s")")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityElement(children: .combine)
+                        }
+                        .swipeActions {
+                            Button("Delete", systemImage: "trash", role: .destructive) { deletingNovel = item }
+                        }
+                        .accessibilityAction(named: "Delete downloads") { deletingNovel = item }
+                    }
+                } header: {
+                    Text("Books")
+                }
+                .themedRows()
             }
             if !model.items.isEmpty {
                 Section {
@@ -144,7 +206,7 @@ struct DownloadsView: View {
         .listStyle(.insetGrouped)
         .themedBackground()
         .overlay {
-            if model.loaded, model.items.isEmpty, queue.isEmpty {
+            if model.loaded, model.items.isEmpty, queue.isEmpty, model.novels.isEmpty {
                 ContentUnavailableView(
                     "No downloads",
                     systemImage: "arrow.down.circle",
@@ -187,8 +249,29 @@ struct DownloadsView: View {
                 }
             }
         }
-        .refreshable { await model.load(app: app) }
-        .task { await model.load(app: app) }
+        .confirmationDialog(
+            "Delete all downloads of \(deletingNovel?.novel.title ?? "")?",
+            isPresented: Binding(get: { deletingNovel != nil }, set: {
+                if !$0 {
+                    deletingNovel = nil
+                }
+            }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete \(deletingNovel?.chapters.count ?? 0) chapters", role: .destructive) {
+                if let deletingNovel {
+                    Task { await model.deleteDownloads(of: deletingNovel, app: app) }
+                }
+            }
+        }
+        .refreshable {
+            await model.load(app: app)
+            await model.loadNovels(app: app)
+        }
+        .task {
+            await model.load(app: app)
+            await model.loadNovels(app: app)
+        }
         // A finished download lands on disk; read the folders again.
         .onChange(of: app.downloads.downloaded) { Task { await model.load(app: app) } }
     }

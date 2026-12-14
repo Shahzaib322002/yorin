@@ -89,11 +89,14 @@ final class TVTracking {
 
     // MARK: Logins
 
-    /// Trakt in a browser sheet (PKCE, back to `tachiyomi://trakt-auth`).
-    func logInToTrakt(with session: WebAuthenticationSession) async throws {
-        try await trakt.logIn(with: session)
-        onLoggedIn(.trakt)
-    }
+    #if !os(tvOS)
+        /// Trakt in a browser sheet (PKCE, back to `tachiyomi://trakt-auth`).
+        func logInToTrakt(with session: WebAuthenticationSession) async throws {
+            try await trakt.logIn(with: session)
+            onLoggedIn(.trakt)
+        }
+
+    #endif
 
     /// "Paste a code instead": the authorize page with the out-of-band redirect; then `finishTraktLogin(code:)`.
     func traktCodeLoginURL() -> URL {

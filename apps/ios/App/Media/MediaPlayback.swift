@@ -10,14 +10,6 @@ struct PresentedPlayback: Identifiable {
     let session: PlaybackSession
 }
 
-/// External id providers in `media_external_id`.
-enum MediaExternalProvider {
-    static let mal = "mal"
-    static let anilist = "anilist"
-    static let tmdb = "tmdb"
-    static let imdb = "imdb"
-}
-
 enum MediaPlaybackError: LocalizedError {
     case sourceMissing(String)
     case noEpisodes
@@ -185,6 +177,19 @@ enum MediaPlaybackBuilder {
     /// Continue watching: the entry's stored episodes, resuming the history's episode.
     @MainActor
     static func resume(_ item: MediaHistoryItem, app: AppModel, incognito: Bool) async throws -> PresentedPlayback {
+        try await resume(media: item.media, episode: item.episode, app: app, incognito: incognito)
+    }
+
+    /// Plays `episode` of `media` (from `startPositionMs` when given, else from its saved position).
+    @MainActor
+    static func resume(
+        media: MediaRecord,
+        episode: MediaEpisodeRecord,
+        app: AppModel,
+        incognito: Bool,
+        startPositionMs: Int64? = nil
+    ) async throws -> PresentedPlayback {
+        let item = (media: media, episode: episode)
         let database = app.database
         let records = try await database.episodes(mediaID: item.media.id ?? 0)
         let streams: StreamLoader
@@ -220,6 +225,7 @@ enum MediaPlaybackBuilder {
         let ids = await (try? database.externalIDs(mediaID: item.media.id ?? 0)) ?? [:]
         let options = Options(
             startEpisodeID: item.episode.id,
+            startPositionMs: startPositionMs,
             malID: ids[MediaExternalProvider.mal].flatMap(Int.init),
             preferredKind: PlayerSettings.shared.preferredKind,
             incognito: incognito
@@ -248,7 +254,7 @@ enum MediaPlaybackBuilder {
     @MainActor
     static func withTracking(_ session: PlaybackSession, app: AppModel) -> PlaybackSession {
         guard let mediaID = session.mediaID else { return session }
-        var session = session
+        var session = withNowPlaying(session, app: app)
         let incognito = session.incognito
         let tracking = app.mediaTracking
         session.trackingToasts = tracking.toasts

@@ -13,6 +13,7 @@ struct FromFriendsRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @State private var opening: String?
+    @State private var marks = RecommendationLibrary()
 
     var body: some View {
         let account = app.account
@@ -50,6 +51,9 @@ struct FromFriendsRow: View {
                                 card(recommendation, sender: account.name(of: recommendation.sender))
                             }
                             .buttonStyle(.plain)
+                            .overlay(alignment: .bottomLeading) {
+                                coverMark(recommendation)
+                            }
                             .contextMenu {
                                 Button("Mark as seen", systemImage: "checkmark") {
                                     Task { await account.markSeen(recommendation) }
@@ -64,8 +68,46 @@ struct FromFriendsRow: View {
                 .scrollTargetBehavior(.viewAligned)
             }
             .animation(Motion.list, value: recommendations.map(\.id))
+            .task(id: "\(recommendations.map(\.id))-\(MediaModeStore.shared.libraryVersion)") {
+                await marks.refresh(recommendations, app: app)
+            }
             .transition(.opacity.combined(with: .move(edge: .top)))
             .accessibilityIdentifier("library.fromFriends")
+        }
+    }
+
+    /// "In library" on the cover, or a + that adds the title without opening it (it opens the title when it can't be
+    /// added without choosing).
+    @ViewBuilder
+    private func coverMark(_ recommendation: AccountRecommendation) -> some View {
+        switch marks.status(recommendation) {
+        case .inLibrary:
+            Image(systemName: "checkmark")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(.green))
+                .padding(14)
+                .accessibilityLabel("In library")
+        case .addable, .needsOpen:
+            Button {
+                if case .addable = marks.status(recommendation) {
+                    Task { await marks.add(recommendation, app: app) }
+                } else {
+                    open(recommendation)
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(palette.primary))
+            }
+            .buttonStyle(.plain)
+            .padding(14)
+            .accessibilityLabel("Add \(recommendation.item.title) to library")
+        case nil:
+            EmptyView()
         }
     }
 
@@ -105,7 +147,10 @@ struct FromFriendsRow: View {
         }
         .padding(10)
         .frame(width: 280, height: 113, alignment: .topLeading)
-        .background(palette.card(dark: colorScheme == .dark), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            palette.card(dark: colorScheme == .dark),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
         .overlay(alignment: .topTrailing) {
             Circle().fill(palette.primary).frame(width: 8, height: 8).padding(10)
         }

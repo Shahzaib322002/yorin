@@ -88,6 +88,7 @@ struct MediaSharesSection: View {
 /// Browse › Sources (Movies & TV): the shared folders, each opening its top folder.
 struct MediaSharesBrowseSection: View {
     @Environment(AppModel.self) private var app
+    @Binding var removing: ServerRemovalTarget?
 
     var body: some View {
         let shares = app.media.shares.shares
@@ -97,6 +98,10 @@ struct MediaSharesBrowseSection: View {
                     NavigationLink(value: Route.mediaShare(sourceID: share.sourceID, path: "/")) {
                         ShareRow(share: share, iconSize: 32)
                     }
+                    .removeServerMenu(
+                        ServerRemovalTarget(kind: .share(share.sourceID), name: share.name),
+                        request: $removing
+                    )
                 }
             }
             .themedRows()
@@ -113,6 +118,7 @@ struct ShareFolderView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
+    @Environment(\.dismiss) private var dismiss
     @State private var entries: [ShareEntry]?
     @State private var error: String?
     @State private var query = ""
@@ -155,6 +161,10 @@ struct ShareFolderView: View {
                 .themedRows()
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+            if path.isEmpty || path == "/", let share {
+                ServerRemoveRow(target: ServerRemovalTarget(kind: .share(sourceID), name: share.name)) { dismiss() }
+                    .serverRemoveListRow()
             }
         }
         .themedBackground()

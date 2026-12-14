@@ -40,6 +40,7 @@
             let arguments = ProcessInfo.processInfo.arguments
             await MediaDownloadDebug.runIfRequested()
             await TVDebugSeed.runIfRequested(app: app)
+            await NovelDebugSeed.runIfRequested(app: app)
             if arguments.contains(whatsNewArgument) {
                 try? await Task.sleep(for: .milliseconds(800))
                 WhatsNew.shared.present()

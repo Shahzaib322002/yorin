@@ -24,6 +24,7 @@ final class AppModel {
     let tracking: TrackingManager
     /// Anime entries on AniList, MyAnimeList and Kitsu, on `tracking`'s logins.
     let mediaTracking: MediaTrackingManager
+    let novelTracking: NovelTrackingManager
 
     /// Trakt and Simkl (Movies & TV): logins, recommendations and related titles.
     var tvTracking: TVTracking {
@@ -42,15 +43,26 @@ final class AppModel {
     let continuity = ContinuityCenter()
     /// The optional Yorin account: sign-in, cloud sync, friends (both builds).
     let account = AccountController()
+    /// Setup sync: repos, extensions, plugins, add-ons and servers that follow the account (Settings › Account).
+    let setup = SetupSyncController()
+    /// Continue on: this device's now-playing row for the account's other devices.
+    let nowPlaying = NowPlayingPublisher()
+    /// Continue on: the cards for what the other devices play or read.
+    let continueOn = ContinueOnCenter()
     /// Each source's recent request outcomes and the daily health check.
     let health: SourceHealthMonitor
     /// Media sources (anime, movies & TV); idle until the media feature is on.
     let media: MediaHub
+    /// Novel plugins (web and light novels) and imported books; idle until a Novels screen asks.
+    let novels: NovelHub
     /// Suwayomi servers: their sources join `sources` (Android extensions run on the user's own server).
     let suwayomi = SuwayomiHub()
     /// Every installed source (JavaScript extensions and Aidoku sources), refreshed after installs
     /// and removals.
     private(set) var sources: [any InstalledSource] = []
+    /// True once the launch chores have started (`runLaunchChores`); the foreground handlers skip the launch's own
+    /// activation until then.
+    @ObservationIgnored var launchSettled = false
     /// Set when the database could not be opened, so the UI can say so instead of crashing.
     private(set) var startupError: String?
 
@@ -69,9 +81,11 @@ final class AppModel {
         self.extensions = extensions
         self.health = health
         media = MediaHub(database: database, directory: mediaDirectory)
+        novels = NovelHub(database: database)
         let tracking = TrackingManager()
         self.tracking = tracking
         mediaTracking = MediaTrackingManager(database: database, service: .live(tracking))
+        novelTracking = NovelTrackingManager(database: database, tracking: tracking)
         self.aidoku = aidoku ?? AixSourceManager(
             directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         )
@@ -138,16 +152,34 @@ final class AppModel {
 
     /// Loads installed extensions and Aidoku sources. Called once when the app starts.
     func start() async {
-        await extensions.loadInstalled()
-        await aidoku.loadInstalled()
+        nowPlaying.attach(app: self)
+        // The two managers are separate actors: load them side by side.
+        async let javaScript: Void = extensions.loadInstalled()
+        async let aidokuSources: Void = aidoku.loadInstalled()
+        _ = await (javaScript, aidokuSources)
         await refreshSources()
+    }
+
+    /// Once per device: books downloaded before a book took its files-only entry's place get it now
+    /// (docs/NOVELS_PLAN.md, "The book takes the page's place"). The flag is set only after the pass worked.
+    func placeDownloadedBooksOnce() async {
+        let flag = "novels.bookPlace.v1"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        do {
+            if try await database.placeDownloadedBooks() > 0 {
+                MediaModeStore.shared.libraryChanged()
+            }
+            UserDefaults.standard.set(true, forKey: flag)
+        } catch {
+            // Tried again at the next start.
+        }
     }
 
     /// Keeps the old built-in repository and source list for users who installed from them (see
     /// `AppPreferences.adoptImplicitRepositories`).
     func adoptImplicitRepositories(preferences: AppPreferences) async {
-        preferences.adoptImplicitRepositories(installedFrom: await extensions.installedExtensions().map(\.repository))
-        AidokuSourceLists.shared.adoptImplicitLists(installedFrom: await aidoku.installedSources().compactMap(\.list))
+        await preferences.adoptImplicitRepositories(installedFrom: extensions.installedExtensions().map(\.repository))
+        await AidokuSourceLists.shared.adoptImplicitLists(installedFrom: aidoku.installedSources().compactMap(\.list))
     }
 
     /// Re-reads the installed sources and remembers their names for when an extension is removed.

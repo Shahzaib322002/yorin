@@ -82,6 +82,14 @@ struct SourceEntry: Identifiable, Hashable {
         case .aidoku: .aidoku
         }
     }
+
+    /// The repository or source list that offers it.
+    var repositoryURL: URL {
+        switch origin {
+        case let .javaScript(_, repository): repository
+        case let .aidoku(_, list): list
+        }
+    }
 }
 
 /// An installed source package, from either runtime.
@@ -139,6 +147,8 @@ final class SourcesModel {
     /// Download progress of Aidoku installs, from 0 to 1.
     private(set) var progress: [String: Double] = [:]
     private(set) var loading = false
+    /// The names Aidoku source lists give themselves, by list address (the Sources page's repo rows).
+    private(set) var listNames: [String: String] = [:]
     /// One line per list that could not be fetched, or per failed install.
     var errors: [String] = []
 
@@ -163,6 +173,7 @@ final class SourcesModel {
         await reloadInstalled(app: app)
         var found: [SourceEntry] = []
         var failures: [String] = []
+        var names: [String: String] = [:]
         for repository in repositories.compactMap(URL.init(string:)) {
             do {
                 let index = try await app.extensions.fetchIndex(from: repository, reload: reload)
@@ -179,6 +190,7 @@ final class SourcesModel {
             do {
                 let sourceList = try await app.aidoku.fetchList(list, reload: reload)
                 found += sourceList.sources.map { SourceEntry(origin: .aidoku($0, list: list)) }
+                names[list.absoluteString] = sourceList.name
             } catch {
                 failures.append("\(list.host ?? list.absoluteString): \(error.localizedDescription)")
             }
@@ -190,6 +202,7 @@ final class SourcesModel {
         }
         available = newest.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         errors = failures
+        listNames = names
     }
 
     private func reloadInstalled(app: AppModel) async {

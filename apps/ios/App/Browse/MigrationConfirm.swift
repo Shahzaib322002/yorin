@@ -91,6 +91,7 @@ enum MigrationRunner {
         to target: MangaRecord,
         options: MigrationOptions,
         replace: Bool,
+        copyCover: Bool = true,
         app: AppModel
     ) async throws -> Int64? {
         guard let targetID = target.id, let oldID = old.id,
@@ -108,7 +109,9 @@ enum MigrationRunner {
         }
         try await app.database.migrate(from: oldID, to: targetID, options: options, replace: replace)
         // A custom cover follows the series, as J2K's migration copies it.
-        try? CustomCovers.shared.copy(from: oldID, to: targetID)
+        if copyCover {
+            try? CustomCovers.shared.copy(from: oldID, to: targetID)
+        }
         if replace {
             CustomCovers.shared.reset(mangaID: oldID)
         }

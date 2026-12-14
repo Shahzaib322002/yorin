@@ -66,7 +66,9 @@ struct AccountSettingsView: View {
             name = account.displayName
         }
         .onChange(of: account.profile?.displayName) { _, _ in
-            if !editingName { name = account.displayName }
+            if !editingName {
+                name = account.displayName
+            }
         }
         .sheet(isPresented: $showingQRSignIn) {
             NavigationStack { ShowLoginCodeView() }
@@ -77,7 +79,11 @@ struct AccountSettingsView: View {
         .sheet(item: $exportFile) { file in
             ShareSheet(items: [file.url])
         }
-        .confirmationDialog("Sign out of your Yorin account?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+        .confirmationDialog(
+            "Sign out of your Yorin account?",
+            isPresented: $confirmingSignOut,
+            titleVisibility: .visible
+        ) {
             Button("Sign out", role: .destructive) {
                 Task { await account.signOut(app: app) }
             }
@@ -95,7 +101,11 @@ struct AccountSettingsView: View {
             Text("This deletes your Yorin account, your cloud library and your friends for good. The library on this "
                 + "device stays. Type DELETE to confirm.")
         }
-        .alert("Something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Something went wrong", isPresented: Binding(get: { error != nil }, set: {
+            if !$0 {
+                error = nil
+            }
+        })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
@@ -172,6 +182,11 @@ struct AccountSettingsView: View {
 
     @ViewBuilder
     private var signedIn: some View {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains(SetupDebugSeed.argument) {
+                SetupSyncSection()
+            }
+        #endif
         Section {
             VStack(spacing: 14) {
                 AccountAvatar(url: account.avatarURL, name: account.displayName, size: 72)
@@ -209,13 +224,29 @@ struct AccountSettingsView: View {
             }
         }
 
+        #if DEBUG
+            // The setup seed's screenshot shows this section without scrolling.
+            let setupFirst = ProcessInfo.processInfo.arguments.contains(SetupDebugSeed.argument)
+        #else
+            let setupFirst = false
+        #endif
+        if !account.isHeld, !setupFirst {
+            SetupSyncSection()
+        }
+
         if !account.isHeld {
+            ContinueOnSettingsSection(publisher: app.nowPlaying, center: app.continueOn)
             Section {
                 NavigationLink {
                     AccountFriendsView()
                 } label: {
                     HStack {
-                        SettingsLabel("Friends", subtitle: "Add friends, recommendations, activity", systemImage: "person.2.fill", color: .pink)
+                        SettingsLabel(
+                            "Friends",
+                            subtitle: "Add friends, recommendations, activity",
+                            systemImage: "person.2.fill",
+                            color: .pink
+                        )
                         Spacer()
                         let badge = account.incomingRequests + account.unseenRecommendations
                         if badge > 0 {
@@ -274,10 +305,17 @@ struct AccountSettingsView: View {
                 exportData()
             } label: {
                 HStack {
-                    SettingsLabel("Export my data", subtitle: "Everything in your account, as JSON", systemImage: "square.and.arrow.up", color: .blue)
-                        .foregroundStyle(.primary)
+                    SettingsLabel(
+                        "Export my data",
+                        subtitle: "Everything in your account, as JSON",
+                        systemImage: "square.and.arrow.up",
+                        color: .blue
+                    )
+                    .foregroundStyle(.primary)
                     Spacer()
-                    if exporting { ProgressView() }
+                    if exporting {
+                        ProgressView()
+                    }
                 }
             }
             .disabled(exporting)
@@ -321,37 +359,52 @@ struct AccountSettingsView: View {
 struct AccountSettingsRow: View {
     @Environment(AppModel.self) private var app
 
+    @State private var unavailable = false
+
     var body: some View {
-        let account = app.account
-        NavigationLink(value: SettingsView.Page.account) {
-            HStack(spacing: 14) {
-                if account.isSignedIn {
-                    AccountAvatar(url: account.avatarURL, name: account.displayName, size: 58)
-                } else {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 52))
-                        .foregroundStyle(.white, Color.indigo.gradient)
-                        .frame(width: 58, height: 58)
-                        .accessibilityHidden(true)
+        if app.account.isAvailable {
+            NavigationLink(value: SettingsView.Page.account) { label(app.account) }
+                .accessibilityIdentifier("settings.account.row")
+        } else {
+            Button { unavailable = true } label: { label(app.account) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.account.row")
+                .alert("Yorin account isn't available in this build", isPresented: $unavailable) {
+                    Button("OK", role: .cancel) {}
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.isSignedIn ? account.displayName : "Yorin account")
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                    subtitle(account)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.vertical, 4)
         }
-        .accessibilityIdentifier("settings.account.row")
+    }
+
+    private func label(_ account: AccountController) -> some View {
+        HStack(spacing: 14) {
+            if account.isSignedIn {
+                AccountAvatar(url: account.avatarURL, name: account.displayName, size: 58)
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(.white, Color.indigo.gradient)
+                    .frame(width: 58, height: 58)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.isSignedIn ? account.displayName : "Yorin account")
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1)
+                subtitle(account)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private func subtitle(_ account: AccountController) -> some View {
-        if !account.enabled {
+        if !account.isAvailable {
+            Text("Not signed in")
+        } else if !account.enabled {
             Text("Sync your library (beta)")
         } else if !account.isSignedIn {
             Text("Sign in to sync your library")
@@ -473,7 +526,8 @@ private struct WaitlistCard: View {
                     Text(blocked ? "Sync isn't available for this account" : "You're on the waitlist").font(.headline)
                     Text(blocked
                         ? "Everything still works on this device."
-                        : "Yorin accounts are in a closed beta. Everything still works on this device; your library syncs as soon as you're in.")
+                        :
+                        "Yorin accounts are in a closed beta. Everything still works on this device; your library syncs as soon as you're in.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -602,7 +656,8 @@ private struct SyncCard: View {
         }
         guard let summary = account.lastSummary else { return "Library, progress and categories" }
         let changes = summary.applied.total
-        var parts = [changes == 0 ? "Up to date" : "\(changes) change\(changes == 1 ? "" : "s") from your other devices"]
+        var parts =
+            [changes == 0 ? "Up to date" : "\(changes) change\(changes == 1 ? "" : "s") from your other devices"]
         if summary.applied.added > 0 {
             parts.append("\(summary.applied.added) new title\(summary.applied.added == 1 ? "" : "s")")
         }
@@ -613,6 +668,8 @@ private struct SyncCard: View {
 private struct DeviceRow: View {
     let device: AccountDevice
     let isThis: Bool
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let platform = AccountPlatform(rawValue: device.platform)
@@ -621,12 +678,23 @@ private struct DeviceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(device.name.isEmpty ? (platform?.title ?? "Device") : device.name)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(palette.readableAccent(on: palette.background))
+                }
             }
             Spacer()
             if isThis {
                 Text("This device").font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Continue on: "Sharing" for this device, "Watching now · Frieren S1 E4" for another one that is playing.
+    private var status: String? {
+        if isThis {
+            return app.nowPlaying.enabled ? "Sharing" : "Not sharing"
+        }
+        return app.continueOn.playingNow(deviceID: device.id)
     }
 
     private var detail: String {
@@ -706,7 +774,11 @@ private struct ProviderMark: View {
             .frame(width: 28, height: 28)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(provider == .google ? Color(red: 0.26, green: 0.52, blue: 0.96) : Color(red: 0.35, green: 0.40, blue: 0.95))
+                    .fill(provider == .google ? Color(red: 0.26, green: 0.52, blue: 0.96) : Color(
+                        red: 0.35,
+                        green: 0.40,
+                        blue: 0.95
+                    ))
             )
             .accessibilityHidden(true)
     }

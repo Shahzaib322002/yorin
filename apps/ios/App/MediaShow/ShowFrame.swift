@@ -39,6 +39,17 @@ struct ShowScaffold<Header: View, TabContent: View, Overlay: View, MenuItems: Vi
     @ViewBuilder let content: (ShowTab) -> TabContent
     @ViewBuilder let overlay: () -> Overlay
     @ViewBuilder let menu: () -> MenuItems
+    /// Share next to ⋯ and the colour of the top right's icons (the title page layout), when the page has them.
+    var topShare: AnyView?
+    var topTint: Color?
+
+    /// Puts `share` in one capsule with ⋯ at the top right, the icons in `tint` (the theme's when nil).
+    func topRight(share: AnyView?, tint: Color?) -> Self {
+        var copy = self
+        copy.topShare = share
+        copy.topTint = tint
+        return copy
+    }
 
     @Environment(\.palette) private var palette
     @State private var baseline: CGFloat?
@@ -108,12 +119,16 @@ struct ShowScaffold<Header: View, TabContent: View, Overlay: View, MenuItems: Vi
                     .opacity(offset > headerHeight - 80 ? 1 : 0)
                     .animation(.easeInOut(duration: 0.2), value: offset > headerHeight - 80)
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let topShare {
+                    topShare.tint(topTint)
+                }
                 Menu {
                     menu()
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                .tint(topTint)
                 .accessibilityLabel("More")
             }
         }

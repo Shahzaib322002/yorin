@@ -85,7 +85,7 @@ struct LibraryView: View {
                     app.referer(sourceID: $0.manga.source)
                 }
             }
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) {
                 if paged, let group = shown.first {
                     Section {
                         page(group, ids: groupIDs, narrowed: narrowed)
@@ -100,7 +100,7 @@ struct LibraryView: View {
                             }
                             header(group, collapsed: false, pageIDs: groupIDs)
                         }
-                        .background(palette.background)
+                        .libraryPinnedGlass(enabled: sticks)
                     }
                 } else {
                     sectionList(shown, groups: groups, narrowed: narrowed)
@@ -111,33 +111,35 @@ struct LibraryView: View {
             .motionAnimation(value: shown.map { $0.items.map(\.id) })
             emptyState(groups: groups, narrowed: narrowed)
         }
+        .libraryMeasuringBar()
         #if DEBUG
-        .defaultScrollAnchor(LibraryNavDebugSeed.scrolled ? .bottom : nil)
+            .defaultScrollAnchor(LibraryNavDebugSeed.scrolled ? .bottom : nil)
         #endif
-        .onChange(of: groupIDs) { old, new in
-            // A selected category that disappears hands over to its neighbour.
-            if singleCategory != nil {
-                singleCategory = LibraryCategoryPaging.selection(singleCategory, previous: old, current: new)
+            .onChange(of: groupIDs) { old, new in
+                // A selected category that disappears hands over to its neighbour.
+                if singleCategory != nil {
+                    singleCategory = LibraryCategoryPaging.selection(singleCategory, previous: old, current: new)
+                }
             }
-        }
-        .themedBackground()
-        .searchable(text: $query, prompt: "Search library")
-        .refreshable {
-            // J2K's pull to refresh starts a library update and lets go at once.
-            Haptics.play(.press)
-            await LibraryUpdater.requestNotificationPermission()
-            app.updater.start(app: app, preferences: preferences)
-        }
-        // Floating over the bottom, as the details page's read button, so it stays in view.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let progress = app.updater.progress {
-                LibraryUpdateBanner(progress: progress) { app.updater.cancel() }
-                    .padding(.bottom, 6)
-                    .toastTransition()
+            .themedBackground()
+            .backedTopBar(sticks: sticks)
+            .searchable(text: $query, prompt: "Search library")
+            .refreshable {
+                // J2K's pull to refresh starts a library update and lets go at once.
+                Haptics.play(.press)
+                await LibraryUpdater.requestNotificationPermission()
+                app.updater.start(app: app, preferences: preferences)
             }
-        }
-        .motionAnimation(value: app.updater.progress == nil)
-        .toolbar { toolbar }
+            // Floating over the bottom, as the details page's read button, so it stays in view.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let progress = app.updater.progress {
+                    LibraryUpdateBanner(progress: progress) { app.updater.cancel() }
+                        .padding(.bottom, 6)
+                        .toastTransition()
+                }
+            }
+            .motionAnimation(value: app.updater.progress == nil)
+            .toolbar { toolbar }
         #if DEBUG
             .libraryTrackingDebugOpen()
         #endif
@@ -174,6 +176,14 @@ struct LibraryView: View {
             .onChange(of: sections.upNextDays) { model.refresh(app: app) }
     }
 
+    private var sticks: Bool {
+        preferences.categoryHeaderBehaviour == .stick
+    }
+
+    private var pinnedViews: PinnedScrollableViews {
+        sticks ? [.sectionHeaders] : []
+    }
+
     private var hasTracking: Bool {
         TrackerID.mangaTrackers.contains { app.tracking.isLoggedIn($0) }
     }
@@ -199,6 +209,7 @@ struct LibraryView: View {
                 if categoryID == nil, preferences.showAllCategories,
                    groups.count > 1 || group.id != CategoryRecord.defaultID {
                     header(group, collapsed: collapsed)
+                        .libraryPinnedGlass(enabled: sticks)
                 }
             }
         }
@@ -548,6 +559,7 @@ extension LibraryView {
             for id in ids {
                 try? await app.database.setFavorite(mangaID: id, false)
             }
+            MediaModeStore.shared.libraryChanged()
         }
     }
 
@@ -604,6 +616,21 @@ extension LibraryView {
         withAnimation(.snappy) {
             selecting = false
             selection = []
+        }
+    }
+}
+
+private extension View {
+    /// Something behind the status bar and toolbar while the content scrolls under them: the system's hard
+    /// scroll-edge effect on iOS 26, the standard bar material before.
+    @ViewBuilder
+    func backedTopBar(sticks: Bool) -> some View {
+        if sticks {
+            self
+        } else if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            toolbarBackground(.visible, for: .navigationBar)
         }
     }
 }

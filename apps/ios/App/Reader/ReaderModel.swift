@@ -46,6 +46,8 @@ final class ReaderModel {
     var scrollTarget: String?
     /// A short note to show over the pages, such as whether a finished chapter synced to trackers.
     var toast: String?
+    /// The Reading plan's "that's N of this series today" card.
+    var nudge: PlanNudge?
     /// The page long-pressed, for J2K's page actions (share, save, screenshots).
     var pressedPage: ReaderPage?
     /// The page being bookmarked, while its note is asked for.
@@ -74,6 +76,17 @@ final class ReaderModel {
     @ObservationIgnored private var progressFlush: Task<Void, Never>?
     /// Chapters whose finish was already celebrated, so the transition page cheers once.
     @ObservationIgnored private var celebratedChapters: Set<Int64> = []
+    /// The chapter last shared with the account's other devices (Continue on).
+    @ObservationIgnored private var sharedChapterID: Int64?
+    /// The chapter the chapter buttons asked for, until its pages show: a second tap moves on from it.
+    private(set) var openingChapter: ChapterRecord?
+    /// Bumped by `open`, so a load it replaced drops its pages instead of adding them to the new chapter's.
+    @ObservationIgnored private var generation = 0
+
+    /// Where the chapter buttons and keys count from: the chapter being opened, else the one shown.
+    var navigationChapter: ChapterRecord? {
+        openingChapter ?? currentChapter
+    }
 
     /// True the first time `chapter`'s transition page shows this session.
     func celebrateFinishing(_ chapter: ChapterRecord) -> Bool {
@@ -127,6 +140,7 @@ final class ReaderModel {
     /// Downloaded chapters read from disk, as J2K's `ChapterLoader` prefers downloads.
     private func load(_ chapter: ChapterRecord) async {
         guard let id = chapter.id, !loadedChapters.contains(id) else { return }
+        let started = generation
         loadedChapters.insert(id)
         loadingChapters.insert(id)
         chapterErrors[id] = nil
@@ -153,6 +167,8 @@ final class ReaderModel {
                 }
                 readerPages = pages.map { .page(ReaderPage(chapterID: id, page: $0)) }
             }
+            // `open` moved to another chapter while this was fetched: these pages belong to the old run.
+            guard started == generation else { return }
             for case let .page(page) in readerPages {
                 page.decodeTarget = decodeTarget
             }
@@ -163,6 +179,7 @@ final class ReaderModel {
             }
             error = nil
         } catch {
+            guard started == generation else { return }
             loadedChapters.remove(id)
             chapterErrors[id] = error.localizedDescription
             if items.isEmpty {
@@ -244,16 +261,36 @@ final class ReaderModel {
                         }
                     }
             }
+            let chapterChanged = page.chapterID != sharedChapterID
             currentPageIndex = page.index
             clock.activity(at: .now, calendar: .current)
             preload(around: page)
             await saveProgress(page: page, app: app)
+            shareNowPlaying(app: app, immediately: chapterChanged)
         case let .transition(_, next):
             chapterEndsReached += 1
             if let next {
                 await load(next)
             }
         }
+    }
+
+    /// Continue on: the chapter and page being read, for the account's other devices. Not in incognito.
+    func shareNowPlaying(app: AppModel, immediately: Bool) {
+        guard !incognito, let manga, let chapter = currentChapter, currentPageCount > 0 else { return }
+        sharedChapterID = chapter.id
+        let finished = next(after: chapter) == nil && currentPageIndex >= currentPageCount - 1
+        app.nowPlaying.shareReading(
+            app.nowPlaying.readingRecord(
+                manga: manga,
+                chapter: chapter,
+                page: currentPageIndex,
+                pageCount: currentPageCount,
+                sourceName: sourceName,
+                finished: finished
+            ),
+            immediately: immediately || finished
+        )
     }
 
     private func preload(around current: ReaderPage) {
@@ -371,10 +408,9 @@ final class ReaderModel {
         ReadingPositionSync.pageSaved(app: app)
         if finished {
             await HabitStore.shared.refresh(database: app.database)
-            if HabitSettings.shared.readerToast, toast == nil {
-                let summary = HabitStore.shared.summary()
-                toast = HabitSummary.toastText(today: summary.today, goal: summary.goal)
-            }
+            let followUp = await HabitPlan.shared.afterFinishing(app: app, manga: manga, wantsToast: toast == nil)
+            toast = followUp.toast ?? toast
+            nudge = followUp.nudge ?? nudge
         }
     }
 
@@ -389,12 +425,41 @@ final class ReaderModel {
 
     /// Records history for the chapter being left (unless incognito), as J2K on page change.
     func finishReading(app: AppModel) async {
-        await flushProgress(app: app)
-        guard let id = currentChapter?.id, !incognito else { return }
-        let spent = Millis(Date().timeIntervalSince(readingSince) * 1000)
-        readingSince = Date()
-        try? await app.database.recordRead(chapterID: id, timeRead: spent)
-        try? await app.database.addReadingTime(clock.takePending())
+        await save(leaving(), app: app)
+    }
+
+    /// What the chapter being left still has to save, taken at once so the reader can move on before it is written.
+    private struct Leaving {
+        var progress: (page: ReaderPage, last: Int)?
+        var chapterID: Int64?
+        var spent: Millis = 0
+        var readingTime: [String: Millis] = [:]
+    }
+
+    private func leaving() -> Leaving {
+        progressFlush?.cancel()
+        progressFlush = nil
+        var left = Leaving(progress: pendingProgress)
+        if pendingProgress != nil {
+            pendingProgress = nil
+            progressThrottle.wrote(at: .now)
+        }
+        if let id = currentChapter?.id, !incognito {
+            left.chapterID = id
+            left.spent = Millis(Date().timeIntervalSince(readingSince) * 1000)
+            readingSince = Date()
+            left.readingTime = clock.takePending()
+        }
+        return left
+    }
+
+    private func save(_ left: Leaving, app: AppModel) async {
+        if let (page, last) = left.progress {
+            await writeProgress(page: page, last: last, app: app)
+        }
+        guard let id = left.chapterID else { return }
+        try? await app.database.recordRead(chapterID: id, timeRead: left.spent)
+        try? await app.database.addReadingTime(left.readingTime)
     }
 
     /// Stops the active reading clock (the app went away or the reader closed).
@@ -416,13 +481,33 @@ final class ReaderModel {
     }
 
     /// Opens another chapter from scratch (the chapter buttons and chapter list).
+    ///
+    /// The chapter being left is saved alongside, not first: waiting for its progress, history and the reading
+    /// plan held the next chapter back by seconds, and a second tap then counted from the old chapter again.
+    /// Pages already fetched for `chapter` (read ahead near the end) are kept instead of fetched again.
     func open(_ chapter: ChapterRecord, app: AppModel) async {
-        await finishReading(app: app)
+        guard let id = chapter.id else { return }
+        let left = leaving()
+        Task { await save(left, app: app) }
+        generation += 1
+        openingChapter = chapter
+        let fetched = items.filter { if case let .page(page) = $0 { page.chapterID == id } else { false } }
         items = []
         loadedChapters = []
         currentChapter = nil
         currentPageIndex = 0
-        await load(chapter)
+        if fetched.isEmpty {
+            let started = generation
+            await load(chapter)
+            guard started == generation else { return }
+        } else {
+            loadedChapters.insert(id)
+            items = fetched + [.transition(from: chapter, to: next(after: chapter))]
+            currentChapter = chapter
+            currentPageCount = fetched.count
+            error = nil
+        }
+        openingChapter = nil
         scrollTarget = items.first?.id
     }
 

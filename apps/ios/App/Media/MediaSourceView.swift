@@ -76,6 +76,7 @@ struct MediaSourceView: View {
             }
         }
         .themedBackground()
+        .onAppear { BrowseLastUsed.recordMedia(sourceID) }
         .navigationTitle(app.media.sourceName(id: sourceID))
         .searchable(text: $query, prompt: "Search \(app.media.sourceName(id: sourceID))")
         .onSubmit(of: .search) { runSearch() }

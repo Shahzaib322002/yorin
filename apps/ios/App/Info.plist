@@ -31,7 +31,7 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<!-- "Open in" / share to the app for comic archives, imported into the local source. -->
+	<!-- "Open in" / share to the app for comic archives (imported into the local source) and EPUB and PDF books (imported into Novels). -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -45,6 +45,30 @@
 			<array>
 				<string>app.yorin.reader.cbz</string>
 				<string>public.zip-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>EPUB Book</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.idpf.epub-container</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
 			</array>
 		</dict>
 	</array>
@@ -89,6 +113,14 @@
 	<!-- The IPA this build installs from a release (AppUpdater): the SHIORI_UPDATE_ASSET build setting in project.yml. -->
 	<key>ShioriUpdateAsset</key>
 	<string>$(SHIORI_UPDATE_ASSET)</string>
+	<!-- Where the update check looks, which SideStore source the install uses, and Yorin Nightly's version label
+	     (YORIN_UPDATE_REPO, YORIN_SIDESTORE_SOURCE, YORIN_NIGHTLY_LABEL in project.yml; read through Brand). -->
+	<key>YorinUpdateRepo</key>
+	<string>$(YORIN_UPDATE_REPO)</string>
+	<key>YorinSidestoreSource</key>
+	<string>$(YORIN_SIDESTORE_SOURCE)</string>
+	<key>YorinNightlyLabel</key>
+	<string>$(YORIN_NIGHTLY_LABEL)</string>
 	<!-- The build's name before Yorin (SHIORI_LEGACY_NAME in project.yml): Brand.isShiori. -->
 	<key>ShioriLegacyName</key>
 	<string>$(SHIORI_LEGACY_NAME)</string>
@@ -100,7 +132,8 @@
 	<string>$(YORIN_ACCOUNT_URL)</string>
 	<key>YorinAccountKey</key>
 	<string>$(YORIN_ACCOUNT_KEY)</string>
-	<!-- yorin://auth-callback (sign-in) and yorin://login?code= (approve another device's sign-in). -->
+	<!-- The URL scheme is YORIN_URL_SCHEME (yorin; yorin-nightly on Yorin Nightly, so the two apps never compete for
+	     yorin:// links). yorin://auth-callback (sign-in) and yorin://login?code= (approve another device's sign-in). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -108,7 +141,7 @@
 			<string>app.yorin</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>yorin</string>
+				<string>$(YORIN_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>
