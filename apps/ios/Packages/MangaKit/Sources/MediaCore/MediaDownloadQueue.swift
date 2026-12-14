@@ -60,6 +60,9 @@ public struct MediaDownloadItem: Codable, Sendable, Hashable, Identifiable {
     public var batchTitle: String?
     /// The batch's source rule (`DownloadSourceRule` raw value); nil is `.standard`.
     public var sourceRule: String?
+    /// Quality picked for this download as a height (2160, 1080, …); 0 is "Best available" and nil inherits
+    /// Settings → Downloads quality. Optional so older queues still decode.
+    public var qualityOverride: Int?
 
     public var phase: MediaDownloadPhase = .preparing
     public var waitingForWiFi = false
@@ -161,6 +164,7 @@ public struct MediaDownloadItem: Codable, Sendable, Hashable, Identifiable {
         item.batchID = batchID
         item.batchTitle = batchTitle
         item.sourceRule = sourceRule
+        item.qualityOverride = qualityOverride
         return item
     }
 }

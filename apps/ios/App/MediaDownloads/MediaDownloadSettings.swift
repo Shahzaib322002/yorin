@@ -28,7 +28,7 @@ final class MediaDownloadSettings {
         didSet { defaults.set(quality ?? 0, forKey: Keys.quality) }
     }
 
-    static let qualityChoices: [Int?] = [nil, 1080, 720, 480, 360]
+    static let qualityChoices: [Int?] = [nil, 2160, 1080, 720, 480, 360]
 
     /// Save subtitles with downloads (on by default), up to 12 files per episode.
     var saveSubtitles: Bool {

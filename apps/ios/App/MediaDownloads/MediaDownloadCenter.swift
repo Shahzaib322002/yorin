@@ -388,13 +388,14 @@ final class MediaDownloadCenter {
         guard !preparing.contains(id), let item = queue[id], item.phase == .preparing else { return }
         preparing.insert(id)
         let settings = settings
+        // A quality picked for this download (bulk sheet) wins over Settings; 0 there means Best available.
+        let quality: Int? = item.qualityOverride.map { $0 > 0 ? $0 : nil } ?? settings.quality
         let preferences = StreamPreferences(
             kind: item.category.map { StreamKind(raw: $0) },
             rememberedLabel: StreamMemory.shared.label(mediaID: item.mediaID),
-            quality: settings.quality,
+            quality: quality,
             supportsMKV: false
         )
-        let quality = settings.quality
         let subtitles = settings.saveSubtitles
         let preparer = preparer
         let folder = engine.folder(for: id)

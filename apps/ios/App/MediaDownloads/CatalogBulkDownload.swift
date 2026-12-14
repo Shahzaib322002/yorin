@@ -51,6 +51,13 @@ final class CatalogBulkDownloader {
     private(set) var plan: Plan?
     /// The batch's source rule, picked in the confirmation sheet.
     var rule: DownloadSourceRule = .debridFirst
+    /// Quality for the whole batch as a height; 0 is "Best available". Starts from Settings → Downloads quality.
+    var quality: Int = MediaDownloadSettings.shared.quality ?? 0
+
+    static let qualityChoices: [(height: Int, title: String)] = [
+        (0, "Best available"), (2160, "2160p (4K)"), (1080, "1080p"),
+        (720, "720p"), (480, "480p"), (360, "360p"),
+    ]
 
     private var task: Task<Void, Never>?
     /// Bumped on every start/cancel so a superseded resolve can't resurrect its plan.
@@ -82,6 +89,7 @@ final class CatalogBulkDownloader {
             item.batchID = batchID
             item.batchTitle = plan.batchTitle
             item.sourceRule = rule.rawValue
+            item.qualityOverride = quality
             return item
         }
         MediaDownloadCenter.shared.downloadBatch(items)
@@ -295,6 +303,18 @@ struct CatalogBulkDownloadSheet: View {
                     }
                 } footer: {
                     Text(downloader.rule.detail)
+                }
+                .themedRows()
+
+                Section {
+                    Picker("Quality", selection: $downloader.quality) {
+                        ForEach(CatalogBulkDownloader.qualityChoices, id: \.height) { choice in
+                            Text(choice.title).tag(choice.height)
+                        }
+                    }
+                } footer: {
+                    Text("Each title downloads the stream closest to this quality; "
+                        + "titles without that exact quality use the nearest available.")
                 }
                 .themedRows()
 
