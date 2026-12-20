@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "contributors": [
+    {
+      "id": "least-magician",
+      "name": "Least Magician",
+      "handle": "u/Least-Magician755",
+      "platform": "reddit",
+      "url": "https://www.reddit.com/user/Least-Magician755/",
+      "avatar": "https://styles.redditmedia.com/t5_kcwq7u/styles/profileIcon_iktqtw04li2i1.jpeg?frame=1&auto=webp&crop=256%3A256%2Csmart&s=461bfe0c41a9d8e9bafcc54106e77934877555d5",
+      "since": "2026-12-15",
+      "contributions": [
+        {
+          "text": "Suggested Discord Rich Presence",
+          "kind": "idea",
+          "feature": "discord-presence"
+        }
+      ]
+    },
+    {
+      "id": "nginxl",
+      "name": "NginxL",
+      "handle": "NginxL",
+      "platform": "github",
+      "url": "https://github.com/NginxL",
+      "avatar": "https://avatars.githubusercontent.com/u/8777777?v=4",
+      "since": "2026-12-05",
+      "contributions": [
+        {
+          "text": "Removed an unused Android preference",
+          "kind": "code"
+        }
+      ]
+    },
+    {
+      "id": "leierx",
+      "name": "Lars Smith Eier",
+      "handle": "leierx",
+      "platform": "github",
+      "url": "https://github.com/leierx",
+      "avatar": "https://avatars.githubusercontent.com/u/226544450?v=4",
+      "since": "2026-12-14",
+      "contributions": [
+        {
+          "text": "Fixed crashes on Android 8 to 12",
+          "kind": "code"
+        }
+      ]
+    },
+    {
+      "id": "kanalia7355",
+      "name": "金糸雀",
+      "handle": "kanalia7355",
+      "platform": "github",
+      "url": "https://github.com/kanalia7355",
+      "avatar": "https://avatars.githubusercontent.com/u/176662401?v=4",
+      "since": "2026-12-16",
+      "contributions": [
+        {
+          "text": "A preview image for every yorin.app page",
+          "kind": "code"
+        }
+      ]
+    }
+  ]
+}
