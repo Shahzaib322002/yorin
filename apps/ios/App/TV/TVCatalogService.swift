@@ -66,7 +66,8 @@ final class TVCatalogService: Sendable {
                 try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
             }
             self.stremio = StremioClient(
-                http: URLSessionMediaHTTP(session: TVCatalogService.session),
+                // Aniyomi extensions on this iPhone answer their yorin-local:// add-ons in-process.
+                http: LocalAniyomiHTTP(inner: URLSessionMediaHTTP(session: TVCatalogService.session)),
                 cacheDirectory: cache
             )
         }

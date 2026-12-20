@@ -23,6 +23,11 @@ struct SourcesFixtureTests {
             let name = item["name"] as? String ?? "?"
             let kind = SourceLinks.detectLink(item["url"] as? String ?? "", fetched: item["fetched"] as? String)
             #expect(kind.rawValue == item["expect"] as? String, "\(name)")
+            if let apk = item["apk"] as? String {
+                let body = (item["fetched"] as? String).map { Data($0.utf8) }
+                let family = RepositoryLinkCheck.kind(url: item["url"] as? String ?? "", body: body)
+                #expect(family == (apk == "aniyomi" ? .aniyomi : .mihonManga), "\(name): apk")
+            }
         }
     }
 

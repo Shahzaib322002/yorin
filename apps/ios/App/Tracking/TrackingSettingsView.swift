@@ -69,6 +69,9 @@ struct TrackingSettingsView: View {
             }
             TVTrackingSection()
             HardcoverTrackingSection()
+            if MediaModeStore.shared.novelsEnabled {
+                NovelSiteTrackingSection()
+            }
             Section {
                 ForEach(TrackerID.mangaTrackers.filter { !$0.isAvailable }) { tracker in
                     HStack(spacing: 14) {

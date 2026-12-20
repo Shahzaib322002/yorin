@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import NovelCore
 import SwiftUI
 
 /// J2K's trackers (`TrackManager`), with its IDs: they are stored in the database and backups.
@@ -20,6 +21,9 @@ enum TrackerID: Int, CaseIterable, Identifiable, Codable {
     case trakt = 7701
     /// Books (novels' `novel_track` only; Android's and desktop's id).
     case hardcover = 7702
+    /// Novel websites without an api, logged in on their own page (novels' `novel_track` only; Android's ids).
+    case novelUpdates = 7710
+    case novelList = 7711
 
     var id: Int {
         rawValue
@@ -41,14 +45,21 @@ enum TrackerID: Int, CaseIterable, Identifiable, Codable {
         case .simkl: "Simkl"
         case .trakt: "Trakt"
         case .hardcover: "Hardcover"
+        case .novelUpdates: NovelSites.name(rawValue)
+        case .novelList: NovelSites.name(rawValue)
         }
     }
 
     /// The manga trackers: everything but the Movies & TV ones. Manga screens and logic use this, never `allCases`.
-    static let mangaTrackers: [TrackerID] = allCases.filter { !tvTrackers.contains($0) && !bookTrackers.contains($0) }
+    static let mangaTrackers: [TrackerID] = allCases
+        .filter { !tvTrackers.contains($0) && !bookTrackers.contains($0) && !novelSiteTrackers.contains($0)
+        }
 
     /// The book tracker: novels only, never manga or media.
     static let bookTrackers: [TrackerID] = [.hardcover]
+
+    /// The novel websites: novels only, never manga or media.
+    static let novelSiteTrackers: [TrackerID] = [.novelUpdates, .novelList]
 
     /// The Movies & TV trackers, in the order chips and settings use.
     static let tvTrackers: [TrackerID] = [.trakt, .simkl]
@@ -123,7 +134,7 @@ enum TrackerID: Int, CaseIterable, Identifiable, Codable {
         case .mangaUpdates: "TrackerMangaUpdates"
         case .kavita: "TrackerKavita"
         case .suwayomi: "TrackerSuwayomi"
-        case .hikka, .simkl, .trakt, .hardcover: nil
+        case .hikka, .simkl, .trakt, .hardcover, .novelUpdates, .novelList: nil
         case .mangaBaka: "TrackerMangaBaka"
         }
     }
@@ -132,6 +143,7 @@ enum TrackerID: Int, CaseIterable, Identifiable, Codable {
     var logoInitials: String {
         switch self {
         case .trakt: "TR"
+        case .novelUpdates, .novelList: NovelSites.initials(rawValue)
         default: String(name.prefix(1))
         }
     }
@@ -149,6 +161,7 @@ enum TrackerID: Int, CaseIterable, Identifiable, Codable {
         case .trakt: Color(red: 237 / 255, green: 28 / 255, blue: 36 / 255)
         case .simkl: Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
         case .hardcover: Color(red: 43 / 255, green: 52 / 255, blue: 74 / 255)
+        case .novelUpdates, .novelList: Color(hex: NovelSites.brandColor(rawValue))
         case .komga, .mangaUpdates, .kavita, .suwayomi: .clear
         }
     }

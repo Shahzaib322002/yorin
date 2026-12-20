@@ -47,6 +47,10 @@ public enum SuwayomiQueries {
 
     static let extensionFields = "pkgName name lang versionName iconUrl isInstalled hasUpdate isObsolete isNsfw"
 
+    /// The extension repositories the server reads, and the mutation that replaces them (`settings.extensionRepos`).
+    public static let extensionRepos = "query { settings { extensionRepos } }"
+    public static let setExtensionRepos = "mutation($repos: [String!]!) { setSettings(input: {settings: "
+        + "{extensionRepos: $repos}}) { settings { extensionRepos } } }"
     public static let extensions = "query { extensions { nodes { \(extensionFields) } } }"
 
     public static let fetchExtensions = """
@@ -190,6 +194,13 @@ public enum SuwayomiParse {
     }
 
     /// `extensions.nodes` or `fetchExtensions.extensions`, sorted by name; icons made absolute.
+    /// `settings.extensionRepos` (the query) or `setSettings.settings.extensionRepos` (the mutation's answer).
+    public static func extensionRepos(_ data: [String: Any]) -> [String] {
+        let settings = (data["settings"] as? [String: Any])
+            ?? ((data["setSettings"] as? [String: Any])?["settings"] as? [String: Any])
+        return (settings?["extensionRepos"] as? [Any])?.compactMap { $0 as? String } ?? []
+    }
+
     public static func extensions(_ data: [String: Any], base: String) throws -> [SuwayomiExtension] {
         let list = ((data["extensions"] as? [String: Any])?["nodes"] as? [[String: Any]])
             ?? (data["fetchExtensions"] as? [String: Any])?["extensions"] as? [[String: Any]]

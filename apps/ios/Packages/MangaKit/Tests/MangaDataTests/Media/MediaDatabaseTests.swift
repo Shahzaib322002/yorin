@@ -97,6 +97,22 @@ struct MediaRepositoryTests {
         #expect(try await database.mediaEpisodeUpdates(since: 0, kinds: [.movie]).isEmpty)
     }
 
+    @Test func syncEpisodesKeepsTheFirstOfARepeatedLink() async throws {
+        let database = try AppDatabase.inMemory()
+        let media = try await entry(database)
+        // A source listing the same video twice used to fail the whole sync on the unique (media, url) index.
+        let list = [
+            MediaEpisodeRecord(mediaID: 0, url: "/movie", name: "Movie"),
+            MediaEpisodeRecord(mediaID: 0, url: "/movie", name: "Movie (again)"),
+            MediaEpisodeRecord(mediaID: 0, url: "/extra", name: "Extra"),
+        ]
+        try await database.syncEpisodes(list, mediaID: media, now: 100)
+        try await database.syncEpisodes(list, mediaID: media, now: 200)
+        let stored = try await database.episodes(mediaID: media)
+        #expect(stored.map(\.url).sorted() == ["/extra", "/movie"])
+        #expect(stored.first { $0.url == "/movie" }?.name == "Movie")
+    }
+
     @Test func syncEpisodesKeepsStateAndDropsOnlyStatelessGoneEpisodes() async throws {
         let database = try AppDatabase.inMemory()
         let media = try await entry(database)

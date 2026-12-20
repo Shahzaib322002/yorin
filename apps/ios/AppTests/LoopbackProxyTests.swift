@@ -23,6 +23,14 @@ struct LoopbackProxyRewriteTests {
         #expect(LoopbackProxyURL.parse(path: "/nothing") == nil)
     }
 
+    @Test func aDashManifestIsServedAsAnHLSPlaylist() throws {
+        let manifest = try #require(URL(string: "https://cdn.test/v/manifest.mpd#yorin-dash=1"))
+        let proxied = Self.proxy(manifest)
+        #expect(proxied.lastPathComponent == "index.m3u8")
+        #expect(try #require(LoopbackProxyURL.parse(path: proxied.path)).upstream == manifest)
+        #expect(HLSProxyRewriter.mayBePlaylist(contentType: "application/dash+xml", url: manifest))
+    }
+
     @Test func rewritesVariantsRenditionsKeysMapsAndSegments() throws {
         let playlist = """
         #EXTM3U

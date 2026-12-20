@@ -80,10 +80,33 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
+/** One chapter of a continuous scroll: the reader's per-chapter fields. */
+interface Section {
+  chapter: ChapterId;
+  baseUrl: string;
+  title: string;
+  kicker: string;
+  html: string;
+  chapterIndex: number;
+  blocks: Block[];
+  roles: (BlockRole | undefined)[];
+  lengths: number[];
+  words: number[];
+  wordsBefore: number[];
+  wordsTotal: number;
+  blockEls: HTMLElement[];
+  flow: HTMLElement;
+  noteDoc: Document | null;
+  sentences: Sentence[] | null;
+  nextCard: NextCard | null;
+  ann: AnnotationIn[];
+}
+
 export class Reader {
   readonly root: HTMLElement;
   readonly view: HTMLElement;
-  readonly flow: HTMLElement;
+  flow: HTMLElement;
+  private baseFlow: HTMLElement;
   private bar: HTMLElement;
   private fonts: HTMLStyleElement;
   private publisher: HTMLStyleElement;
@@ -158,6 +181,13 @@ export class Reader {
   private overscroll = 0;
   private bookmarked = false;
   private selTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Continuous scroll: every chapter shown, in order (the live fields hold the active one), and which one is active. */
+  private cont = false;
+  private secs: Section[] = [];
+  private activeSec = 0;
+  /** The host draws the selection actions (the system menu): no bar of our own. */
+  private hostSel = false;
+  private touching = false;
 
   constructor(
     private win: Window & typeof globalThis,
@@ -170,7 +200,7 @@ export class Reader {
     this.dimEl = el(doc, 'div', 'nr-dim', { 'aria-hidden': 'true' });
     this.root = el(doc, 'div', 'nr', { id: 'nr-root' });
     this.view = el(doc, 'div', 'nr-view', { id: 'nr-view', tabindex: '0', role: 'document' });
-    this.flow = el(doc, 'article', 'nr-flow', { id: 'nr-flow' });
+    this.flow = this.baseFlow = el(doc, 'article', 'nr-flow', { id: 'nr-flow' });
     this.bar = el(doc, 'div', 'nr-progress', { 'aria-hidden': 'true' });
     this.bar.appendChild(el(doc, 'i'));
     this.view.appendChild(this.flow);
@@ -260,6 +290,29 @@ export class Reader {
         return this.toggleBookmark();
       case 'closePopups':
         return this.closePopup();
+      case 'continuous':
+        this.cont = msg.on;
+        if (!msg.on) this.resetSections();
+        return;
+      case 'append':
+        return this.append(msg);
+      case 'activateChapter':
+        return this.activateChapter(msg.chapter);
+      case 'chrome':
+        this.root.toggleAttribute('data-chrome', msg.on);
+        return;
+      case 'hostSelection':
+        this.hostSel = msg.on;
+        return;
+      case 'highlightSelection':
+        return this.highlightSelection(msg.color);
+      case 'readAloudSelection': {
+        const info = this.selectionInfo();
+        if (!info) return;
+        this.post({ type: 'readAloudHere', chapter: this.chapter, id: info.sentence });
+        this.win.getSelection?.()?.removeAllRanges();
+        return;
+      }
     }
   }
 
@@ -270,6 +323,7 @@ export class Reader {
   }
 
   private open(msg: Extract<HostMessage, { type: 'open' }>) {
+    this.resetSections();
     this.speech.stop(false);
     this.sentences = null;
     this.spoken = null;
@@ -297,9 +351,21 @@ export class Reader {
     this.css = typeof msg.css === 'string' ? msg.css : '';
     if (msg.settings) this.settings = normalizeSettings(msg.settings, this.settings);
     this.pace.seed = this.settings.wpm;
-    this.blocks = this.sanitized(msg.html);
+    this.loadBlocks(msg.html);
+    this.render();
+    this.apply();
+    this.opened = true;
+    this.layoutAndRestore(msg.locator ?? null, true);
+    this.view.focus({ preventScroll: true });
+    this.win.document.fonts?.ready.then(() => this.relayoutAtAnchor());
+    this.schedulePosition(0);
+    this.restartAuto();
+  }
+
+  private loadBlocks(html: string) {
+    this.blocks = this.sanitized(html);
     try {
-      this.noteDoc = new DOMParser().parseFromString(msg.html, 'text/html');
+      this.noteDoc = new DOMParser().parseFromString(html, 'text/html');
     } catch {
       this.noteDoc = null;
     }
@@ -312,14 +378,6 @@ export class Reader {
       sum += w;
     }
     this.wordsTotal = sum;
-    this.render();
-    this.apply();
-    this.opened = true;
-    this.layoutAndRestore(msg.locator ?? null, true);
-    this.view.focus({ preventScroll: true });
-    this.win.document.fonts?.ready.then(() => this.relayoutAtAnchor());
-    this.schedulePosition(0);
-    this.restartAuto();
   }
 
   private updateSettings(partial: Partial<Settings>) {
@@ -566,10 +624,22 @@ export class Reader {
     }
   }
 
-  private layoutAndRestore(loc: Locator | null, initial: boolean) {
-    this.endTurn();
+  /** The appended chapters take the base flow's layout styles. */
+  private styleExtras() {
+    for (const c of this.secs) if (c.flow !== this.baseFlow) c.flow.style.cssText = this.baseFlow.style.cssText;
+    // Held chapters run into each other: only the first keeps the room above and the last the room below.
+    const last = this.secs.length - 1;
+    this.secs.forEach((c, i) => {
+      c.flow.classList.toggle('nr-extra', i > 0);
+      if (this.pager.mode === 'paged') return;
+      if (i > 0) c.flow.style.paddingTop = '0';
+      if (i < last) c.flow.style.paddingBottom = '0';
+    });
+  }
+
+  private layoutOptions() {
     const s = this.settings;
-    const opts = {
+    return {
       mode: s.mode,
       marginH: s.marginH,
       marginV: s.marginV,
@@ -578,7 +648,13 @@ export class Reader {
       runTop: s.showHeader && this.hasItems('head') ? RUN_SPACE : 0,
       runBottom: s.showFooter && this.hasItems('foot') ? RUN_SPACE : 0,
     };
+  }
+
+  private layoutAndRestore(loc: Locator | null, initial: boolean) {
+    this.endTurn();
+    const opts = this.layoutOptions();
     this.pager.layout(opts);
+    this.styleExtras();
     // A spread draws its chapter opening without the room above (both pages start on the same line).
     const cols = String(this.pager.columns);
     if (this.root.dataset.cols !== cols) {
@@ -778,15 +854,17 @@ export class Reader {
     if (this.positionTimer !== undefined) clearTimeout(this.positionTimer);
     this.positionTimer = undefined;
     if (!this.opened) return;
+    this.trackSections();
     const locator = this.currentLocator();
     const read = this.wordsAt(locator.block, locator.offset);
     this.pace.sample(String(this.chapter), read, Date.now());
     const { wpm, wordsLeft } = this.timeLeft(locator);
+    const { page, pages } = this.sectionPages();
     this.post({
       type: 'position',
       locator,
-      page: this.pager.page,
-      pages: this.pager.pages,
+      page,
+      pages,
       progress: locator.progression,
       wordsLeft,
       wpm,
@@ -798,6 +876,17 @@ export class Reader {
     });
   }
 
+  /** Page x of y for the chapter on screen: with several chapters held (continuous scroll) the pager counts them all. */
+  private sectionPages(): { page: number; pages: number } {
+    const size = this.pager.pageSize;
+    if (this.secs.length < 2 || this.pager.mode === 'paged' || size <= 0) return { page: this.pager.page, pages: this.pager.pages };
+    const vr = this.view.getBoundingClientRect();
+    const r = this.secs[this.activeSec].flow.getBoundingClientRect();
+    const pages = Math.max(1, Math.ceil((r.height - 1) / size));
+    const at = Math.round((vr.top - r.top) / size);
+    return { page: Math.min(pages - 1, Math.max(0, at)), pages };
+  }
+
   /** Words before (block, offset). */
   private wordsAt(block: number, offset: number): number {
     const b = this.blocks[block];
@@ -806,6 +895,7 @@ export class Reader {
   }
 
   private afterMove() {
+    this.trackSections();
     this.schedulePosition();
     if (!this.rafPending) {
       this.rafPending = true;
@@ -1045,7 +1135,14 @@ export class Reader {
     this.darkQuery?.addEventListener?.('change', onScheme);
     win.addEventListener('pagehide', () => this.emitPosition());
 
+    // Auto-scroll waits while a finger or the pointer is down.
+    const release = () => (this.touching = false);
+    win.addEventListener('pointerup', release);
+    view.addEventListener('touchstart', () => (this.touching = true), { passive: true });
+    win.addEventListener('touchend', release);
+    win.addEventListener('touchcancel', release);
     view.addEventListener('pointerdown', (e) => {
+      this.touching = true;
       this.downX = e.clientX;
       this.downY = e.clientY;
       if (e.pointerType === 'mouse' || !this.opened || this.pager.mode !== 'paged' || this.settings.pageTurn === 'scroll') return;
@@ -1078,12 +1175,12 @@ export class Reader {
       }
     });
     view.addEventListener('click', (e) => this.onClick(e));
-    this.flow.addEventListener('mouseup', () => {
+    this.view.addEventListener('mouseup', () => {
       // The selection is final once the mouse is up (and a double click has selected the word).
       if (this.selTimer !== undefined) clearTimeout(this.selTimer);
       this.selTimer = setTimeout(() => {
         const sel = this.win.getSelection?.();
-        if (sel && !sel.isCollapsed && this.opened && !this.popup?.classList.contains('nr-note')) this.showSelectionBar();
+        if (sel && !sel.isCollapsed && this.opened && !this.hostSel && !this.popup?.classList.contains('nr-note')) this.showSelectionBar();
       }, 30);
     });
     win.document.addEventListener('selectionchange', () => {
@@ -1329,7 +1426,7 @@ export class Reader {
     let last = 0;
     let carry = 0;
     const tick = (t: number) => {
-      if (last) {
+      if (last && !this.touching) {
         const lineH = (parseFloat(getComputedStyle(this.view).fontSize) || 16) * this.settings.lineSpacing;
         carry += ((t - last) / 1000) * lineH * AUTOSCROLL_LINES_PER_STEP * this.settings.autoScroll;
         const px = Math.floor(carry);
@@ -1650,6 +1747,7 @@ export class Reader {
     const sel = this.win.getSelection?.();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
     const range = sel.getRangeAt(0);
+    this.activateFor(range.commonAncestorContainer);
     if (!this.flow.contains(range.commonAncestorContainer)) return null;
     const point = (node: Node, off: number): { block: number; offset: number } | null => {
       let n: Node = node;
@@ -1685,6 +1783,166 @@ export class Reader {
     const rects = range.getClientRects();
     const rect = rects.length ? rects[0] : range.getBoundingClientRect();
     return { locator, text: text.slice(0, MAX_NOTE_TEXT), rect, sentence: sentenceAt(this.ensureSentences(), a.block, a.offset) };
+  }
+
+  /** Highlights the selection in a colour (the host's "Highlight" action) and clears it. */
+  private highlightSelection(color = 0) {
+    const info = this.selectionInfo();
+    if (!info) return;
+    const c = Math.min(3, Math.max(0, Math.trunc(color) || 0));
+    this.post({ type: 'annotate', action: 'add', chapter: this.chapter, locator: info.locator, text: info.text, color: c, note: '' });
+    this.ann = [...this.ann, { id: `pending-${++this.pending}`, kind: 'highlight', locator: info.locator, color: c, text: info.text, note: '' }];
+    this.paintAnnotations();
+    this.win.getSelection?.()?.removeAllRanges();
+    this.closePopup();
+  }
+
+  // ---- continuous scroll ----------------------------------------------------------------------------------
+
+  /** The live per-chapter fields, kept while another chapter is the active one. */
+  private capture(): Section {
+    return {
+      chapter: this.chapter,
+      baseUrl: this.baseUrl,
+      title: this.title,
+      kicker: this.kicker,
+      html: this.html,
+      chapterIndex: this.chapterIndex,
+      blocks: this.blocks,
+      roles: this.roles,
+      lengths: this.lengths,
+      words: this.words,
+      wordsBefore: this.wordsBefore,
+      wordsTotal: this.wordsTotal,
+      blockEls: this.blockEls,
+      flow: this.flow,
+      noteDoc: this.noteDoc,
+      sentences: this.sentences,
+      nextCard: this.nextCard,
+      ann: this.ann,
+    };
+  }
+
+  private adopt(c: Section) {
+    this.chapter = c.chapter;
+    this.baseUrl = c.baseUrl;
+    this.title = c.title;
+    this.kicker = c.kicker;
+    this.html = c.html;
+    this.chapterIndex = c.chapterIndex;
+    this.blocks = c.blocks;
+    this.roles = c.roles;
+    this.lengths = c.lengths;
+    this.words = c.words;
+    this.wordsBefore = c.wordsBefore;
+    this.wordsTotal = c.wordsTotal;
+    this.blockEls = c.blockEls;
+    this.flow = c.flow;
+    this.noteDoc = c.noteDoc;
+    this.sentences = c.sentences;
+    this.nextCard = c.nextCard;
+    this.ann = c.ann;
+  }
+
+  /** Back to one chapter: the appended ones leave the page. */
+  private resetSections() {
+    if (this.secs.length === 0) return;
+    this.adopt(this.secs.find((c) => c.flow === this.baseFlow) ?? this.secs[0]);
+    for (const c of this.secs) if (c.flow !== this.baseFlow) c.flow.remove();
+    this.flow = this.baseFlow;
+    this.baseFlow.classList.remove('nr-extra');
+    this.secs = [];
+    this.activeSec = 0;
+  }
+
+  /** Adds a chapter below the last one held (or above the first, `before`), with rules around its opening. */
+  private append(msg: Extract<HostMessage, { type: 'append' }>) {
+    if (!this.opened || !this.cont || this.pager.mode === 'paged') return;
+    if (this.secs.length === 0) this.secs = [this.capture()];
+    else this.secs[this.activeSec] = this.capture();
+    if (this.secs.some((c) => String(c.chapter) === String(msg.chapter))) return;
+    const before = msg.before === true;
+    const top = this.secs[0].flow;
+    const topY = top.getBoundingClientRect().top;
+    const flow = el(this.doc, 'article', 'nr-flow');
+    flow.style.cssText = this.baseFlow.style.cssText;
+    if (before) this.view.insertBefore(flow, top);
+    else this.view.appendChild(flow);
+    this.flow = flow;
+    this.chapter = msg.chapter;
+    this.baseUrl = msg.baseUrl ?? this.baseUrl;
+    this.title = msg.title ?? '';
+    this.kicker = typeof msg.kicker === 'string' ? msg.kicker.slice(0, 80) : '';
+    this.html = msg.html;
+    this.chapterIndex = typeof msg.chapterIndex === 'number' ? Math.trunc(msg.chapterIndex) : -1;
+    this.nextCard = null;
+    this.ann = [];
+    this.sentences = null;
+    this.loadBlocks(msg.html);
+    this.render();
+    if (typeof msg.detail === 'string' && msg.detail) {
+      const head = this.flow.querySelector('.nr-title, .nr-open');
+      if (head) {
+        const d = el(this.doc, 'p', 'nr-detail');
+        d.textContent = msg.detail.slice(0, 80);
+        head.after(d);
+      }
+    }
+    if (before) {
+      this.secs.unshift(this.capture());
+      this.activeSec++;
+    } else {
+      this.secs.push(this.capture());
+    }
+    this.adopt(this.secs[this.activeSec]);
+    this.autoEnded = false;
+    this.pager.layout(this.layoutOptions());
+    this.styleExtras();
+    // What was on screen stays where it was, whether or not the web view anchored the scroll position itself.
+    if (before) this.view.scrollTop += top.getBoundingClientRect().top - topY;
+    this.afterMove();
+  }
+
+  private activateChapter(chapter: ChapterId) {
+    const i = this.secs.findIndex((c) => String(c.chapter) === String(chapter));
+    if (i < 0 || this.pager.mode === 'paged') return;
+    const vr = this.view.getBoundingClientRect();
+    // The chapter's heading sits where the first chapter's does, under the room the first flow keeps above it.
+    const room = i > 0 ? parseFloat(this.secs[0].flow.style.paddingTop) || 0 : 0;
+    this.view.scrollTop += this.secs[i].flow.getBoundingClientRect().top - vr.top - room;
+    if (i !== this.activeSec) this.activate(i);
+    this.afterMove();
+  }
+
+  /** The chapter under the reading line (a quarter down the screen) becomes the active one. */
+  private trackSections() {
+    if (this.secs.length < 2 || !this.opened) return;
+    const vr = this.view.getBoundingClientRect();
+    const y = vr.top + this.view.clientHeight * 0.25;
+    for (let i = 0; i < this.secs.length; i++) {
+      const r = this.secs[i].flow.getBoundingClientRect();
+      if (r.top <= y && r.bottom > y) {
+        if (i !== this.activeSec) this.activate(i);
+        return;
+      }
+    }
+  }
+
+  private activate(i: number) {
+    this.secs[this.activeSec] = this.capture();
+    this.adopt(this.secs[i]);
+    this.activeSec = i;
+    this.anchor = null;
+    this.overscroll = 0;
+    this.closePopup();
+    this.post({ type: 'chapterActive', chapter: this.chapter });
+    this.schedulePosition(0);
+  }
+
+  private activateFor(node: Node) {
+    for (let i = 0; i < this.secs.length; i++) {
+      if (i !== this.activeSec && this.secs[i].flow.contains(node)) return this.activate(i);
+    }
   }
 
   /** After a drag or a double click: the small bar above the selection. */

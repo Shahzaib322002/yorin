@@ -47,6 +47,19 @@ public extension AppDatabase {
         }
     }
 
+    /// When each of these episodes was last watched (episodes without history are left out).
+    func lastSeen(episodeIDs: [Int64]) async throws -> [Int64: Millis] {
+        guard !episodeIDs.isEmpty else { return [:] }
+        return try await writer.read { db in
+            let marks = episodeIDs.map { _ in "?" }.joined(separator: ",")
+            let rows = try Row.fetchAll(
+                db, sql: "SELECT episode_id, last_seen FROM media_history WHERE episode_id IN (\(marks))",
+                arguments: StatementArguments(episodeIDs)
+            )
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0["episode_id"] as Int64, $0["last_seen"] as Millis) })
+        }
+    }
+
     /// Forgets the watch history of one entry (episodes keep their seen marks).
     func removeMediaHistory(mediaID: Int64) async throws {
         try await writer.write { db in

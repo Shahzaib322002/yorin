@@ -124,6 +124,7 @@ struct TachiyomiApp: App {
                         await MediaDebugSeed.runIfRequested(app: model)
                         await BrowseDebugSeed.runIfRequested(app: model, preferences: preferences)
                         await ServersDebugSeed.runIfRequested(app: model)
+                        await YorinServerDebugSeed.runIfRequested(app: model)
                         await SetupDebugSeed.runIfRequested(app: model)
                         await HabitsDebugSeed.runIfRequested(app: model)
                     #endif
@@ -133,6 +134,9 @@ struct TachiyomiApp: App {
                     Task(priority: .utility) { await model.runLaunchChores(preferences: preferences) }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    if phase != .inactive {
+                        model.discord.sceneChanged(background: phase == .background)
+                    }
                     if phase == .active, model.launchSettled {
                         Task {
                             await model.backups.backUpIfDue(app: model)

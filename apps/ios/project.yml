@@ -2,6 +2,9 @@ name: Tachiyomi
 
 options:
   bundleIdPrefix: app.yorin
+  # Writes Config/Discord.local.xcconfig: links the Discord Social SDK when it is on this machine, else compiles
+  # Discord presence out (docs/discord-presence.md). The SDK is proprietary and never committed.
+  preGenCommand: scripts/discord-sdk.sh
   deploymentTarget:
     iOS: "17.0"
     tvOS: "17.0"
@@ -50,6 +53,9 @@ targetTemplates:
       - path: Resources/NovelFonts
         type: folder
         buildPhase: resources
+      # The Contributors list (contracts/contributors.json), the offline copy the page refreshes from the public repo.
+      - path: ../../contracts/contributors.json
+        buildPhase: resources
     dependencies:
       - package: MangaKit
         product: MangaCore
@@ -87,6 +93,8 @@ targetTemplates:
         # Merged with the generated Info.plist; holds the App Transport Security exception.
         # SocialApp uses Config/Friends-Info.plist (this file plus the Friends keys).
         INFOPLIST_FILE: App/Info.plist
+        # Exposes the Discord bridge (App/Discord, empty without the SDK) to Swift.
+        SWIFT_OBJC_BRIDGING_HEADER: App/Discord/YorinDiscord-Bridging-Header.h
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         # The launch screen is UILaunchScreen in the Info.plist files (the launch intro's first frame).
         INFOPLIST_KEY_UILaunchScreen_Generation: NO
@@ -106,8 +114,8 @@ targetTemplates:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         # Shared with the Android app's versionCode/versionName; bump with scripts/bump-ios-build.sh.
-        CURRENT_PROJECT_VERSION: 82
-        MARKETING_VERSION: "0.22.20"
+        CURRENT_PROJECT_VERSION: 85
+        MARKETING_VERSION: "0.22.25"
         # The home screen name since build 52: Yorin, or Yorin Friends (SocialApp). Brand.name
         # follows it.
         YORIN_DISPLAY_NAME: Yorin
@@ -118,6 +126,53 @@ targetTemplates:
         YORIN_SIDESTORE_SOURCE: ""
         YORIN_URL_SCHEME: yorin
         YORIN_NIGHTLY_LABEL: ""
+        # Extensions on this iPhone (docs/ios-on-device-extensions.md): empty here, so no build links the Java VM.
+        # tools/ios-dev-device.sh sets them for Yorin Dev (App/LocalExtensions/JVM/YorinJVM.m compiles empty
+        # without YORIN_JVM), and YORIN_JVM_RUNTIME, the folder the bundle step below copies the runtime from.
+        YORIN_JVM_LDFLAGS: ""
+        YORIN_JVM_HEADERS: ""
+        YORIN_JVM_DEFINES: ""
+        YORIN_JVM_RUNTIME: ""
+        # The runtime's signed download (LocalRuntimeDownload.swift): where its runtime.json is, and the base64
+        # Ed25519 public key it must be signed with (tools/ios-runtime/package.sh). Release keys and release
+        # runtime.json (published at the ios-runtime-N release of yorinapp/yorin); the private key is ~/.yorin/
+        # ios-runtime-release.key, never in the repo. tools/ios-dev-device.sh and Simulator tests override both.
+        YORIN_RUNTIME_MANIFEST_URL: https://github.com/yorinapp/yorin/releases/download/ios-runtime-5/runtime.json
+        YORIN_RUNTIME_PUBLIC_KEY: 9hD7x84KA9Jdgf6Y/JKbwvLCmJpB7X1IHsrqssZ7Hdk=
+        OTHER_LDFLAGS: $(inherited) $(YORIN_JVM_LDFLAGS)
+        HEADER_SEARCH_PATHS: $(inherited) $(YORIN_JVM_HEADERS)
+        GCC_PREPROCESSOR_DEFINITIONS: $(inherited) $(YORIN_JVM_DEFINES)
+    postBuildScripts:
+      # The Discord Social SDK (a dynamic framework) into the app, signed with the app's identity. Does nothing
+      # without the SDK (YORIN_DISCORD_SDK_DIR comes from the git-ignored Config/Discord.local.xcconfig).
+      - name: Embed the Discord SDK
+        basedOnDependencyAnalysis: false
+        script: |
+          [ -n "$YORIN_DISCORD_SDK_DIR" ] || exit 0
+          case "$PLATFORM_NAME" in
+            iphoneos) slice=ios-arm64 ;;
+            iphonesimulator) slice=ios-arm64-simulator ;;
+            *) exit 0 ;;
+          esac
+          dest="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$dest"
+          rsync -a --delete "$YORIN_DISCORD_SDK_DIR/lib/release/discord_partner_sdk.xcframework/$slice/discord_partner_sdk.framework/" "$dest/discord_partner_sdk.framework/"
+          if [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ] && [ "$CODE_SIGNING_ALLOWED" != "NO" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$dest/discord_partner_sdk.framework"
+          fi
+      # Yorin Dev only: the extension runtime (java.home as lib/, the host's jars as extension-host/) into the app.
+      - name: Bundle the extension runtime (Yorin Dev)
+        basedOnDependencyAnalysis: false
+        script: |
+          app="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+          # Not bundling: drop a copy an earlier build left in the product, or the app would run that stale runtime
+          # instead of the downloaded one.
+          if [ -z "$YORIN_JVM_RUNTIME" ]; then
+            rm -rf "${app:?}/lib" "${app:?}/extension-host"
+            exit 0
+          fi
+          rsync -a --delete "$YORIN_JVM_RUNTIME/home/" "$app/lib/"
+          rsync -a --delete "$YORIN_JVM_RUNTIME/jars/" "$app/extension-host/"
 
   # The plain app (target Yorin): no social code. App/Friends, the Cards pack, Friends.xcconfig
   # and the Friends Info.plist keys belong to SocialApp only.
@@ -125,8 +180,8 @@ targetTemplates:
     templates: [ReaderApp]
     # Only the optional build secrets (TMDB_READ_TOKEN); see the file.
     configFiles:
-      Debug: Config/Plain.xcconfig
-      Release: Config/Plain.xcconfig
+      Debug: Config/PlainApp.xcconfig
+      Release: Config/PlainApp.xcconfig
     sources:
       - path: App
         excludes: [Info.plist, Player/PlayerFixtures, Friends, TV, Widgets/Extension]
@@ -201,8 +256,8 @@ targets:
         INFOPLIST_FILE: App/Widgets/Extension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "0.22.20"
-        CURRENT_PROJECT_VERSION: 82
+        MARKETING_VERSION: "0.22.25"
+        CURRENT_PROJECT_VERSION: 85
 
   # Yorin Nightly (docs/nightly.md): the plain app, same sources as Yorin, for testers. Its own bundle ID, name, icon,
   # URL scheme (so yorin:// links still open Yorin) and update repo; no Friends. scripts/build-ipas.sh YorinNightly
@@ -359,8 +414,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "3"
         # Shared with the iOS and Android apps (scripts/bump-ios-build.sh keeps the iOS ones in step).
-        CURRENT_PROJECT_VERSION: 82
-        MARKETING_VERSION: "0.22.20"
+        CURRENT_PROJECT_VERSION: 85
+        MARKETING_VERSION: "0.22.25"
         SHIORI_UPDATE_ASSET: Yorin-tvOS.ipa
 
   TachiyomiTests:

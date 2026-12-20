@@ -69,6 +69,20 @@ public struct SuwayomiClient: Sendable {
         _ = try await run(SuwayomiQueries.updateExtension, ["id": pkgName, action.rawValue: true])
     }
 
+    /// The extension repositories (Mihon repository links) the server reads.
+    public func extensionRepos() async throws -> [String] {
+        SuwayomiParse.extensionRepos(try await run(SuwayomiQueries.extensionRepos))
+    }
+
+    /// Adds a repository link (kept once) and returns the server's list. Ask for `extensions(refresh: true)` after.
+    @discardableResult
+    public func addExtensionRepo(_ url: String) async throws -> [String] {
+        var repos = try await extensionRepos()
+        let link = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !repos.contains(link) { repos.append(link) }
+        return SuwayomiParse.extensionRepos(try await run(SuwayomiQueries.setExtensionRepos, ["repos": repos]))
+    }
+
     /// One GraphQL call; returns `data`. HTTP 401 means wrong or missing credentials; `errors` become their message.
     func run(_ query: String, _ variables: [String: Any] = [:]) async throws -> [String: Any] {
         guard let url = URL(string: graphQLURL) else { throw SuwayomiError.invalidAddress }

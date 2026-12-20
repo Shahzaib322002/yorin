@@ -13,7 +13,7 @@ public enum RepositoryLinkCheck {
     }
 
     public enum Kind: Equatable, Sendable {
-        /// Aniyomi anime extensions: Android code, which Yorin doesn't run.
+        /// Aniyomi anime extensions: Android code, which Yorin doesn't run on iOS.
         case aniyomi
         /// Mihon manga extensions: Android code, run on iOS through a Suwayomi server.
         case mihonManga
@@ -21,38 +21,45 @@ public enum RepositoryLinkCheck {
         case unusable
     }
 
-    /// What the address alone shows, before anything is fetched: an Aniyomi repository (an `index.pb` index, or a
-    /// code-hosting repository named after Aniyomi). Nil when the link has to be fetched to tell.
+    /// What the address alone shows, before anything is fetched: a code-hosting repository named after Aniyomi, or
+    /// Mihon's store index `index.pb` (`index_v2`, since Mihon 0.20.1; `contracts/fixtures/sources`, `apk`). Nil when
+    /// the link has to be fetched to tell.
     public static func kind(url: String) -> Kind? {
         guard let components = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
         }
         let path = components.path.lowercased()
-        if path.hasSuffix("/index.pb") || path == "index.pb" { return .aniyomi }
         let parts = path.split(separator: "/")
         // owner/repository[/…]: the repository's name says Aniyomi.
         if parts.count >= 2, parts[1].contains("aniyomi") { return .aniyomi }
+        if path.hasSuffix("/index.pb") || path == "index.pb" { return .mihonManga }
         return nil
     }
 
     /// Why a link couldn't be added, from its address and what it served (nil when nothing could be fetched).
+    /// Aniyomi only by its own signs (its name, an anime extension package); other APK repositories are Mihon's.
     public static func kind(url: String, body: Data?) -> Kind {
-        if let kind = kind(url: url) { return kind }
-        guard let body else { return .unusable }
-        // A gzip stream is a compressed protobuf index, which only Aniyomi publishes.
-        if body.starts(with: [0x1F, 0x8B]) { return .aniyomi }
-        guard let entries = try? JSONSerialization.jsonObject(with: body) as? [[String: Any]], !entries.isEmpty
-        else { return .unusable }
-        let packages = entries.compactMap { entry -> String? in
-            guard let pkg = entry["pkg"] as? String, entry["apk"] != nil else { return nil }
-            return (pkg + " " + (entry["apk"] as? String ?? "")).lowercased()
+        if kind(url: url) == .aniyomi { return .aniyomi }
+        guard let body else { return kind(url: url) ?? .unusable }
+        // A gzip stream is a compressed protobuf store index (index_v2).
+        if body.starts(with: [0x1F, 0x8B]) { return .mihonManga }
+        let text = String(decoding: body.prefix(1 << 20), as: UTF8.self).lowercased()
+        let anime = ["animeextension", "aniyomi", "animiru"].contains { text.contains($0) }
+        if let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            guard isMihonRepository(object) else { return kind(url: url) ?? .unusable }
+            return anime ? .aniyomi : .mihonManga
         }
-        guard !packages.isEmpty else { return .unusable }
-        if packages.contains(where: { $0.contains("animeextension") || $0.contains("aniyomi") || $0.contains("animiru") }) {
-            return .aniyomi
-        }
-        if packages.contains(where: { $0.hasPrefix("eu.kanade.tachiyomi.extension") }) { return .mihonManga }
-        return .unusable
+        guard let entries = try? JSONSerialization.jsonObject(with: body) as? [[String: Any]],
+              entries.contains(where: { $0["pkg"] is String && $0["apk"] != nil })
+        else { return kind(url: url) ?? .unusable }
+        return anime ? .aniyomi : .mihonManga
+    }
+
+    /// A Mihon `repo.json` (`index_v2`, or `meta` with a signing key) or a store index in JSON.
+    public static func isMihonRepository(_ object: [String: Any]) -> Bool {
+        if object["index_v2"] != nil { return true }
+        if let meta = object["meta"] as? [String: Any], meta["signingKeyFingerprint"] != nil { return true }
+        return object["signingKey"] != nil && (object["extensionList"] != nil || object["extensionListUrl"] != nil)
     }
 
     /// The message shown under the field.

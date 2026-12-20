@@ -45,6 +45,12 @@ JSON string. Unknown or malformed messages are ignored.
 | `annotations` | `items: [{id, kind: 'bookmark' or 'highlight', locator, color 0-3, text, note}]`: the chapter's bookmarks and highlights. A highlight's `locator.end` is `{block, offset}`. Every message replaces the list (send it after `open` and after every change). |
 | `toggleBookmark` | Bookmark the page on view, or remove the one it has (the reader answers `bookmark`). |
 | `closePopups` | Close the selection bar, a highlight's editor, a note box or a footnote popover. |
+| `continuous` | `on`: continuous scroll (scroll mode). `append` is only accepted while it is on. Turning it off keeps the first chapter. |
+| `append` | `html`, `chapter`, `baseUrl?`, `title?`, `kicker?`, `chapterIndex?`, `before?`: adds a chapter below the last one, under its own opening with rules around the kicker. The reader posts `chapterActive` (`chapter`) when the line a quarter down the screen moves into another chapter; the live chapter (locator, progress, selection, read aloud) is then that one. With `before: true` the chapter goes above the first one held and the scroll position stays put. A later `open` drops the appended chapters. |
+| `activateChapter` | `chapter`: scrolls to a chapter already held and makes it the active one (`chapterActive` answers); read aloud uses it to go on in place. |
+| `chrome` | `on`: the host's bars are shown; the running header and footer fade out. |
+| `hostSelection` | `on`: the host shows the selection actions (the system menu); the reader's own selection bar stays away. |
+| `highlightSelection` | `color?` (0..3): highlights the selection and clears it (answers `annotate`). |
 
 `open` also takes `kicker` (a small line above the chapter title: "Chapter 5") and `next: {title, detail?}` (scroll
 mode: a card at the end of the chapter, "Next: 6. Low Tide", whose click, and scrolling on past the end, post

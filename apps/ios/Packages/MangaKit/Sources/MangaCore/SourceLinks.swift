@@ -66,7 +66,7 @@ public enum SourceLinks {
         guard let components = URLComponents(string: text), let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https", let host = components.host, host.contains(".") || host == "localhost"
         else { return .unknown }
-        if RepositoryLinkCheck.kind(url: text) == .aniyomi {
+        if RepositoryLinkCheck.kind(url: text) != nil {
             return .unsupported
         }
         if let body = fetched?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty,
@@ -116,6 +116,9 @@ public enum SourceLinks {
     private static func detect(object: [String: Any]) -> SourceLinkKind? {
         if object["scrapers"] is [Any] {
             return .nuvioRepo
+        }
+        if RepositoryLinkCheck.isMihonRepository(object) {
+            return .unsupported
         }
         if object["pluginLists"] is [Any] {
             return .skystreamRepo

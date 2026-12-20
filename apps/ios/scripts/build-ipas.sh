@@ -10,6 +10,12 @@
 # Derived data is /tmp/dd-release-<scheme> (DD_PREFIX= to override). Yorin.ipa then has to pass
 # scripts/leak-guard.sh. The torrent library (TorrentCore, Rust) is built first, device slice only
 # (scripts/build-torrent-core.sh; needs cargo and the aarch64-apple-ios target).
+#
+# Every scheme links the extension runtime's VM (Extensions on this iPhone, beta; tools/ios-runtime/): the settings from
+# tools/ios-runtime/dev-build-settings.sh device --release, libraries from $YORIN_IOS_RUNTIME_DIR (tools/ios-runtime/
+# fetch.sh). java.home and the host jars are not in the IPA: the app downloads them (signed with the release key, whose
+# public half is in project.yml). Without the libraries the build fails, so a release can't silently lose the feature;
+# YORIN_IOS_RUNTIME=off builds without.
 set -euo pipefail
 
 ios="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +26,17 @@ schemes=("$@")
 [ ${#schemes[@]} -gt 0 ] || schemes=(YorinFriends Yorin)
 
 "$ios/scripts/build-torrent-core.sh" ios
+
+runtime=()
+if [ "${YORIN_IOS_RUNTIME:-on}" != off ]; then
+  while IFS= read -r line; do
+    [ -z "$line" ] || runtime+=("$line")
+  done < <("$ios/../../tools/ios-runtime/dev-build-settings.sh" device --release)
+  if [ ${#runtime[@]} -eq 0 ]; then
+    echo "extension runtime missing: run tools/ios-runtime/fetch.sh device (or YORIN_IOS_RUNTIME=off to build without it)" >&2
+    exit 1
+  fi
+fi
 
 cd "$ios"
 xcodegen=$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)
@@ -43,7 +60,7 @@ for scheme in "${schemes[@]}"; do
   echo "== $scheme -> $asset, $bundle.ipa"
   xcodebuild -project Tachiyomi.xcodeproj -scheme "$scheme" -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath "$dd" \
-    CODE_SIGNING_ALLOWED=NO ${overrides[@]+"${overrides[@]}"} build -quiet
+    CODE_SIGNING_ALLOWED=NO ${runtime[@]+"${runtime[@]}"} ${overrides[@]+"${overrides[@]}"} build -quiet
   stage="$(mktemp -d)"
   mkdir -p "$stage/Payload"
   cp -R "$dd/Build/Products/Release-iphoneos/$product" "$stage/Payload/"

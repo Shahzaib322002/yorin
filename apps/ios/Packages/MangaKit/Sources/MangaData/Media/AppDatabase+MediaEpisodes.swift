@@ -49,7 +49,10 @@ public extension AppDatabase {
             var byURL = Dictionary(stored.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
             let firstSync = stored.isEmpty
             var added = 0
-            for (order, incoming) in list.enumerated() {
+            // A source may list the same link twice (a movie's video repeated): keep the first, as Mihon does.
+            var seenURLs = Set<String>()
+            let unique = list.filter { seenURLs.insert($0.url).inserted }
+            for (order, incoming) in unique.enumerated() {
                 if var episode = byURL.removeValue(forKey: incoming.url) {
                     episode.name = incoming.name
                     episode.scanlator = incoming.scanlator

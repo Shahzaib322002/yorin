@@ -166,9 +166,12 @@ html, body { margin: 0; height: 100%; background: var(--nr-bg, #FBF8F1); }
 .nr-run-head { top: calc(var(--nr-margin-v, 24px) + 4px); }
 .nr-run-foot { bottom: calc(var(--nr-margin-v, 24px) + 4px); }
 /* Scroll mode: the same bar, over the text, fading into the page. */
-.nr[data-mode="scroll"] .nr-run { left: 0; right: 0; padding: 0 var(--nr-padx, 32px); opacity: .85; }
-.nr[data-mode="scroll"] .nr-run-head { top: 0; padding-top: 6px; padding-bottom: 10px; background: linear-gradient(to bottom, var(--nr-bg) 78%, transparent); }
-.nr[data-mode="scroll"] .nr-run-foot { bottom: 0; padding-bottom: 6px; padding-top: 10px; background: linear-gradient(to top, var(--nr-bg) 78%, transparent); }
+.nr[data-mode="scroll"] .nr-run { left: 0; right: 0; padding: 0 var(--nr-padx, 32px); }
+.nr[data-mode="scroll"] .nr-run-head { top: 0; padding-top: 6px; padding-bottom: 22px; background: linear-gradient(to bottom, var(--nr-bg) 70%, transparent); }
+.nr[data-mode="scroll"] .nr-run-foot { bottom: 0; padding-bottom: 6px; padding-top: 22px; background: linear-gradient(to top, var(--nr-bg) 70%, transparent); }
+/* The host's bars are up: the running header and footer step aside. */
+.nr-run { transition: opacity .15s; }
+.nr[data-chrome] .nr-run { opacity: 0; }
 
 /* A bookmark on this page: a ribbon at the top-right. */
 .nr-ribbon {
@@ -226,3 +229,17 @@ html, body { margin: 0; height: 100%; background: var(--nr-bg, #FBF8F1); }
 @media (prefers-reduced-motion: reduce) {
   .nr * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Continuous scroll: a chapter appended below the last one starts with rules around its kicker. */
+.nr-flow.nr-extra .nr-kicker { display: flex; align-items: center; gap: .9em; }
+.nr-flow.nr-extra .nr-kicker::before, .nr-flow.nr-extra .nr-kicker::after {
+  content: ''; flex: 1; height: 1px; background: var(--nr-muted); opacity: .4;
+}
+.nr-flow.nr-extra { margin-top: 3.2em; }
+.nr-flow.nr-extra > .nr-title, .nr-flow.nr-extra > .nr-open:first-child, .nr-flow.nr-extra > .nr-kicker:first-child { padding-top: 0; }
+.nr-flow.nr-extra > .nr-title > h1:first-child::before, .nr-flow.nr-extra > .nr-open:first-child::before {
+  content: ''; display: block; height: 1px; margin-bottom: 1.2em; background: var(--nr-muted); opacity: .4;
+}
+
+/* The divider's small line under a chapter's title. */
+.nr-detail { text-align: center; font-family: var(--nr-font); font-size: .68em; color: var(--nr-muted); margin: -1.2em 0 1.6em; text-indent: 0; }

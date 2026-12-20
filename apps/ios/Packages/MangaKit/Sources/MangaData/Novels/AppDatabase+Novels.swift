@@ -23,6 +23,24 @@ public struct LibraryNovel: Hashable, Sendable, FetchableRecord, Identifiable {
         novel.id ?? 0
     }
 
+    public init(
+        novel: NovelRecord,
+        unread: Int = 0,
+        readCount: Int = 0,
+        totalChapters: Int = 0,
+        categoryIDs: [Int64] = []
+    ) {
+        self.novel = novel
+        self.unread = unread
+        self.readCount = readCount
+        self.totalChapters = totalChapters
+        lastRead = 0
+        latestFetch = 0
+        self.categoryIDs = categoryIDs
+        newChapters = 0
+        progress = 0
+    }
+
     public init(row: Row) throws {
         novel = try NovelRecord(row: row)
         unread = row["unread"] ?? 0

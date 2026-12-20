@@ -18,6 +18,28 @@ public enum PlayerFullScreenPolicy {
         case flat
     }
 
+    /// What opening an episode does about full screen (Settings > Watching > Start in full screen).
+    public enum Opening: Equatable, Sendable {
+        /// The portrait watch page: the setting is off, or the window is already wide.
+        case watchPage
+        /// A phone turns sideways (the full screen button's rotation).
+        case rotate
+        /// An iPad fills the window it is in with the video, without turning.
+        case fillWindow
+    }
+
+    /// How a player opens. With the setting off it always opens on the watch page; on, a phone turns to landscape and
+    /// an
+    /// iPad fills its window (a window already wider than tall is full screen as it is). The next episode by autoplay
+    /// reuses the open player, so it keeps whatever state the viewer is in; leaving full screen shows the watch page.
+    public static func opening(startInFullScreen: Bool, phone: Bool, windowIsLandscape: Bool) -> Opening {
+        guard startInFullScreen else { return .watchPage }
+        if phone {
+            return windowIsLandscape ? .watchPage : .rotate
+        }
+        return windowIsLandscape ? .watchPage : .fillWindow
+    }
+
     /// Full screen asks for landscape, leaving it for portrait.
     public static func target(enteringFullScreen: Bool) -> Orientation {
         enteringFullScreen ? .landscape : .portrait

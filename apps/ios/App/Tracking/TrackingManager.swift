@@ -87,6 +87,8 @@ final class TrackingManager {
     let tv: TVTracking
     /// Hardcover, for books: a pasted API token.
     let hardcover = HardcoverTracker()
+    /// Novel Updates and NovelList, for novels: websites logged in on their own page.
+    let novelSites = NovelSiteTrackers()
     @ObservationIgnored private let tokenKey = "tracker.anilist.token"
     @ObservationIgnored let malTokenKey = "tracker.myanimelist.oauth"
     static let kitsuTokenKey = "tracker.kitsu.oauth"
@@ -125,6 +127,7 @@ final class TrackingManager {
         case .mangaUpdates: mangaUpdatesToken != nil
         case .trakt, .simkl: tv.isLoggedIn(tracker)
         case .hardcover: hardcover.isLoggedIn
+        case .novelUpdates, .novelList: novelSites.isLoggedIn(tracker)
         default: false
         }
     }
@@ -206,6 +209,10 @@ final class TrackingManager {
             tv.logOut(tracker)
         case .hardcover:
             hardcover.logOut()
+        case .novelUpdates, .novelList:
+            if let account = novelSites.account(tracker) {
+                Task { await account.logOut() }
+            }
         default:
             logOutOfPasswordTracker(tracker)
         }
@@ -216,7 +223,7 @@ final class TrackingManager {
     /// The tracker's score choices, J2K's `getScoreList`.
     func scoreChoices(for tracker: TrackerID) -> [String] {
         switch tracker {
-        case .myAnimeList, .trakt, .simkl, .hardcover: (0 ... 10).map(String.init)
+        case .myAnimeList, .trakt, .simkl, .hardcover, .novelList: (0 ... 10).map(String.init)
         case .kitsu: KitsuStatus.scoreChoices
         case .mangaUpdates: MangaUpdatesStatus.scoreChoices
         default: aniListScoreFormat.choices
@@ -225,7 +232,7 @@ final class TrackingManager {
 
     func scoreIndex(_ score: Double, tracker: TrackerID) -> Int {
         switch tracker {
-        case .myAnimeList, .trakt, .simkl, .hardcover: min(max(Int(score), 0), 10)
+        case .myAnimeList, .trakt, .simkl, .hardcover, .novelList: min(max(Int(score), 0), 10)
         case .kitsu: KitsuStatus.index(forScore: score)
         case .mangaUpdates: MangaUpdatesStatus.index(forScore: score)
         default: aniListScoreFormat.index(forScore: score)
@@ -234,7 +241,7 @@ final class TrackingManager {
 
     func score(forIndex index: Int, tracker: TrackerID) -> Double {
         switch tracker {
-        case .myAnimeList, .trakt, .simkl, .hardcover: Double(index)
+        case .myAnimeList, .trakt, .simkl, .hardcover, .novelList: Double(index)
         case .kitsu: KitsuStatus.score(forIndex: index)
         case .mangaUpdates: MangaUpdatesStatus.score(forIndex: index)
         default: aniListScoreFormat.score(forIndex: index)

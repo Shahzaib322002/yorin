@@ -108,3 +108,22 @@ struct LibraryStatsSummaryTests {
         #expect(abs(summary.readFraction - 13.0 / 25.0) < 0.0001)
     }
 }
+
+/// Downloaded pages are named by their place in the chapter, so sorting the folder keeps the reading order.
+struct DownloadPageNameTests {
+    private let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
+
+    @Test func namesFollowThePlaceInTheChapter() {
+        let names = (0 ..< 12).map { DownloadManager.pageFileName(position: $0, of: 12, data: jpeg) }
+        #expect(names.first == "001.jpg")
+        #expect(names.last == "012.jpg")
+        #expect(names.sorted() == names)
+    }
+
+    @Test func longChaptersGetMoreDigitsAndStillSort() {
+        let names = (0 ..< 1200).map { DownloadManager.pageFileName(position: $0, of: 1200, data: jpeg) }
+        #expect(names[999] == "1000.jpg")
+        #expect(names[8] == "0009.jpg")
+        #expect(names.sorted() == names)
+    }
+}

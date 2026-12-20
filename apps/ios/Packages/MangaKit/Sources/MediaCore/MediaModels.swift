@@ -14,7 +14,8 @@ public enum StreamContainer: String, Sendable, Codable, CaseIterable {
         let last = path.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         if let dot = last.lastIndex(of: ".") {
             switch last[last.index(after: dot)...] {
-            case "m3u8", "m3u": return .hls
+            // A DASH manifest is served to the players as HLS (`DashManifest`).
+            case "m3u8", "m3u", "mpd": return .hls
             case "mp4", "m4v", "mov": return .mp4
             case "mkv": return .mkv
             default: break

@@ -82,6 +82,31 @@ export type HostMessage =
   /** Toggle the bookmark of the page on view: the reader answers with `bookmark` (add or remove). */
   | { type: 'toggleBookmark' }
   | { type: 'closePopups' }
+  /** Continuous scroll (scroll mode only): `append` adds chapters below the open one; the reader posts `chapterActive` as the reading line crosses into one. */
+  | { type: 'continuous'; on: boolean }
+  | {
+      type: 'append';
+      html: string;
+      baseUrl?: string;
+      chapter: ChapterId;
+      title?: string;
+      kicker?: string;
+      chapterIndex?: number;
+      /** A small line under the chapter's title in the divider ("about 9 min"). */
+      detail?: string;
+      /** Put the chapter above the first one held instead of below the last, keeping what is on screen where it is. */
+      before?: boolean;
+    }
+  /** Scroll to a chapter already held (appended) and make it the active one: `chapterActive` answers. */
+  | { type: 'activateChapter'; chapter: ChapterId }
+  /** The host's bars are shown: the running header and footer fade out so nothing reads through them. */
+  | { type: 'chrome'; on: boolean }
+  /** The host draws the selection actions itself (the system menu): the reader's own bar stays away. */
+  | { type: 'hostSelection'; on: boolean }
+  /** Highlight the current selection (colour 0..3) and clear it; answers `annotate`. */
+  | { type: 'highlightSelection'; color?: number }
+  /** "Read aloud from here" on the current selection: answers `readAloudHere`, as the reader's own bar does. */
+  | { type: 'readAloudSelection' }
   | ({ type: 'tts' } & TtsAction);
 
 export type ReaderMessage =
@@ -108,7 +133,11 @@ export type ReaderMessage =
       wordsPerPage: number;
     }
   | { type: 'chapterEnd'; chapter: ChapterId }
+  /** Continuous scroll: the view is close to the end of the last chapter it holds (`chapter`); answer with `append`. */
+  | { type: 'nearEnd'; chapter: ChapterId }
   | { type: 'chapterStart'; chapter: ChapterId }
+  /** Continuous scroll: the reading line moved into this (already appended) chapter. */
+  | { type: 'chapterActive'; chapter: ChapterId }
   | { type: 'tapCentre' }
   | { type: 'linkTapped'; href: string; external: boolean; chapter: ChapterId }
   | { type: 'ttsSentences'; chapter: ChapterId; sentences: SentenceOut[]; start: number }
@@ -162,7 +191,7 @@ export function postToHost(msg: ReaderMessage, win: Window = window): void {
   win.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: msg }));
 }
 
-const TYPES = new Set(['open', 'settings', 'goto', 'next', 'prev', 'tts', 'search', 'searchStep', 'annotations', 'toggleBookmark', 'closePopups']);
+const TYPES = new Set(['open', 'settings', 'goto', 'next', 'prev', 'tts', 'search', 'searchStep', 'annotations', 'toggleBookmark', 'closePopups', 'continuous', 'append', 'hostSelection', 'highlightSelection', 'activateChapter', 'chrome', 'readAloudSelection']);
 const TTS_ACTIONS = new Set(['sentences', 'speakFrom', 'highlight', 'pause', 'resume', 'stop', 'voices']);
 
 /** Parse and shape-check an incoming host message; null when it is not one. */
@@ -179,6 +208,9 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
   const o = m as Record<string, unknown>;
   if (typeof o.type !== 'string' || !TYPES.has(o.type)) return null;
   if (o.type === 'open' && (typeof o.html !== 'string' || (typeof o.chapter !== 'number' && typeof o.chapter !== 'string'))) return null;
+  if (o.type === 'activateChapter' && typeof o.chapter !== 'number' && typeof o.chapter !== 'string') return null;
+  if (o.type === 'append' && (typeof o.html !== 'string' || (typeof o.chapter !== 'number' && typeof o.chapter !== 'string'))) return null;
+  if ((o.type === 'continuous' || o.type === 'hostSelection' || o.type === 'chrome') && typeof o.on !== 'boolean') return null;
   if (o.type === 'tts' && (typeof o.action !== 'string' || !TTS_ACTIONS.has(o.action))) return null;
   if (o.type === 'tts' && o.action === 'highlight' && o.id !== null && typeof o.id !== 'number') return null;
   if (o.type === 'search' && typeof o.query !== 'string') return null;

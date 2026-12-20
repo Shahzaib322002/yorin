@@ -7,15 +7,21 @@ struct RepositoryLinkCheckTests {
         Data(text.utf8)
     }
 
-    @Test func protobufIndexIsAniyomiFromTheAddress() {
-        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/owner/extensions/raw/repo/index.pb") == .aniyomi)
+    @Test func protobufIndexIsMihonFromTheAddress() {
+        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/owner/extensions/raw/repo/index.pb") == .mihonManga)
         #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/owner/aniyomi-extensions") == .aniyomi)
+        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/owner/aniyomi-extensions/raw/main/index.pb") == .aniyomi)
         #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/owner/manga/index.min.json") == nil)
     }
 
-    @Test func gzipBodyIsAniyomi() {
+    @Test func gzipBodyIsMihonsStoreIndex() {
         let body = Data([0x1F, 0x8B, 0x08, 0x00])
-        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/repo/index", body: body) == .aniyomi)
+        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/repo/index", body: body) == .mihonManga)
+    }
+
+    @Test func repoJsonWithIndexV2IsMihon() {
+        let json = #"{"index_v2":"https://example.invalid/repo/index.pb","meta":{"name":"E","website":"https://example.invalid","signingKeyFingerprint":"00"}}"#
+        #expect(RepositoryLinkCheck.kind(url: "https://example.invalid/repo/repo.json", body: data(json)) == .mihonManga)
     }
 
     @Test func animeExtensionIndexIsAniyomi() {

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>YorinRuntimeManifestURL</key>
+	<string>$(YORIN_RUNTIME_MANIFEST_URL)</string>
+	<key>YorinRuntimePublicKey</key>
+	<string>$(YORIN_RUNTIME_PUBLIC_KEY)</string>
 	<!-- The Friends build's Info.plist (YorinFriends): App/Info.plist plus the Friends keys
 	     below. Keep the rest identical to App/Info.plist; scripts/leak-guard.sh checks it. -->
 	<!-- Sources serve pages and covers over plain HTTP, as on Android; this is a personal sideloaded app. -->
@@ -99,9 +103,13 @@
 	</array>
 	<!-- Screenshots and share cards from the reader and the details page can be saved to Photos. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the code on your TV to send your library to it, or on another device to approve its Yorin sign-in.</string>
+	<string>Scan the code on your TV to send your library to it, on a Yorin server to connect to it, or on another device to approve its Yorin sign-in.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_yorin._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Watch from your media server or shared folders and send your library to Yorin on a TV on this network.</string>
+	<string>Watch from your media server or shared folders, connect a Yorin server, and send your library to Yorin on a TV on this network.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save screenshots and share cards to your photo library.</string>
 	<!-- Handoff between devices (and between the two builds): see `Handoff`. -->
@@ -152,6 +160,16 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>$(YORIN_URL_SCHEME)</string>
+			</array>
+		</dict>
+		<!-- Discord's sign-in comes back as discord-<application id>:/authorize/callback (docs/discord-presence.md).
+		     Registered in every build; only the one that links the Discord SDK handles it. -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.yorin.discord</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>discord-1577687117272711278</string>
 			</array>
 		</dict>
 	</array>

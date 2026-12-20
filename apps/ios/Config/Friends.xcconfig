@@ -18,3 +18,6 @@ FRIENDS_SUPABASE_KEY =
 
 // The Yorin account backend (both targets; not the League).
 #include "Account.xcconfig"
+
+// The Discord Social SDK when it is on this machine (scripts/discord-sdk.sh; empty without it).
+#include? "Discord.local.xcconfig"

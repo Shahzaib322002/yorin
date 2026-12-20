@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import MediaCore
 import MediaRuntime
 import Testing
 @testable import Tachiyomi
@@ -355,10 +356,10 @@ struct MediaCategoryToolsTests {
         var recent = MediaLibraryItem(id: 2, title: "alpha", lastSeen: 50)
         recent.dateAdded = 9
         let items = [old, recent]
-        #expect(MediaLibrarySort.title.sorted(items, reversed: false).map(\.id) == [2, 1])
-        #expect(MediaLibrarySort.title.sorted(items, reversed: true).map(\.id) == [1, 2])
-        #expect(MediaLibrarySort.lastWatched.sorted(items, reversed: false).map(\.id) == [1, 2])
-        #expect(MediaLibrarySort.dateAdded.sorted(items, reversed: false).map(\.id) == [2, 1])
-        #expect(MediaLibrarySort.newEpisodes.sorted(items, reversed: false).map(\.id) == [1, 2])
+        #expect(MediaLibrarySort.title.sorted(items, reversed: false) { $0.sortFields }.map(\.id) == [2, 1])
+        #expect(MediaLibrarySort.title.sorted(items, reversed: true) { $0.sortFields }.map(\.id) == [1, 2])
+        #expect(MediaLibrarySort.lastWatched.sorted(items, reversed: false) { $0.sortFields }.map(\.id) == [1, 2])
+        #expect(MediaLibrarySort.dateAdded.sorted(items, reversed: false) { $0.sortFields }.map(\.id) == [2, 1])
+        #expect(MediaLibrarySort.newEpisodes.sorted(items, reversed: false) { $0.sortFields }.map(\.id) == [1, 2])
     }
 }

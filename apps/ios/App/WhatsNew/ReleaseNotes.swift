@@ -39,6 +39,9 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            discordNovels2026,
+            iphoneExtensions2026,
+            yorinServer2026,
             removeServers2026,
             browseSources2026,
             chapterSelection2026,
@@ -624,9 +627,136 @@ extension ReleaseNotes {
 }
 
 extension ReleaseNotes {
+    /// 0.22.25: Discord status in the release app, novel trackers, extensions on this iPhone update themselves.
+    private static var discordNovels2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-discord-novel-sites",
+            version: "0.22.25",
+            title: "Discord status and novel trackers",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "person.crop.circle.badge.checkmark",
+                    color: .indigo,
+                    title: "Discord status",
+                    detail: "Show what you watch or read on your Discord profile. "
+                        + "Turn it on in Settings \u{203A} Discord; it now works in the release app."
+                ),
+                Highlight(
+                    systemImage: "books.vertical.fill",
+                    color: .orange,
+                    title: "Novel Updates and NovelList",
+                    detail: "Track your novels on both. Sign in under Settings \u{203A} Tracking \u{203A} Novel sites."
+                ),
+                Highlight(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    color: .blue,
+                    title: "The extension engine updates itself",
+                    detail: "The engine that runs extensions on this iPhone updates at launch, and the app tells "
+                        + "you once. Your extensions and repositories are kept."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
     /// 0.22.17: customizable title pages, the other title under the name, three lines of description.
     /// 0.22.18: the chapter selection bar gives feedback.
     /// 0.22.20: remove a server from Settings › Sources.
+    private static var iphoneExtensions2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-iphone-extensions",
+            version: "0.22.24",
+            title: "Extensions on this iPhone",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "iphone",
+                    color: .indigo,
+                    title: "Extensions on this iPhone (beta)",
+                    detail: "Mihon manga extensions now run on the iPhone itself, without a server. "
+                        + "Turn on Run extensions on this iPhone in Settings \u{203A} Sources \u{203A} Manga, "
+                        + "then add a Mihon repository there. Some extensions may not work yet."
+                ),
+                Highlight(
+                    systemImage: "checkmark.shield.fill",
+                    color: .green,
+                    title: "Checked before it runs",
+                    detail: "The app downloads the extension runtime once, about 42 MB, "
+                        + "and checks it against Yorin's signature before using it."
+                ),
+                Highlight(
+                    systemImage: "play.rectangle.on.rectangle.fill",
+                    color: .orange,
+                    title: "CloudStream on this iPhone (beta)",
+                    detail: "Add a CloudStream repository in Browse and install its extensions right there. "
+                        + "They run on this iPhone, no computer needed."
+                ),
+                Highlight(
+                    systemImage: "book.fill",
+                    color: .pink,
+                    title: "A redesigned book reader",
+                    detail: "The book reader now works like the manga reader, with Continuous mode, auto-scroll, "
+                        + "text selection with Highlight, and a read-aloud panel with a sleep timer."
+                ),
+                Highlight(
+                    systemImage: "arrow.down.circle.fill",
+                    color: .blue,
+                    title: "Downloads keep the page order",
+                    detail: "With some sources, downloaded chapters had their pages mixed up. "
+                        + "Download those chapters again to fix them."
+                ),
+            ]
+        )
+    }
+
+    private static var yorinServer2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-yorin-server",
+            version: "0.22.23",
+            title: "Yorin Server and Stremio",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "server.rack",
+                    color: .blue,
+                    title: "Connect to a Yorin Server",
+                    detail: "Use Mihon, Aniyomi and CloudStream extensions through a server someone runs. "
+                        + "Repository links you paste are offered to it."
+                ),
+                Highlight(
+                    systemImage: "square.and.arrow.down",
+                    color: .purple,
+                    title: "Import from Stremio",
+                    detail: "Bring your library, progress and add-ons over with a link code. "
+                        + "You see what will be added first."
+                ),
+                Highlight(
+                    systemImage: "square.grid.2x2.fill",
+                    color: .orange,
+                    title: "Your library, your way",
+                    detail: "Anime and Movies & TV get the Display options Manga has: grids, list, items per row "
+                        + "and badges. Start in full screen in Settings \u{203A} Watching opens episodes sideways."
+                ),
+                Highlight(
+                    systemImage: "person.2.fill",
+                    color: .pink,
+                    title: "Contributors",
+                    detail: "Settings \u{203A} About thanks the people who wrote code for Yorin or gave it an idea, "
+                        + "including Least Magician for the Discord idea."
+                ),
+                Highlight(
+                    systemImage: "wrench.and.screwdriver.fill",
+                    color: .green,
+                    title: "Fixes",
+                    detail: "View all on lists such as Discover opens titles the way Search does, "
+                        + "and the long-press menu on a reader page is readable in every theme."
+                ),
+            ]
+        )
+    }
+
     private static var removeServers2026: ReleaseNotes {
         ReleaseNotes(
             id: "2026-12-remove-servers",

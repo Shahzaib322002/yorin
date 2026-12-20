@@ -1,0 +1,6 @@
+// The plain Yorin targets' configuration (iOS): the optional secrets in Plain.xcconfig, plus the Discord Social SDK
+// when it is on this machine (scripts/discord-sdk.sh writes the git-ignored Discord.local.xcconfig; empty without it).
+// Apple TV keeps using Plain.xcconfig alone.
+
+#include "Plain.xcconfig"
+#include? "Discord.local.xcconfig"

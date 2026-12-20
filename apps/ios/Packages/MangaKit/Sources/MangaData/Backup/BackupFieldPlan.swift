@@ -41,6 +41,9 @@ public enum BackupFieldPlan {
         public static let novelSources = 7703
         /// `BackupQueueEntry`: the Binge queue in order, with each series' chapters a day.
         public static let queue = 7704
+        /// CloudStream repositories with their installed extensions: Android only (it runs the CloudStream
+        /// add-on). Skipped on read and never written here, like Mihon's extension repos (106).
+        public static let cloudStreamRepos = 7705
     }
 
     /// `BackupAnime` (Aniyomi). 501 is "broken, do not use" in Aniyomi and never appears.

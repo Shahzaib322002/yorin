@@ -6,13 +6,29 @@ struct SettingsIcon: View {
     let color: Color
     var size: CGFloat = 29
 
+    /// `asset:<name>` draws a template image from the asset catalogue (a brand mark such as Discord's), anything
+    /// else an SF Symbol.
+    static let assetPrefix = "asset:"
+
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: size * 0.55, weight: .semibold))
+        icon
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var icon: some View {
+        if systemImage.hasPrefix(Self.assetPrefix) {
+            Image(String(systemImage.dropFirst(Self.assetPrefix.count)))
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size * 0.62, height: size * 0.62)
+        } else {
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.55, weight: .semibold))
+        }
     }
 }
 

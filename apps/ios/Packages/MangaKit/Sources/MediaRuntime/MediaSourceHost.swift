@@ -24,7 +24,8 @@ public actor MediaSourceHost {
     /// What `describe()` reported at load: format, info, declared settings, methods.
     public nonisolated let description: MediaSourceDescription
     public nonisolated let configuration: Configuration
-    private let context: MediaJSContext
+    private let context: MediaJSContext?
+    private let native: (any MediaNativeBackend)?
     private var settings: [String: JSONValue]
 
     /// Loads `script` in a new context: bridge, prelude, script, registration.
@@ -49,13 +50,29 @@ public actor MediaSourceHost {
         )
         self.scriptID = scriptID
         self.context = context
+        native = nil
         self.settings = settings
         self.configuration = configuration
         description = context.description
     }
 
+    /// A source that is not a script: a native backend answers the same calls (Aniyomi extensions on this iPhone).
+    public init(
+        native: any MediaNativeBackend,
+        scriptID: String,
+        description: MediaSourceDescription,
+        configuration: Configuration = Configuration()
+    ) {
+        self.scriptID = scriptID
+        self.description = description
+        self.configuration = configuration
+        context = nil
+        self.native = native
+        settings = [:]
+    }
+
     deinit {
-        context.dispose()
+        context?.dispose()
     }
 
     // MARK: Calls
@@ -117,7 +134,7 @@ public actor MediaSourceHost {
     /// Replaces the script's `__settings` with `values` (the whole object, as the contract asks).
     public func updateSettings(_ values: [String: JSONValue]) async {
         settings = values
-        await context.setSettings(values)
+        await context?.setSettings(values)
     }
 
     // MARK: Raw calls
@@ -126,7 +143,19 @@ public actor MediaSourceHost {
     public func invoke(_ method: String, _ arguments: [JSONValue], timeout: Duration? = nil) async throws -> JSONValue {
         let limit = timeout ?? configuration.callTimeout
         let argumentsJSON = JSONValue.array(arguments).jsonString
-        let context = context
+        if let native {
+            return try await withThrowingTaskGroup(of: JSONValue.self) { group in
+                group.addTask { try await native.invoke(method, arguments) }
+                group.addTask {
+                    try await Task.sleep(for: limit)
+                    throw MediaRuntimeError.timeout(method: method, seconds: Self.seconds(limit))
+                }
+                defer { group.cancelAll() }
+                guard let first = try await group.next() else { throw CancellationError() }
+                return first
+            }
+        }
+        guard let context else { throw CancellationError() }
         let json = try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask { try await context.invoke(method, argumentsJSON: argumentsJSON) }
             group.addTask {
@@ -157,4 +186,10 @@ public actor MediaSourceHost {
         let parts = duration.components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
+}
+
+/// What answers a media source's calls when it is not a script: the same methods and result shapes as a script's
+/// (`getHome`, `getHomePage`, `search`, `getDetail`, `getEpisodes`, `getVideoSources`, `getSettings`).
+public protocol MediaNativeBackend: Sendable {
+    func invoke(_ method: String, _ arguments: [JSONValue]) async throws -> JSONValue
 }

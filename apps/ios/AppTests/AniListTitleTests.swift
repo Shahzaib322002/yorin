@@ -85,3 +85,22 @@ struct AniListTitleTests {
         #expect(WatchChoice.sourceID(WatchChoice.addons) == nil)
     }
 }
+
+/// Every list opens a catalog title the way Search does: the AniList-backed detail, never a matcher that can come back
+/// empty.
+struct CatalogOpenRouteTests {
+    @Test func everyListOpensTheSameDetailRoute() {
+        // Rows, See all, schedule and recommendations hand over the same media, with or without the extras a
+        // particular AniList query happens to return.
+        let full = CatalogMedia(id: 154_587, idMal: 52991, romaji: "Sousou no Frieren", english: "Frieren")
+        let bare = CatalogMedia(id: 154_587, romaji: "Sousou no Frieren", english: "Frieren")
+        #expect(AniListTitle.route(full, english: false) == AniListTitle.route(bare, english: false))
+        guard case let .mediaDetail(target) = AniListTitle.route(full, english: true) else {
+            Issue.record("not the title detail")
+            return
+        }
+        #expect(target.sourceID == MediaRecord.anilistSourceID)
+        #expect(target.url == "anime/154587")
+        #expect(target.title == "Frieren")
+    }
+}

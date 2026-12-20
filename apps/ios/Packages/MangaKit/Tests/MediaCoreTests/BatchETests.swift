@@ -55,6 +55,28 @@ struct EpisodeBulkDownloadTests {
 }
 
 struct PlayerFullScreenPolicyTests {
+    @Test func startInFullScreenOffAlwaysOpensTheWatchPage() {
+        for phone in [true, false] {
+            for landscape in [true, false] {
+                #expect(PlayerFullScreenPolicy.opening(
+                    startInFullScreen: false, phone: phone, windowIsLandscape: landscape
+                ) == .watchPage)
+            }
+        }
+    }
+
+    @Test func startInFullScreenTurnsAPhoneAndFillsAnIPadWindow() {
+        #expect(PlayerFullScreenPolicy
+            .opening(startInFullScreen: true, phone: true, windowIsLandscape: false) == .rotate)
+        #expect(PlayerFullScreenPolicy
+            .opening(startInFullScreen: true, phone: false, windowIsLandscape: false) == .fillWindow)
+        // Already wide: nothing to do, the player lays out full screen.
+        #expect(PlayerFullScreenPolicy
+            .opening(startInFullScreen: true, phone: true, windowIsLandscape: true) == .watchPage)
+        #expect(PlayerFullScreenPolicy
+            .opening(startInFullScreen: true, phone: false, windowIsLandscape: true) == .watchPage)
+    }
+
     @Test func entersLandscapeAndLeavesToPortrait() {
         #expect(PlayerFullScreenPolicy.target(enteringFullScreen: true) == .landscape)
         #expect(PlayerFullScreenPolicy.target(enteringFullScreen: false) == .portrait)
@@ -187,7 +209,7 @@ struct PlayPressTests {
     }
 
     @Test func pluginsRankAfterAddons() {
-        let plugins: Set<String> = ["Nuvio A", "SkyStream B"]
+        let plugins: Set = ["Nuvio A", "SkyStream B"]
         let list = ["Nuvio A", "Seeder", "SkyStream B", "Comet", "Seeder"].map(Self.stream)
         #expect(PluginStreamOrder.pluginsLast(list, plugins: plugins).map(\.label) == [
             "Seeder", "Comet", "Seeder", "Nuvio A", "SkyStream B",
@@ -199,7 +221,7 @@ struct PlayPressTests {
     }
 
     @Test func playWaitsForAddonsWhileOnlyPluginsAnswered() {
-        let plugins: Set<String> = ["Nuvio A"]
+        let plugins: Set = ["Nuvio A"]
         let pluginOnly = [Self.stream("Nuvio A")]
         #expect(PluginStreamOrder.waitsForOthers(playable: pluginOnly, plugins: plugins, othersSearching: true))
         #expect(PluginStreamOrder.waitsForOthers(playable: [], plugins: plugins, othersSearching: true))

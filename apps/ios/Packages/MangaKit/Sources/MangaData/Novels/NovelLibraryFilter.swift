@@ -75,3 +75,48 @@ public struct NovelLibraryFilter: Equatable, Sendable {
         }
     }
 }
+
+/// Which novels a library update (or one category's update) refreshes: the ones with a plugin source, that is web and
+/// light novels. Books, imported files and tracker imports have nothing to fetch.
+public enum NovelLibraryUpdate {
+    /// `categoryID` nil: the whole library. `trackerSourceID` is the source of novels imported from a tracker.
+    public static func candidates(
+        in items: [LibraryNovel],
+        categoryID: Int64? = nil,
+        trackerSourceID: Int64
+    ) -> [NovelRecord] {
+        items.filter { item in
+            if let categoryID, !item.categoryIDs.contains(categoryID) {
+                return false
+            }
+            return item.novel.filePath == nil && item.novel.sourceID != trackerSourceID
+                && (item.novel.kind == .web || item.novel.kind == .light)
+        }.map(\.novel)
+    }
+
+    /// "5 new chapters in 2 novels", "Nothing new", with the failures counted: the line the library shows when done.
+    public static func summary(newChapters: [Int], failed: Int) -> String {
+        let fresh = newChapters.filter { $0 > 0 }
+        var line = fresh.isEmpty ? "Nothing new" : "\(fresh.reduce(0, +)) new "
+            + "\(fresh.reduce(0, +) == 1 ? "chapter" : "chapters") in \(fresh.count) "
+            + "\(fresh.count == 1 ? "novel" : "novels")"
+        if failed > 0 {
+            line += " \u{B7} \(failed) couldn't update"
+        }
+        return line
+    }
+
+    /// A random novel to open: one that is started and not finished first, then unread ones, then any. `random` picks
+    /// an index below its argument (injectable for tests).
+    public static func surprise(
+        in items: [LibraryNovel],
+        random: (Int) -> Int = { Int.random(in: 0 ..< $0) }
+    ) -> LibraryNovel? {
+        let started = items.filter { $0.readCount > 0 && $0.unread > 0 }
+        let unread = items.filter { $0.unread > 0 }
+        for pool in [started, unread, items] where !pool.isEmpty {
+            return pool[min(pool.count - 1, max(0, random(pool.count)))]
+        }
+        return nil
+    }
+}

@@ -117,6 +117,19 @@ struct SetupMirrorTests {
         #expect(row.updatedAt == 3000)
     }
 
+    /// Applying a tombstone marks the row done and no longer held (it used to crash with a Swift exclusivity
+    /// conflict on every sync that removed something).
+    @Test func recordingARemovalMarksItDone() async throws {
+        let mirror = SetupMirror(url: nil)
+        await mirror.collect(SetupCollection(items: [item(extKey, extData)]), now: 1000)
+        await mirror.recordRemoved(key: extKey)
+        let entry = try #require(await mirror.entries[extKey])
+        #expect(entry.held == false)
+        #expect(entry.status == .done)
+        #expect(entry.appliedAt == entry.row.updatedAt)
+        await mirror.recordRemoved(key: "missing")
+    }
+
     @Test func anItemThisDeviceNeverHadIsNeverTombstoned() async {
         let mirror = SetupMirror(url: nil)
         let row = SetupRow(key: extKey, data: extData, updatedAt: 1000)

@@ -284,9 +284,13 @@ public actor SetupMirror {
 
     /// A row's tombstone applied here: the device no longer holds it.
     public func recordRemoved(key: String) {
-        snapshot.entries[key]?.held = false
-        snapshot.entries[key]?.status = .done
-        snapshot.entries[key]?.appliedAt = snapshot.entries[key]?.row.updatedAt
+        // One read, then one write: `entries[key]?.x = entries[key]?.y` reads `snapshot` while it is being
+        // modified, which Swift stops with an exclusivity crash.
+        guard var entry = snapshot.entries[key] else { return }
+        entry.held = false
+        entry.status = .done
+        entry.appliedAt = entry.row.updatedAt
+        snapshot.entries[key] = entry
     }
 
     public func markNoticed() {
