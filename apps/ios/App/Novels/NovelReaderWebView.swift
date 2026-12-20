@@ -109,22 +109,49 @@ final class NovelSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
-/// Reader to host messages, and the way back: `window.novelReader.receive(json)`.
-@MainActor
-/// The reader draws its own selection bar (colours, note, copy); the system edit menu would sit on top of it. Its
-/// items are removed, so it does not show, while the selection itself (handles, drag to extend) keeps working.
+/// The web view. Its system text menu (Copy, Look Up, Translate, Share, Select All) stays, with "Highlight" first.
 final class NovelReaderWKWebView: WKWebView {
+    var onHighlight: (() -> Void)?
+    var onReadAloud: (() -> Void)?
+
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
-        for id: UIMenu.Identifier in [.standardEdit, .lookup, .share, .learn, .replace, .format, .speech, .spelling] {
-            builder.remove(menu: id)
-        }
+        guard builder.system == .context else { return }
+        builder.insertChild(
+            Self.selectionMenu(
+                highlight: { [weak self] in self?.onHighlight?() },
+                readAloud: { [weak self] in self?.onReadAloud?() }
+            ),
+            atStartOfMenu: .standardEdit
+        )
+    }
+
+    /// The items the reader adds to the system's text menu, above Copy, Look Up, Translate, Share and Select All.
+    static func selectionMenu(highlight: @escaping () -> Void, readAloud: @escaping () -> Void) -> UIMenu {
+        UIMenu(options: .displayInline, children: [
+            UIAction(title: String(localized: "Highlight"), image: UIImage(systemName: "highlighter")) { _ in
+                highlight()
+            },
+            UIAction(
+                title: String(localized: "Read aloud from here"),
+                image: UIImage(systemName: "speaker.wave.2")
+            ) { _ in readAloud() },
+        ])
     }
 }
 
+/// Reader to host messages, and the way back: `window.novelReader.receive(json)`.
+@MainActor
 final class NovelReaderBridge {
     fileprivate weak var webView: WKWebView?
     var onMessage: (([String: Any]) -> Void)?
+
+    #if DEBUG
+        /// Screenshots: runs a script in the page.
+        func evaluate(_ script: String) {
+            webView?.evaluateJavaScript(script, completionHandler: nil)
+        }
+    #endif
 
     func send(_ message: [String: Any]) {
         guard let webView, JSONSerialization.isValidJSONObject(message),
@@ -143,6 +170,8 @@ struct NovelWebView: UIViewRepresentable {
     let book: EpubBook?
     let novelID: Int64
     let background: Color
+    var onHighlight: () -> Void = {}
+    var onReadAloud: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(bridge: bridge)
@@ -157,6 +186,8 @@ struct NovelWebView: UIViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "novel")
         configuration.allowsInlineMediaPlayback = true
         let view = NovelReaderWKWebView(frame: .zero, configuration: configuration)
+        view.onHighlight = onHighlight
+        view.onReadAloud = onReadAloud
         view.isOpaque = false
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -171,6 +202,8 @@ struct NovelWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context _: Context) {
+        (view as? NovelReaderWKWebView)?.onHighlight = onHighlight
+        (view as? NovelReaderWKWebView)?.onReadAloud = onReadAloud
         let color = UIColor(background)
         view.backgroundColor = color
         view.scrollView.backgroundColor = color

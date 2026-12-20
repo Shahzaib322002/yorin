@@ -1,5 +1,6 @@
 // swiftlint:disable file_length type_body_length function_body_length
 import MangaCore
+import SourceRuntime
 import SwiftUI
 
 /// Browse › Sources: the installed sources of one mode (search and view options, the updates strip, Last used,
@@ -19,9 +20,11 @@ struct BrowseSourcesView: View {
     @State private var showingOptions = false
     @State private var addRequest: AddRequest?
     @State private var detail: SourceListItem?
+    @State private var uninstalling: SourceItem?
     @State private var pendingUnverified: AvailableItem?
     @State private var editingServer: BookServer?
     @State private var removingServer: ServerRemovalTarget?
+    @State private var removingRepo: CloudStreamRepoTarget?
     @AppStorage(BrowseSourcesKeys.lastUsed) private var showLastUsed = true
     @AppStorage(BrowseSourcesKeys.pinned) private var showPinned = true
     @AppStorage(BrowseSourcesKeys.groupByLanguage) private var groupByLanguage = true
@@ -64,8 +67,15 @@ struct BrowseSourcesView: View {
         case .manga:
             app.sources.map(SourceItem.init)
         case .anime, .moviesTV:
-            app.media.sources(for: kind).map {
-                SourceItem(id: $0.id, name: $0.name, lang: $0.lang, supportsLatest: false, iconURL: $0.iconURL)
+            app.media.sources(for: kind).map { source in
+                // An Aniyomi extension on this iPhone lists its language and kind like a Mihon one, and has Latest.
+                let onDevice = app.localExtensions.sourceIDs.contains(source.id)
+                return SourceItem(
+                    id: source.id, name: source.name, lang: source.lang,
+                    supportsLatest: onDevice && app.localExtensions.supportsLatest(sourceID: source.id),
+                    iconURL: source.iconURL,
+                    runtime: onDevice ? "Aniyomi on this iPhone" : nil
+                )
             }
         case .novels:
             app.novels.installed.filter { NovelSourceState.shared.isShownInBrowse($0.id) }.map {
@@ -94,6 +104,8 @@ struct BrowseSourcesView: View {
         // Only manga follows the languages chosen in Settings; the other kinds list what is installed.
         let languages = kind == .manga
             ? preferences.enabledLanguages.union([app.localSource.lang])
+            // Extensions installed on this iPhone were chosen one by one: their languages are shown.
+            .union(sources.filter { app.localExtensions.sourceIDs.contains($0.id) }.map(\.lang))
             : Set(sources.map(\.lang))
         return SourceSections.make(
             sources: sources.filter { matches($0.name) },
@@ -108,7 +120,7 @@ struct BrowseSourcesView: View {
     private func addons(_ items: [SourceListItem]) -> [SourceListItem] {
         items.filter {
             switch $0.target {
-            case .addon, .pluginRepo: $0.tabs.contains(tab) && matches($0.name)
+            case .addon, .pluginRepo, .cloudStreamRepo: $0.tabs.contains(tab) && matches($0.name)
             default: false
             }
         }
@@ -157,8 +169,20 @@ struct BrowseSourcesView: View {
             }
         }
         .sheet(item: $addRequest) { request in
-            SourcesAddSheet(initialLink: request.link) { Task { await model.load(app: app, preferences: preferences) } }
+            SourcesAddSheet(
+                initialLink: request.link,
+                onChanged: { Task { await model.load(app: app, preferences: preferences) } },
+                openServer: { id in
+                    addRequest = nil
+                    navigate(.yorinServer(id: id))
+                },
+                openRepo: { serverID, url in
+                    addRequest = nil
+                    navigate(.cloudStreamRepo(serverID: serverID, url: url))
+                }
+            )
         }
+        .cloudStreamRepoRemoval($removingRepo)
         .sheet(isPresented: $showingOptions) { BrowseSourcesOptionsSheet() }
         .sheet(item: $detail) { item in
             SourceSheet(
@@ -171,6 +195,29 @@ struct BrowseSourcesView: View {
         }
         .sheet(item: $editingServer) { BookServerSheet(editing: $0) }
         .serverRemovalDialog($removingServer)
+        .confirmationDialog(
+            "Uninstall \(uninstalling?.name ?? "this source")?",
+            isPresented: Binding { uninstalling != nil } set: {
+                if !$0 {
+                    uninstalling = nil
+                }
+            },
+            titleVisibility: .visible,
+            presenting: uninstalling
+        ) { source in
+            Button("Uninstall", role: .destructive) {
+                guard let item = model.installedItems(app: app).first(where: {
+                    if case .local = $0.target {
+                        $0.sourceIDs.contains(source.id)
+                    } else {
+                        false
+                    }
+                }) else { return }
+                Task { await model.remove(item, app: app, preferences: preferences) }
+            }
+        } message: { _ in
+            Text("Titles in your library stay. You can install it again from its repository.")
+        }
         .task { await load() }
         .task { await ExtensionIcons.refreshOnce(app: app, repositories: preferences.extensionRepositories) }
         .onChange(of: queue.finished) { Task { await model.reloadInstalled(app: app, preferences: preferences) } }
@@ -232,9 +279,16 @@ struct BrowseSourcesView: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
+                    if onDeviceKind, app.localExtensions.isPaused {
+                        LocalExtensionsPausedBanner()
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                     updatesStrip
                     installing
                 }
+                let paused = onDeviceKind && app.localExtensions.isPaused ? app.localExtensions.sourceIDs : []
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.sources) { source in
@@ -243,7 +297,10 @@ struct BrowseSourcesView: View {
                                 pinned: preferences.pinnedSources.contains(String(source.id)),
                                 open: openRoute(source.id),
                                 latest: latestRoute(source),
-                                manage: kind == .novels ? nil : { manage(source) }
+                                manage: kind == .novels ? nil : { manage(source) },
+                                uninstall: app.localExtensions.sourceIDs.contains(source.id)
+                                    ? { uninstalling = source } : nil,
+                                paused: paused.contains(source.id)
                             )
                         }
                     } header: {
@@ -252,14 +309,7 @@ struct BrowseSourcesView: View {
                     .themedRows()
                 }
                 serverSections
-                if !addons.isEmpty {
-                    Section {
-                        ForEach(addons) { addonRow($0) }
-                    } header: {
-                        headerLabel("Add-ons")
-                    }
-                    .themedRows()
-                }
+                addonSections(addons)
                 if !app.novels.corrupt.isEmpty, kind == .novels {
                     Section("Needs attention") {
                         ForEach(app.novels.corrupt) { plugin in
@@ -319,8 +369,18 @@ struct BrowseSourcesView: View {
         }
     }
 
+    /// Manga and Anime list the extensions that run on this iPhone.
+    private var onDeviceKind: Bool {
+        kind == .manga || kind == .anime
+    }
+
     private func latestRoute(_ source: SourceItem) -> Route? {
-        kind == .manga && source.supportsLatest ? .source(id: source.id, listing: .latest) : nil
+        guard source.supportsLatest else { return nil }
+        switch kind {
+        case .manga: return .source(id: source.id, listing: .latest)
+        case .anime: return .mediaSourceRow(sourceID: source.id, rowID: "latest", title: "Latest")
+        default: return nil
+        }
     }
 
     /// The source's own sheet: health, pin, hide, remove.
@@ -520,10 +580,44 @@ struct BrowseSourcesView: View {
         }
     }
 
+    /// Sources first (add-ons, CloudStream ones under their repository's name), then the repositories apart.
+    @ViewBuilder
+    private func addonSections(_ addons: [SourceListItem]) -> some View {
+        let split = CloudStreamRepoLogic.grouped(
+            addons.filter { !$0.isRepository }, group: \.group, isLead: { _ in false }
+        )
+        let repos = addons.filter(\.isRepository)
+        if !split.plain.isEmpty {
+            Section {
+                ForEach(split.plain) { addonRow($0) }
+            } header: {
+                headerLabel("Add-ons")
+            }
+            .themedRows()
+        }
+        ForEach(split.groups, id: \.name) { group in
+            Section {
+                ForEach(group.items) { addonRow($0) }
+            } header: {
+                headerLabel(group.name)
+            }
+            .themedRows()
+        }
+        if !repos.isEmpty {
+            Section {
+                ForEach(repos) { addonRow($0) }
+            } header: {
+                headerLabel("Repositories")
+            }
+            .themedRows()
+        }
+    }
+
     private func addonRow(_ item: SourceListItem) -> some View {
         let route: Route? = switch item.target {
-        case let .addon(key): .stremioAddon(key: key)
-        case .pluginRepo: .watchingSettings
+        case let .addon(key): addonBrowses(key) ? .stremioAddonBrowse(key: key) : .stremioAddon(key: key)
+        case .pluginRepo: .mediaPlugins
+        case let .cloudStreamRepo(serverID, url): .cloudStreamRepo(serverID: serverID, url: url)
         default: nil
         }
         return Group {
@@ -544,8 +638,23 @@ struct BrowseSourcesView: View {
                 }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .contextMenu {
+                    if case let .addon(key) = item.target {
+                        Button("Add-on settings", systemImage: "gearshape") { navigate(.stremioAddon(key: key)) }
+                    }
+                    if case let .cloudStreamRepo(serverID, url) = item.target {
+                        Button("Remove repository", systemImage: "trash", role: .destructive) {
+                            removingRepo = CloudStreamRepoTarget(serverID: serverID, url: url, name: item.name)
+                        }
+                    }
+                }
             }
         }
+    }
+
+    /// An add-on with catalogs opens its titles; a stream-only one has nothing to browse and opens its settings.
+    private func addonBrowses(_ key: String) -> Bool {
+        app.media.stremio.addons.first { $0.key == key }?.manifest.catalogs.isEmpty == false
     }
 
     // MARK: Get more
@@ -704,6 +813,10 @@ private struct BrowseSourceRow: View {
     let latest: Route?
     /// Opens the source's sheet; nil where there is none.
     let manage: (() -> Void)?
+    /// Uninstalls the extension on this iPhone the source belongs to; nil for every other source.
+    var uninstall: (() -> Void)?
+    /// An extension on this iPhone waiting for its runtime (board ios-ExtPaused): dimmed, "Paused", not opened.
+    var paused = false
 
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.palette) private var palette
@@ -715,10 +828,16 @@ private struct BrowseSourceRow: View {
     }
 
     var body: some View {
-        Button { navigate(open) } label: {
+        Button {
+            // A paused source waits for its runtime (the banner above offers Try again).
+            if !paused {
+                navigate(open)
+            }
+        } label: {
             HStack(spacing: 12) {
                 SourceIcon(name: source.name, url: source.iconURL, size: 40)
                     .overlay(alignment: .bottomTrailing) { SourceHealthDotView(sourceID: source.id).offset(x: 3, y: 3) }
+                    .opacity(paused ? 0.5 : 1)
                 // The Latest button goes under the name at accessibility text sizes.
                 AdaptiveStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -728,6 +847,8 @@ private struct BrowseSourceRow: View {
                             .foregroundStyle(.secondary)
                             .adaptiveLineLimit(1)
                     }
+                    // Dimmed, but the "Paused" label stays readable.
+                    .opacity(paused ? 0.6 : 1)
                     Spacer(minLength: 0)
                     if pinned {
                         Image(systemName: "pin.fill")
@@ -735,7 +856,11 @@ private struct BrowseSourceRow: View {
                             .foregroundStyle(palette.primary)
                             .accessibilityLabel("Pinned")
                     }
-                    if let latest {
+                    if paused {
+                        Text("Paused")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    } else if let latest {
                         Button { navigate(latest) } label: {
                             Text("Latest")
                                 .font(.caption.weight(.semibold))
@@ -771,6 +896,10 @@ private struct BrowseSourceRow: View {
                 preferences.hiddenSources.insert(String(source.id))
             }
             .tint(.gray)
+            if let uninstall {
+                Button("Uninstall", systemImage: "trash", action: uninstall)
+                    .tint(.red)
+            }
         }
         .contextMenu {
             Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
@@ -778,6 +907,9 @@ private struct BrowseSourceRow: View {
             }
             if let manage {
                 Button("Details and remove…", systemImage: "info.circle", action: manage)
+            }
+            if let uninstall {
+                Button("Uninstall", systemImage: "trash", role: .destructive, action: uninstall)
             }
             if open == .source(id: source.id, listing: .popular) {
                 Button("Settings", systemImage: "gearshape") { navigate(.sourceSettings(id: source.id)) }

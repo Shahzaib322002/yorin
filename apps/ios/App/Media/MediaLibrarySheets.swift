@@ -1,4 +1,5 @@
 import MangaData
+import MediaCore
 import SwiftUI
 
 /// Categories for the selected titles, with three-state checks: a dash for a category only some have (left alone
@@ -115,52 +116,162 @@ struct MediaCategoriesSheet: View {
     }
 }
 
-/// The tune button's sheet: sort, what shows, and Edit categories.
+/// The tune button's sheet, in the manga library sheet's style: Sort and Display for this mode. Anime and Movies & TV
+/// keep their own settings; manga is not touched.
 struct MediaLibraryDisplaySheet: View {
     var mode: MediaMode = .anime
-    @AppStorage(MediaLibraryDisplayKeys.sort) private var sort = MediaLibrarySort.lastWatched.rawValue
-    @AppStorage(MediaLibraryDisplayKeys.reversed) private var reversed = false
-    @AppStorage(MediaLibraryDisplayKeys.continueWatching) private var continueWatching = true
-    @AppStorage(MediaLibraryDisplayKeys.counts) private var counts = true
+
+    private enum Tab: String, CaseIterable, Identifiable {
+        case sort = "Sort", display = "Display"
+
+        var id: Self {
+            self
+        }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: Tab = Self.initialTab
     @AppStorage(AnimeSeasonGrouping.key) private var groupSeasons = false
+    private let display: MediaLibraryDisplayPrefs
+
+    private static var initialTab: Tab {
+        #if DEBUG
+            // `-uitest-media-display-tab` opens on Display, for screenshots.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-media-display-tab") {
+                return .display
+            }
+        #endif
+        return .sort
+    }
+
+    init(mode: MediaMode = .anime) {
+        self.mode = mode
+        display = MediaLibraryDisplayPrefs(mode: mode)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Sort") {
-                    Picker("Sort by", selection: $sort) {
-                        ForEach(MediaLibrarySort.allCases) { option in
-                            Text(option.label).tag(option.rawValue)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    Toggle("Reverse order", isOn: $reversed)
+                Picker("Tab", selection: $tab) {
+                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Section("Show") {
-                    Toggle("Continue watching", isOn: $continueWatching)
-                    Toggle("Show counts on categories", isOn: $counts)
-                }
-                if mode == .anime {
-                    Section {
-                        Toggle("Group anime seasons", isOn: $groupSeasons)
-                            .onChange(of: groupSeasons) { MediaModeStore.shared.libraryChanged() }
-                    } footer: {
-                        Text("One card per franchise in the anime library, continuing the season you watched last.")
-                    }
-                }
-                Section {
-                    NavigationLink {
-                        MediaCategoriesEditor()
-                    } label: {
-                        Label("Edit categories", systemImage: "folder")
-                    }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+
+                switch tab {
+                case .sort:
+                    sortSections
+                case .display:
+                    displaySections
                 }
             }
-            .themedBackground()
-            .navigationTitle("Display")
+            .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
+            .themedBackground()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("media.display.done")
+                }
+            }
         }
+    }
+
+    // MARK: Sort
+
+    @ViewBuilder
+    private var sortSections: some View {
+        Section("Sort by") {
+            ForEach(MediaLibrarySort.allCases) { option in
+                checkRow(option.label, selected: display.sort == option) { display.sort = option }
+            }
+        }
+        .themedRows()
+        Section {
+            Toggle("Reverse order", isOn: display.$reversed)
+            Toggle("Continue watching row", isOn: display.$continueWatching)
+        }
+        .themedRows()
+    }
+
+    // MARK: Display
+
+    @ViewBuilder
+    private var displaySections: some View {
+        Section("Layout") {
+            ForEach(MediaLibraryLayout.allCases) { layout in
+                checkRow(layout.title, selected: display.layout == layout) { display.layout = layout }
+            }
+            if display.layout.isGrid {
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledContent("Items per row", value: "\(itemsPerRow)")
+                    Slider(value: display.$gridSize, in: MediaLibraryDisplaySettings.gridSizeRange, step: 0.1) {
+                        Text("Items per row")
+                    }
+                    .accessibilityValue("\(itemsPerRow)")
+                }
+            }
+        }
+        .themedRows()
+        Section("Badges") {
+            Toggle("Unwatched episodes", isOn: display.$unwatchedBadge)
+            Toggle("Downloaded episodes", isOn: display.$downloadedBadge)
+            Toggle("Language", isOn: display.$languageBadge)
+        }
+        .themedRows()
+        Section {
+            Picker("Category layout", selection: Binding(
+                get: { display.categoryLayout },
+                set: { display.categoryLayout = $0 }
+            )) {
+                ForEach(MediaLibraryCategoryLayout.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("Show number of items", isOn: display.$counts)
+            if mode == .anime {
+                Toggle(isOn: $groupSeasons) {
+                    Text("Group anime seasons")
+                    Text("One entry per show, seasons inside")
+                }
+                .onChange(of: groupSeasons) { MediaModeStore.shared.libraryChanged() }
+            }
+            NavigationLink {
+                MediaCategoriesEditor()
+            } label: {
+                Text("Edit categories").foregroundStyle(Color.accentColor)
+            }
+        } header: {
+            Text("Categories")
+        } footer: {
+            Text("\(mode.title) keeps its own display settings. Manga is not changed.")
+        }
+        .themedRows()
+    }
+
+    private var itemsPerRow: Int {
+        let width = UIScreen.current?.bounds.width ?? 390
+        return MediaLibraryDisplaySettings.itemsPerRow(
+            gridSize: display.gridSize,
+            width: width - 32,
+            coverScale: Double(AdaptiveLayout.coverScale)
+        )
+    }
+
+    private func checkRow(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.play(.selection)
+            action()
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

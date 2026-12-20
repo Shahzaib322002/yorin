@@ -125,6 +125,26 @@ final class NovelHub {
         return URL(string: base + path)
     }
 
+    /// The chapter's own page on the site (`resolveUrl(path, false)`, else site + path), for "Open in web view". nil
+    /// for
+    /// a book file or a local file: they have no page.
+    func chapterPageURL(_ novel: NovelRecord, chapter: NovelChapterRecord) async -> URL? {
+        guard novel.filePath == nil, !isFileBook(novel), novel.sourceID != NovelIDs.localSourceID else { return nil }
+        if let direct = URL(string: chapter.url), direct.scheme?.hasPrefix("http") == true {
+            return direct
+        }
+        if let plugin = try? await plugin(sourceID: novel.sourceID),
+           let resolved = try? await plugin.resolveURL(path: chapter.url, isNovel: false),
+           let url = URL(string: resolved), url.scheme?.hasPrefix("http") == true {
+            return url
+        }
+        guard let site = effectiveSite(sourceID: novel.sourceID, known: [novel.url, chapter.url]) else { return nil }
+        let base = site.hasSuffix("/") ? String(site.dropLast()) : site
+        let path = chapter.url.hasPrefix("/") ? chapter.url : "/" + chapter.url
+        guard let url = URL(string: base + path), url.scheme?.hasPrefix("http") == true else { return nil }
+        return url
+    }
+
     nonisolated static func effectiveSite(declared: String, pluginID: String, known: [String]) -> String {
         NovelEffectiveSite.site(
             declared: declared,

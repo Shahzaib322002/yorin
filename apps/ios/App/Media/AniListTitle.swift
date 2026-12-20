@@ -48,6 +48,12 @@ enum AniListTitle {
         )
     }
 
+    /// The one way any list opens an AniList title: the AniList-backed detail, which finds the title on every
+    /// installed source itself. Search, Discover rows, See all, the schedule and recommendations all use this.
+    static func route(_ media: CatalogMedia, english: Bool) -> Route {
+        .mediaDetail(target(media, english: english))
+    }
+
     /// AniList's English title when the English titles setting is on.
     static func displayTitle(_ media: CatalogMedia, english: Bool) -> String {
         if english, let title = media.english, !title.isEmpty {

@@ -1,3 +1,4 @@
+import MangaCore
 import SwiftUI
 
 /// The main screen: a bottom tab bar in the style of Aidoku, with J2K's Library, Recents and
@@ -108,6 +109,21 @@ struct RootView: View {
             }
             .overlay(alignment: .top) {
                 MediaTrackToastOverlay(center: model.mediaTracking.toasts)
+            }
+            .alert(
+                RuntimeUpdateNotice.title,
+                isPresented: Binding(
+                    get: { model.localExtensions.download.pendingUpdateNotice != nil },
+                    set: {
+                        if !$0 {
+                            model.localExtensions.download.acknowledgeUpdateNotice()
+                        }
+                    }
+                )
+            ) {
+                Button("OK") {}
+            } message: {
+                Text(RuntimeUpdateNotice.message(version: model.localExtensions.download.pendingUpdateNotice ?? 0))
             }
             // First-launch welcome screens, over the tabs so their navigation is kept.
             .onboardingOverlay()

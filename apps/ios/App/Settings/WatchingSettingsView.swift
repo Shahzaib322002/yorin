@@ -18,6 +18,11 @@ struct WatchingSettingsView: View {
         @Bindable var preferences = preferences
         Form {
             Section {
+                Toggle(isOn: $settings.startInFullScreen) {
+                    Text("Start in full screen")
+                    Text("Opens straight into the full-screen player, turned sideways.")
+                }
+                .accessibilityIdentifier("settings.watching.startFullScreen")
                 Picker(selection: $settings.playPress) {
                     ForEach(PlayPressBehavior.allCases) { Text($0.title).tag($0) }
                 } label: {
@@ -28,6 +33,15 @@ struct WatchingSettingsView: View {
                 Picker("When an episode opens", selection: $settings.resume) {
                     ForEach(ResumeBehavior.allCases) { Text($0.title).tag($0) }
                 }
+            } header: {
+                Text("Opening an episode")
+            } footer: {
+                Text("Off by default: episodes open on the watch page, with the video on top and the episode list "
+                    + "below. Leave full screen any time to get back to it. On iPad the player opens full screen in "
+                    + "the window you use, without turning.")
+            }
+            .themedRows()
+            Section {
                 Picker("Double-tap to seek", selection: $settings.doubleTapStep) {
                     ForEach(PlayerSettings.doubleTapSteps, id: \.self) { Text("\($0) seconds").tag($0) }
                 }

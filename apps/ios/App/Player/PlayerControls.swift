@@ -428,6 +428,19 @@ enum PlayerOrientation {
         turn(to: PlayerFullScreenPolicy.target(enteringFullScreen: true), model: model)
     }
 
+    /// Opens in full screen when Settings > Watching > Start in full screen is on (`PlayerFullScreenPolicy.opening`).
+    static func openIfWanted(_ model: PlayerModel) {
+        switch PlayerFullScreenPolicy.opening(
+            startInFullScreen: model.settings.startInFullScreen,
+            phone: UIDevice.current.userInterfaceIdiom != .pad,
+            windowIsLandscape: OrientationLock.windowIsLandscape
+        ) {
+        case .watchPage: break
+        case .rotate: enterFullScreen(model)
+        case .fillWindow: model.fillsWindow = true
+        }
+    }
+
     static func exitFullScreen(_ model: PlayerModel) {
         if model.fillsWindow {
             Motion.animate(.snappy) { model.fillsWindow = false }

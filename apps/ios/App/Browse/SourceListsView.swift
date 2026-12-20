@@ -290,7 +290,7 @@ struct ExtensionSettingsView: View {
         var body: Data?
         do {
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await RepositoryRedirects.data(for: request)
             if let status = (response as? HTTPURLResponse)?.statusCode, !(200 ..< 300).contains(status) {
                 refuse(.unusable)
                 return

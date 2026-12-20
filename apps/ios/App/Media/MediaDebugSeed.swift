@@ -62,6 +62,10 @@
             // be skipped as "not due".
             UserDefaults.standard.removeObject(forKey: MediaUpdateService.lastRunKey)
             modes.libraryChanged()
+            // `-uitest-media-mode moviesTV`: the Movies & TV library instead (Display sheet screenshots).
+            if let index = arguments.firstIndex(of: "-uitest-media-mode"), index + 1 < arguments.count {
+                MediaMode(rawValue: arguments[index + 1]).map { modes.select($0) }
+            }
             if opensUpdates {
                 MediaTabSwitch.request(.recents)
             }

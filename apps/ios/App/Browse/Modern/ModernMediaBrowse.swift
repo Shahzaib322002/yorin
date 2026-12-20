@@ -427,11 +427,11 @@ enum ModernMediaSources {
         )
     }
 
-    static func tile(_ addon: InstalledStremioAddon, pinned: [String]) -> SourceTileItem {
+    static func tile(_ addon: InstalledStremioAddon, pinned: [String], icon: String? = nil) -> SourceTileItem {
         SourceTileItem(
             id: addon.key,
             name: addon.name,
-            iconURL: addon.manifest.logo.flatMap(URL.init(string:)),
+            iconURL: (icon ?? addon.manifest.logo).flatMap(URL.init(string:)),
             subtitle: addon.ref.needsSetup ? "Needs setting up again" : addon.ref.enabled ? addon.servesLine : "Off",
             pinned: pinned.contains(addon.key)
         )

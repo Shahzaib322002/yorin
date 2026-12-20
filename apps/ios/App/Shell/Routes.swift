@@ -68,12 +68,17 @@ enum Route: Hashable {
     /// Movies & TV: an add-on catalog's See-all grid, and one installed Stremio add-on's page.
     case tvCatalog(TVCatalogQuery)
     case stremioAddon(key: String)
+    case stremioAddonBrowse(key: String)
     /// A personal media server (Jellyfin, Emby): its Home, libraries and search.
     case mediaServer(sourceID: Int64)
     /// A shared folder (WebDAV, SMB): one folder of it.
     case mediaShare(sourceID: Int64, path: String)
     /// Settings → Watching.
     case watchingSettings
+    /// Nuvio and SkyStream plugin repositories: their providers, Update, Remove.
+    case mediaPlugins
+    /// A CloudStream repository's extensions (install, update, remove) on the Yorin server that hosts it.
+    case cloudStreamRepo(serverID: Int64, url: String)
     /// Video downloads (`-uitest-video-downloads`).
     case videoDownloads
     /// Settings → Yorin account (What's new's Set up), and its Friends page (the library's From friends row).
@@ -81,6 +86,8 @@ enum Route: Hashable {
     case accountFriends
     /// Settings → About (screenshots: `-uitest-about`).
     case about
+    /// Settings → Discord (screenshots: `-uitest-discord`).
+    case discordSettings
     /// Sources (manga: repositories and installed sources, Suwayomi servers; media: the Sources hub and one of its
     /// sections), pushed on the tab like any page so what they open stacks in front of them.
     case mangaSources
@@ -88,8 +95,11 @@ enum Route: Hashable {
     case mangaSourcesSearch(String)
     case mediaSourcesHub
     case mediaSourcesSection(MediaSourcesSectionPage.Segment)
-    /// A Suwayomi server's page (its sources and extensions).
+    /// A Suwayomi server's page (its sources and extensions); a Yorin server's own Suwayomi opens that server's page.
     case suwayomiServer(id: Int64)
+    /// Sources › Connect a Yorin server, and a connected server's page.
+    case yorinServerConnect
+    case yorinServer(id: Int64)
     /// Every repository, source, add-on and server of a mode, to remove or switch off.
     case manageSources(MediaMode)
     /// The one Extensions page, on a tab: All, Manga, Anime, Movies & TV or Novels.
@@ -144,9 +154,12 @@ private struct RouteDestination: View {
         case .topLists: TopListsView()
         case let .topList(id): TopListView(listID: id)
         case .mediaDetail, .mediaSource, .mediaSourceRow, .mediaSourceSettings, .mediaAniList, .catalogInfo,
-             .discoverGrid, .schedule, .tvCatalog, .stremioAddon, .mediaServer, .mediaShare:
+             .discoverGrid, .schedule, .tvCatalog, .stremioAddon, .stremioAddonBrowse, .mediaServer, .mediaShare:
             MediaRouteDestination(route: route)
         case .watchingSettings: WatchingSettingsView()
+        case .discordSettings: DiscordSettingsView()
+        case .mediaPlugins: NuvioPluginsView()
+        case let .cloudStreamRepo(serverID, url): CloudStreamRepoPage(serverID: serverID, url: url)
         case .videoDownloads: MediaDownloadsView()
         case .accountSettings: AccountSettingsView()
         case .accountFriends: AccountFriendsView()
@@ -157,7 +170,9 @@ private struct RouteDestination: View {
         case let .mangaSourcesSearch(query): SettingsSourcesPage(jump: .manga, query: query)
         case .mediaSourcesHub: SettingsSourcesPage(jump: MediaModeStore.shared.mode == .anime ? .anime : .moviesTV)
         case let .mediaSourcesSection(segment): SettingsSourcesPage(jump: segment == .sources ? .anime : .moviesTV)
-        case let .suwayomiServer(id): SuwayomiServerView(serverID: id)
+        case let .suwayomiServer(id): SuwayomiOrYorinServerView(serverID: id)
+        case .yorinServerConnect: YorinServerConnectView()
+        case let .yorinServer(id): YorinServerPage(serverID: id)
         case let .manageSources(mode): SettingsSourcesPage(jump: ExtensionsTab(mode: mode))
         case let .novel(id): NovelDetailView(novelID: id)
         case let .novelSource(id): NovelSourceBrowseView(sourceID: id)

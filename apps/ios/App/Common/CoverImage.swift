@@ -87,6 +87,10 @@ extension ImageLoader {
             // Without the query a custom cover's URL carries to tell versions apart.
             return try Data(contentsOf: URL(fileURLWithPath: url.path))
         }
+        // Covers of a Mihon extension on this iPhone: through its own client (headers, interceptors).
+        if let data = await LocalCoverRouting.shared.fetch(url, referer: referer) {
+            return data
+        }
         let host = url.host ?? ""
         // A host only the in-app browser gets through to (see `HTTPClient`): ask from there.
         if browser.startsInBrowser(host: host), let data = try? await browser.fetch(url, referer: referer) {

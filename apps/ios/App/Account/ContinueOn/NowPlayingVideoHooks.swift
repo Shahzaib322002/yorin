@@ -1,4 +1,5 @@
 import Foundation
+import MangaCore
 import MangaData
 import MediaCore
 import YorinAccount
@@ -20,6 +21,10 @@ final class NowPlayingVideoHooks {
     private var positionAt = Date()
     private var watchedLast = false
     private var beat: Task<Void, Never>?
+    /// The title's AniList id from its tracker link (0: none), read once for Discord presence.
+    private var anilistID: Int64?
+    /// The player closed: a lookup still running must not put the activity back.
+    private var presenceClosed = false
 
     /// A position further than this from where playback would be is a seek.
     private static let seekJumpMs: Int64 = 3000
@@ -59,6 +64,12 @@ final class NowPlayingVideoHooks {
             beat?.cancel()
         }
         publish(finishing: event != .play)
+        presenceClosed = event == .close
+        if event == .close {
+            app.discord.stop()
+        } else {
+            sharePresence()
+        }
     }
 
     func progress(_ episode: PlayerEpisode, _ progress: MediaProgress) {
@@ -71,6 +82,7 @@ final class NowPlayingVideoHooks {
         positionAt = Date()
         if state == .playing, abs(progress.positionMs - expected) > Self.seekJumpMs {
             publish(finishing: false)
+            sharePresence()
         }
     }
 
@@ -82,12 +94,55 @@ final class NowPlayingVideoHooks {
         watchedLast = false
         if state == .playing {
             publish(finishing: false)
+            sharePresence()
         }
     }
 
     func watched(_ episode: PlayerEpisode) {
         if episode.id == lastEpisodeID {
             watchedLast = true
+        }
+    }
+
+    // MARK: Discord presence
+
+    /// Hands what is playing to Discord Rich Presence (`docs/discord-presence.md`). Independent of the account: it
+    /// runs before, and without, Continue on's sign-in gate. Nothing is read from the database while it is off.
+    private func sharePresence() {
+        guard app.discord.enabled else { return }
+        let episode = episode
+        let paused = state != .playing
+        let position = estimatedMs
+        let duration = durationMs
+        Task { [weak self] in
+            guard let self else { return }
+            if media == nil {
+                media = try? await app.database.media(id: mediaID)
+            }
+            guard let media, !presenceClosed else { return }
+            if anilistID == nil {
+                let tracks = await (try? app.database.mediaTracks(mediaID: mediaID)) ?? []
+                anilistID = tracks.first { $0.trackerID == TrackerID.aniList.rawValue }?.remoteID ?? 0
+            }
+            var event = DiscordPresence.Event(
+                kind: showsEpisodes && media.kind != .movie ? .episode : .movie,
+                title: media.title
+            )
+            event.playback = paused ? .paused : .playing
+            if event.kind == .episode {
+                event.season = episode.isSpecial ? 0 : episode.season.map(Double.init)
+                event.episode = episode.number
+                let name = episode.title.trimmingCharacters(in: .whitespaces)
+                event.unitTitle = name.isEmpty ? nil : name
+            }
+            event.year = media.year
+            event.positionMs = position
+            event.durationMs = duration
+            event.cover = media.thumbnailURL ?? media.backgroundURL
+            event.anilistId = anilistID.flatMap { $0 > 0 ? $0 : nil }
+            event.adult = DiscordPresence.looksAdult(genres: media.genre)
+            guard !presenceClosed else { return }
+            app.discord.update(event)
         }
     }
 
@@ -158,9 +213,9 @@ final class NowPlayingVideoHooks {
     }
 }
 
+@MainActor
 extension MediaPlaybackBuilder {
     /// Publishes the player's state to the account's other devices (Continue on). Incognito shares nothing.
-    @MainActor
     static func withNowPlaying(_ session: PlaybackSession, app: AppModel) -> PlaybackSession {
         guard !session.incognito, let hooks = NowPlayingVideoHooks(session: session, app: app) else { return session }
         var session = session

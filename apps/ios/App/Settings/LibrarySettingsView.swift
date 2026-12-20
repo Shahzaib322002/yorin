@@ -4,8 +4,18 @@ import SwiftUI
 struct LibrarySettingsView: View {
     @AppStorage(DetailsExtras.moreLikeThisKey) private var showMoreLikeThis = true
     @AppStorage(DetailsExtras.personalKey) private var showPersonalRows = false
+    @State private var confirmingStremioDisconnect = false
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var preferences
+
+    /// `-uitest-stremio-demo <state>` (debug builds): the Import section goes first, for screenshots.
+    private static var stremioDemo: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("-uitest-stremio-demo")
+        #else
+            false
+        #endif
+    }
 
     static let intervals = [0, 6, 12, 24, 48, 72, 168]
 
@@ -15,6 +25,9 @@ struct LibrarySettingsView: View {
         @Bindable var titles = TitleAliases.shared
         let updateSettings = LibraryUpdateSettings.shared
         Form {
+            if Self.stremioDemo {
+                ImportSettingsSection(confirmingDisconnect: $confirmingStremioDisconnect)
+            }
             Section("Display") {
                 Picker("Layout", selection: $preferences.libraryLayout) {
                     ForEach(LibraryLayout.allCases) { Text($0.title).tag($0) }
@@ -71,17 +84,9 @@ struct LibrarySettingsView: View {
                 Text("Before adding a manga, check the library for an entry with the same name on any source.")
             }
             .themedRows()
-            Section {
-                NavigationLink {
-                    TrackerImportView()
-                } label: {
-                    Label("Import from trackers", systemImage: "square.and.arrow.down.on.square")
-                }
-                .accessibilityIdentifier("tracker-import")
-            } footer: {
-                Text("Add your AniList, MyAnimeList, Trakt and Simkl lists to the library, sorted by status.")
+            if !Self.stremioDemo {
+                ImportSettingsSection(confirmingDisconnect: $confirmingStremioDisconnect)
             }
-            .themedRows()
             Section {
                 Picker("Automatic updates", selection: $preferences.libraryUpdateInterval) {
                     ForEach(Self.intervals, id: \.self) { hours in
@@ -129,6 +134,7 @@ struct LibrarySettingsView: View {
             SourceHealthSettingsSection()
             Social.features?.librarySettingsSection()
         }
+        .modifier(StremioImportPresentation(confirmingDisconnect: $confirmingStremioDisconnect))
         .navigationTitle("Library")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()

@@ -11,6 +11,8 @@ struct CoverBadges: View {
     /// A manga from the local source (J2K's "Local" badge).
     var local = false
     var inLibrary = false
+    /// The language of the title's source ("EN"), when the library shows it.
+    var language: String?
     /// The tracker status, on library covers.
     var status: TrackStatusBadge?
     /// Not read for a while with chapters left (the library's stalled series).
@@ -20,7 +22,7 @@ struct CoverBadges: View {
 
     var isEmpty: Bool {
         !inLibrary && !local && downloaded == 0 && !downloadedMark && (showUnread == .hidden || unread == 0)
-            && status == nil && !stalled
+            && status == nil && !stalled && language == nil
     }
 
     /// The cover's VoiceOver label with these badges: "Berserk, 12 unread, downloaded".
@@ -37,6 +39,7 @@ struct CoverBadges: View {
             ),
             status?.title,
             stalled ? "Stalled" : nil,
+            language.map { "Language \($0)" },
         ])
     }
 
@@ -62,6 +65,10 @@ struct CoverBadges: View {
             }
             if inLibrary {
                 capsule(background: palette.primary, foreground: palette.onPrimary) { Text("In library") }
+            }
+            if let language {
+                capsule(background: Self.neutral, foreground: .white) { Text(language) }
+                    .accessibilityLabel("Language \(language)")
             }
             if local {
                 capsule(background: Self.neutral, foreground: .white) {
@@ -182,6 +189,16 @@ struct MangaGridCell: View {
     }
 
     private var compactTitle: some View {
+        CompactCoverTitle(title: title, radius: Self.radius)
+    }
+}
+
+/// The title over the foot of a cover on a dark gradient, as the compact grid draws it.
+struct CompactCoverTitle: View {
+    let title: String
+    var radius: CGFloat = 8
+
+    var body: some View {
         Text(title)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.white)
@@ -204,8 +221,8 @@ struct MangaGridCell: View {
                 )
             )
             .clipShape(UnevenRoundedRectangle(
-                bottomLeadingRadius: Self.radius,
-                bottomTrailingRadius: Self.radius,
+                bottomLeadingRadius: radius,
+                bottomTrailingRadius: radius,
                 style: .continuous
             ))
     }

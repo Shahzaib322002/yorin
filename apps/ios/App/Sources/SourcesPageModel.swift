@@ -161,7 +161,24 @@ final class SourcesPageModel {
                 hasUpdate: novels.updates[entry.pluginID] != nil
             ))
         }
+        items += localAvailable(app: app)
         available = items
+    }
+
+    /// What the Mihon and Aniyomi repositories added for this iPhone offer.
+    private func localAvailable(app: AppModel) -> [AvailableItem] {
+        let hub = app.localExtensions
+        guard hub.enabled, hub.isInBuild else { return [] }
+        return hub.repositories.flatMap { repo in
+            repo.extensions.map { ext in
+                let record = hub.installedRecord(ext.pkg)
+                return AvailableItem(
+                    ext, repository: repo.url,
+                    installed: record != nil,
+                    hasUpdate: record.map { ext.versionCode > $0.info.versionCode } ?? false
+                )
+            }
+        }
     }
 
     private func buildRepos(app: AppModel, preferences: AppPreferences) {
@@ -212,6 +229,18 @@ final class SourcesPageModel {
             item.installed = repo.providers.count { $0.enabled }
             found.append(item)
         }
+        let hub = app.localExtensions
+        if hub.enabled, hub.isInBuild {
+            for repo in hub.repositories {
+                let anime = repo.extensions.contains(where: \.isAnime) && !repo.extensions.contains { !$0.isAnime }
+                var item = make(
+                    repo.url, name: repo.name.isEmpty ? label(repo.url) : repo.name,
+                    kind: anime ? .mediaRepo : .mangaRepo, signed: nil
+                )
+                item.onDevice = anime ? .anime : .manga
+                found.append(item)
+            }
+        }
         repos = found
     }
 
@@ -250,6 +279,7 @@ final class SourcesPageModel {
         #endif
         var items = mangaItems(app: app)
         items += mediaItems(app: app)
+        items += localItems(app: app)
         items += novelItems(app: app)
         items += addonItems(app: app)
         items += serverItems(app: app)
@@ -290,10 +320,38 @@ final class SourcesPageModel {
         }
     }
 
+    /// The extensions installed on this iPhone: Mihon ones in Manga, Aniyomi ones in Anime.
+    private func localItems(app: AppModel) -> [SourceListItem] {
+        let hub = app.localExtensions
+        guard hub.enabled, hub.isInBuild else { return [] }
+        let updates = Set(available.filter { $0.installed && $0.hasUpdate }.map(\.id))
+        return hub.installed.map { record in
+            let ext = record.info
+            let language = ext.lang.isEmpty ? "" : SourceSections.languageName(ext.lang)
+            return SourceListItem(
+                id: "local:\(ext.pkgName)",
+                target: .local(pkg: ext.pkgName),
+                name: ext.displayName,
+                detail: [language, "On this iPhone"].filter { !$0.isEmpty }.joined(separator: " · "),
+                badge: ext.isAnime ? "ANIME" : "MANGA",
+                iconURL: hub.iconURL(pkg: ext.pkgName),
+                tabs: [ext.isAnime ? .anime : .manga],
+                health: Self.health(ids: ext.sources.compactMap { Int64($0.id) }, facts: .init(
+                    hasUpdate: updates.contains("local:\(ext.pkgName)")
+                )),
+                sourceIDs: ext.sources.compactMap { Int64($0.id) },
+                repository: record.repository,
+                version: "v\(ext.versionName)"
+            )
+        }
+    }
+
     private func mediaItems(app: AppModel) -> [SourceListItem] {
         let hub = app.media
         let updates = Set(available.filter { $0.installed && $0.hasUpdate }.map(\.id))
-        var items: [SourceListItem] = hub.installed.map { source in
+        // Aniyomi extensions on this iPhone are listed once, by `localItems`, like the Mihon ones.
+        let onDevice = app.localExtensions.sourceIDs
+        var items: [SourceListItem] = hub.installed.filter { !onDevice.contains($0.id) }.map { source in
             var tabs: Set<ExtensionsTab> = []
             if source.serves(.anime) {
                 tabs.insert(.anime)
@@ -368,25 +426,31 @@ final class SourcesPageModel {
     private func addonItems(app: AppModel) -> [SourceListItem] {
         let hub = app.media.stremio
         let animeKeys = Set(hub.animeAddons.map(\.key))
-        var items: [SourceListItem] = hub.addons.map { addon in
-            let status = hub.health(addon)
-            let facts = SourceHealthWords.Facts(
-                status: status,
-                reason: SourceHealthLogic
-                    .errorSummary(SourceHealthMonitor.shared.records[StremioHub.healthID(addon.manifest.id)]),
-                needsLink: addon.ref.needsSetup
-            )
-            return SourceListItem(
-                id: "addon:\(addon.key)",
-                target: .addon(key: addon.key),
-                name: addon.name,
-                detail: addon.servesLine,
-                badge: "STREMIO",
-                iconURL: addon.manifest.logo.flatMap(URL.init(string:)),
-                tabs: SourcesLogic.addonTabs(servesAnime: animeKeys.contains(addon.key)),
-                health: SourceHealthWords.line(facts)
-            )
-        }
+        // Aniyomi extensions on this iPhone are Anime sources; their add-on form only feeds Discover.
+        let hub0 = app.yorinServer
+        var items: [SourceListItem] = hub.addons.filter { !LocalAniyomiAddons.isLocal($0.ref.manifestURL) }
+            .map { addon in
+                let status = hub.health(addon)
+                let facts = SourceHealthWords.Facts(
+                    status: status,
+                    reason: SourceHealthLogic
+                        .errorSummary(SourceHealthMonitor.shared.records[StremioHub.healthID(addon.manifest.id)]),
+                    needsLink: addon.ref.needsSetup
+                )
+                let owner = app.yorinServer.owner(ofAddon: addon.key)
+                return SourceListItem(
+                    id: "addon:\(addon.key)",
+                    target: .addon(key: addon.key),
+                    name: addon.name,
+                    detail: addon.servesLine,
+                    badge: owner == nil ? "STREMIO" : "CLOUDSTREAM",
+                    iconURL: (hub0.iconURL(forAddon: addon.key) ?? addon.manifest.logo).flatMap(URL.init(string:)),
+                    tabs: SourcesLogic.addonTabs(servesAnime: animeKeys.contains(addon.key)),
+                    health: owner?.isPaused == true
+                        ? SourceHealthLine(text: "Paused", tone: .warn, action: nil) : SourceHealthWords.line(facts),
+                    group: owner == nil ? nil : hub0.repoName(forAddon: addon.key)
+                )
+            }
         items += app.media.plugins.repos.map { repo in
             let manifest = app.media.plugins.manifest(repo)
             let count = repo.providers.count { $0.enabled }
@@ -401,6 +465,26 @@ final class SourcesPageModel {
                 health: .none,
                 repository: repo.url
             )
+        }
+        for server in app.yorinServer.servers {
+            for repo in app.yorinServer.repoCache[server.serverID] ?? [] {
+                let installed = repo.extensions.count(where: \.isInstalled)
+                let updates = repo.extensions.count(where: CloudStreamRepoLogic.hasUpdate)
+                let paused = server.isPaused
+                items.append(SourceListItem(
+                    id: "cloudstream:\(server.serverID):\(repo.url)",
+                    target: .cloudStreamRepo(serverID: server.serverID, url: repo.url),
+                    name: repo.name,
+                    detail: "\(installed) of \(repo.extensionCount) installed"
+                        + (updates > 0 ? " · \(updates) update\(updates == 1 ? "" : "s")" : ""),
+                    badge: "CLOUDSTREAM",
+                    iconURL: nil,
+                    tabs: [.anime, .moviesTV],
+                    health: paused ? SourceHealthLine(text: "Paused", tone: .warn, action: nil) : .none,
+                    repository: repo.url,
+                    group: repo.name
+                ))
+            }
         }
         return items
     }
@@ -426,10 +510,15 @@ final class SourcesPageModel {
         let suwayomiSources = app.sources.compactMap { $0 as? SuwayomiSource }
         for server in app.suwayomi.servers {
             let ids = suwayomiSources.filter { $0.serverID == server.serverID }.map(\.id)
+            let yorin = app.yorinServer.connection(forSuwayomi: server.serverID)
             items.append(SourceListItem(
                 id: "suwayomi:\(server.serverID)", target: .suwayomi(server.serverID), name: server.name,
-                detail: "Manga · Suwayomi · \(ids.count) source\(ids.count == 1 ? "" : "s")", badge: "SERVER",
-                iconURL: nil, tabs: [.manga], health: Self.health(ids: ids), sourceIDs: ids
+                detail: "Manga · \(yorin == nil ? "Suwayomi" : "Yorin server") · "
+                    + "\(ids.count) source\(ids.count == 1 ? "" : "s")",
+                badge: "SERVER", iconURL: nil, tabs: [.manga],
+                health: yorin?.isPaused == true
+                    ? SourceHealthLine(text: "Paused", tone: .warn, action: nil) : Self.health(ids: ids),
+                sourceIDs: ids
             ))
         }
         for server in app.novels.servers.servers {
@@ -468,6 +557,21 @@ final class SourcesPageModel {
     }
 
     func removeRepository(_ repo: SourceRepoItem, withSources: Bool, app: AppModel, preferences: AppPreferences) async {
+        if repo.onDevice != nil {
+            let hub = app.localExtensions
+            if withSources {
+                for item in available where item.installed && Self.key(item.repository) == Self.key(repo.url) {
+                    if case let .local(ext, _) = item.origin {
+                        try? await hub.uninstall(ext.pkg)
+                    }
+                }
+            }
+            if let record = hub.repository(repo.url) {
+                hub.removeRepository(record)
+            }
+            await load(app: app, preferences: preferences)
+            return
+        }
         let store = ManageSourcesStore()
         var plan: [ManagedSourceItem] = []
         if withSources {
@@ -510,7 +614,7 @@ final class SourcesPageModel {
         switch item.origin {
         case let .manga(entry): [.init(kind: .mangaPackage(entryID: entry.id), section: .sources, title: item.name)]
         case let .media(entry): [.init(kind: .mediaSource(entry.id), section: .sources, title: item.name)]
-        case .novel, .provider: []
+        case .novel, .provider, .local: []
         }
     }
 
@@ -522,6 +626,9 @@ final class SourcesPageModel {
                 try? await app.novels.manager.uninstall(plugin)
                 await app.novels.refresh()
             }
+        case let .local(pkg):
+            try? await app.localExtensions.uninstall(pkg)
+            await app.media.refresh()
         case let .bookServer(sourceID):
             if let server = app.novels.servers.server(sourceID) {
                 app.novels.servers.remove(server)

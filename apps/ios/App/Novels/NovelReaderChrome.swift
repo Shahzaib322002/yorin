@@ -9,6 +9,7 @@ struct NovelScrubber: View {
     var ticks: [Double] = []
     let tint: Color
     let track: Color
+    var thumb: Color = .novelsAccent
     let label: (Double) -> String
     let accessibilityName: String
     var onCommit: (Double) -> Void
@@ -31,7 +32,7 @@ struct NovelScrubber: View {
                         .offset(x: width * tick - 0.75)
                 }
                 Circle()
-                    .fill(Color.novelsAccent)
+                    .fill(thumb)
                     .frame(width: dragging == nil ? 18 : 24, height: dragging == nil ? 18 : 24)
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                     .offset(x: width * shown - (dragging == nil ? 9 : 12))

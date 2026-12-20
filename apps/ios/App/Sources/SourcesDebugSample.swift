@@ -33,7 +33,8 @@
             try? await Task.sleep(for: .milliseconds(1500))
             MediaTabSwitch.request(.settings)
             try? await Task.sleep(for: .milliseconds(600))
-            MediaTabSwitch.shared.requestedRoute = .manageSources(.manga)
+            // `settings-anime` opens the page on the Anime section.
+            MediaTabSwitch.shared.requestedRoute = .manageSources(open == "settings-anime" ? .anime : .manga)
         }
 
         static var scene: String? {

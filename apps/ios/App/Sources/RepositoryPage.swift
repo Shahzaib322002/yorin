@@ -15,6 +15,7 @@ struct RepositoryPage: View {
     @State private var choosingLanguages = false
     @State private var detail: SourceListItem?
     @State private var pendingUnverified: [AvailableItem] = []
+    @State private var narrow = RepositoryFilter()
     private let model = SourcesPageModel.shared
     private var queue = SourceInstallQueue.shared
 
@@ -22,6 +23,19 @@ struct RepositoryPage: View {
     init(url: String, tab: ExtensionsTab? = nil) {
         self.url = url
         _filter = State(initialValue: tab)
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            func value(_ flag: String) -> String? {
+                arguments.firstIndex(of: flag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+            }
+            var preset = RepositoryFilter()
+            preset.query = value("-repo-query") ?? ""
+            preset.status = RepositoryFilter.Status.allCases.first {
+                $0.rawValue.replacingOccurrences(of: " ", with: "").lowercased() == value("-repo-status")?.lowercased()
+            } ?? .all
+            preset.showsAdult = arguments.contains("-repo-adult")
+            _narrow = State(initialValue: preset)
+        #endif
     }
 
     private var repo: SourceRepoItem? {
@@ -46,24 +60,49 @@ struct RepositoryPage: View {
         let kinds = SourcesLogic.kinds(candidates)
         // A kind the repository does not have falls back to All.
         let active = filter.flatMap { wanted in kinds.contains { $0.tab == wanted } ? wanted : nil }
-        let lists = SourcesLogic.lists(candidates, tab: active, languages: preferences.enabledLanguages)
+        let yours = preferences.enabledLanguages
+        let base = SourcesLogic.lists(candidates, tab: active, languages: narrow.languagesForLists(yours))
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let installedItems = model.installedItems(app: app)
+        // Everything the chips and the search leave out is cut once here, not per row.
+        let lists = narrow.apply(base, items: byID)
+        let installedByID = Dictionary(
+            model.installedItems(app: app).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let ofKind = items.filter { active == nil || $0.tabs.contains(active ?? .all) }
         ScrollView {
             VStack(spacing: 0) {
                 header(kinds: kinds)
-                actions(lists: lists, byID: byID)
+                refreshBanner
+                actions(
+                    lists: narrow.language == .yours ? base : SourcesLogic.lists(
+                        candidates,
+                        tab: active,
+                        languages: yours
+                    ),
+                    byID: byID
+                )
                 if kinds.count > 1 {
                     kindFilter(kinds: kinds, total: candidates.count, active: active)
                 }
-                installedCard(lists.installed, byID: byID, installed: installedItems)
+                if !items.isEmpty {
+                    chips(ofKind: ofKind, yours: yours)
+                }
+                installedCard(lists.installed, byID: byID, installed: installedByID)
                 notInstalledCard(lists.notInstalled, byID: byID)
+                if lists.installed.isEmpty, lists.notInstalled.isEmpty, !items.isEmpty {
+                    emptyResult(hiddenByLanguage: narrow.language == .yours && !ofKind.isEmpty)
+                }
                 Button { choosingLanguages = true } label: {
-                    Text("Only your languages are shown. Change them in Settings › Sources › Languages.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(
+                        narrow.language == .yours
+                            ? "Only your languages are shown. Change them in Settings › Sources › Languages."
+                            : "Your languages are set in Settings › Sources › Languages."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 20)
@@ -75,46 +114,64 @@ struct RepositoryPage: View {
         .themedBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.reloadInstalled(app: app, preferences: preferences) }
-        .onChange(of: queue.finished) { Task { await model.reloadInstalled(app: app, preferences: preferences) } }
-        .sheet(isPresented: $choosingLanguages) { SourcesLanguagesSheet(available: model.available) }
-        .sheet(item: $detail) { item in
-            SourceSheet(
-                item: item,
-                update: model.updates.first { $0.id == item.id },
-                libraryTitles: item.sourceIDs.reduce(0) { $0 + (model.libraryCounts[$1] ?? 0) }
-            ) {
-                Task { await model.remove(item, app: app, preferences: preferences) }
+        .searchable(
+            text: $narrow.query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Search extensions"
+        )
+        .autocorrectionDisabled()
+        #if DEBUG
+            .task {
+                // `-repo-install <package>`: installs it on open, to review an inline install error.
+                let arguments = ProcessInfo.processInfo.arguments
+                guard let index = arguments.firstIndex(of: "-repo-install"), index + 1 < arguments.count else { return }
+                try? await Task.sleep(for: .seconds(2))
+                queue.enqueue(
+                    items.filter { $0.id == "local:\(arguments[index + 1])" || $0.name == arguments[index + 1] },
+                    app: app
+                )
             }
-        }
-        .confirmationDialog("Remove \(name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
-            Button("Remove repository", role: .destructive) {
-                guard let repo else { return }
-                Task {
-                    await model.removeRepository(repo, withSources: false, app: app, preferences: preferences)
-                    dismiss()
+        #endif
+            .task { await model.reloadInstalled(app: app, preferences: preferences) }
+            .onChange(of: queue.finished) { Task { await model.reloadInstalled(app: app, preferences: preferences) } }
+            .sheet(isPresented: $choosingLanguages) { SourcesLanguagesSheet(available: model.available) }
+            .sheet(item: $detail) { item in
+                SourceSheet(
+                    item: item,
+                    update: model.updates.first { $0.id == item.id },
+                    libraryTitles: item.sourceIDs.reduce(0) { $0 + (model.libraryCounts[$1] ?? 0) }
+                ) {
+                    Task { await model.remove(item, app: app, preferences: preferences) }
                 }
             }
-        } message: {
-            Text("Installed sources stay, but stop getting updates.")
-        }
-        .alert(
-            "Install unverified sources?",
-            isPresented: Binding { !pendingUnverified.isEmpty } set: {
-                if !$0 {
+            .confirmationDialog("Remove \(name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                Button("Remove repository", role: .destructive) {
+                    guard let repo else { return }
+                    Task {
+                        await model.removeRepository(repo, withSources: false, app: app, preferences: preferences)
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text("Installed sources stay, but stop getting updates.")
+            }
+            .alert(
+                "Install unverified sources?",
+                isPresented: Binding { !pendingUnverified.isEmpty } set: {
+                    if !$0 {
+                        pendingUnverified = []
+                    }
+                }
+            ) {
+                Button("Install") {
+                    queue.enqueue(pendingUnverified, app: app)
                     pendingUnverified = []
                 }
+                Button("Cancel", role: .cancel) { pendingUnverified = [] }
+            } message: {
+                Text("This repository isn't checked by \(Brand.name). Its scripts run in their own sandbox, but only "
+                    + "install sources you trust.")
             }
-        ) {
-            Button("Install") {
-                queue.enqueue(pendingUnverified, app: app)
-                pendingUnverified = []
-            }
-            Button("Cancel", role: .cancel) { pendingUnverified = [] }
-        } message: {
-            Text("This repository isn't checked by \(Brand.name). Its scripts run in their own sandbox, but only "
-                + "install sources you trust.")
-        }
     }
 
     // MARK: Header
@@ -190,7 +247,7 @@ struct RepositoryPage: View {
     private func installedCard(
         _ ids: [String],
         byID: [String: AvailableItem],
-        installed: [SourceListItem]
+        installed: [String: SourceListItem]
     ) -> some View {
         if !ids.isEmpty {
             SourcesSectionLabel("INSTALLED · \(ids.count)")
@@ -200,7 +257,7 @@ struct RepositoryPage: View {
                         if index > 0 {
                             SourcesDivider()
                         }
-                        installedRow(item, current: installed.first { $0.id == id })
+                        installedRow(item, current: installed[id])
                     }
                 }
             }
@@ -215,6 +272,7 @@ struct RepositoryPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(.body.weight(.semibold)).lineLimit(1)
                 Text(versionLine(item, current: current)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                installError(item)
             }
             Spacer(minLength: 8)
             if item.hasUpdate {
@@ -263,6 +321,7 @@ struct RepositoryPage: View {
                                     .font(.caption)
                                     .foregroundStyle(item.unverified ? Color.orange : Color.secondary)
                                     .lineLimit(1)
+                                installError(item)
                             }
                             Spacer(minLength: 8)
                             SourceGetControl(state: queue.state(item.id), title: "Install") {
@@ -287,6 +346,116 @@ struct RepositoryPage: View {
                 .foregroundStyle(.secondary)
                 .padding(20)
         }
+    }
+}
+
+extension RepositoryPage {
+    /// Why an install failed, on its own row: the queue's "<name>: <reason>" without the name.
+    @ViewBuilder
+    private func installError(_ item: AvailableItem) -> some View {
+        if case let .failed(message) = queue.state(item.id) {
+            let reason = message.hasPrefix("\(item.name): ") ? String(message.dropFirst(item.name.count + 2)) : message
+            Text(reason)
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Install failed: \(reason)")
+        }
+    }
+
+    /// The repository's own fetch errors, inline at the top instead of an alert.
+    @ViewBuilder
+    private var refreshBanner: some View {
+        let label = AppModel.repositoryLabel(URL(string: url) ?? URL(fileURLWithPath: "/"))
+        let mine = model.failures.filter { $0.hasPrefix("\(label):") }
+        if !mine.isEmpty {
+            Label {
+                Text(mine.joined(separator: "\n")).font(.footnote).lineLimit(3)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .foregroundStyle(.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    // MARK: Chips
+
+    private func chips(ofKind: [AvailableItem], yours: Set<String>) -> some View {
+        var counts: [String: Int] = [:]
+        for item in ofKind {
+            counts[SourcesLogic.languageKey(item.lang), default: 0] += 1
+        }
+        let codes = SourceSections.sortedLanguages(counts.keys)
+        let languageTitle: String = switch narrow.language {
+        case .yours: "Your languages"
+        case .all: "All languages"
+        case let .only(code): SourceSections.languageName(code)
+        }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Status", selection: $narrow.status) {
+                        ForEach(RepositoryFilter.Status.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    FilterChip(title: narrow.status.rawValue, menu: true, active: narrow.status != .all)
+                }
+                .accessibilityLabel("Status: \(narrow.status.rawValue)")
+                Menu {
+                    Picker("Language", selection: $narrow.language) {
+                        Text("Your languages").tag(RepositoryFilter.Language.yours)
+                        Text("All languages (\(ofKind.count))").tag(RepositoryFilter.Language.all)
+                        ForEach(codes, id: \.self) { code in
+                            Text("\(SourceSections.languageName(code)) (\(counts[code] ?? 0))")
+                                .tag(RepositoryFilter.Language.only(code))
+                        }
+                    }
+                    Divider()
+                    Button("Choose your languages…", systemImage: "globe") { choosingLanguages = true }
+                } label: {
+                    FilterChip(title: languageTitle, menu: true, active: narrow.language != .yours)
+                }
+                .accessibilityLabel("Language: \(languageTitle)")
+                Button { narrow.showsAdult.toggle() } label: {
+                    FilterChip(
+                        title: "18+",
+                        systemImage: narrow.showsAdult ? "eye" : "eye.slash",
+                        active: narrow.showsAdult
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(narrow.showsAdult ? "18+ shown" : "18+ hidden")
+                .accessibilityAddTraits(.isToggle)
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.top, 6)
+    }
+
+    private func emptyResult(hiddenByLanguage: Bool) -> some View {
+        VStack(spacing: 8) {
+            if hiddenByLanguage, narrow.query.isEmpty, narrow.status == .all {
+                Text("Nothing in your languages here.").font(.subheadline).foregroundStyle(.secondary)
+                Button("Show all languages") { narrow.language = .all }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            } else {
+                Text("No extensions match").font(.subheadline).foregroundStyle(.secondary)
+                Button("Clear filters") { narrow = RepositoryFilter() }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+        .accessibilityElement(children: .contain)
     }
 
     private func installAll(_ missing: [AvailableItem]) {

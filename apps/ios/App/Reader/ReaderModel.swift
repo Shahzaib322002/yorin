@@ -3,6 +3,7 @@ import Foundation
 import MangaCore
 import MangaData
 import Observation
+import SourceRuntime
 import UIKit
 
 /// What the viewer shows: pages, and transitions between chapters (J2K's `ChapterTransition`).
@@ -78,6 +79,11 @@ final class ReaderModel {
     @ObservationIgnored private var celebratedChapters: Set<Int64> = []
     /// The chapter last shared with the account's other devices (Continue on).
     @ObservationIgnored private var sharedChapterID: Int64?
+    /// Discord presence: when this reader opened (the activity's start), the manga's AniList id (0: none, read once)
+    /// and whether the reader closed (a lookup still running must not put the activity back).
+    @ObservationIgnored private var presenceOpenedAtMs: Int64?
+    @ObservationIgnored private var presenceAniListID: Int64?
+    @ObservationIgnored private var presenceClosed = false
     /// The chapter the chapter buttons asked for, until its pages show: a second tap moves on from it.
     private(set) var openingChapter: ChapterRecord?
     /// Bumped by `open`, so a load it replaced drops its pages instead of adding them to the new chapter's.
@@ -262,6 +268,7 @@ final class ReaderModel {
                     }
             }
             let chapterChanged = page.chapterID != sharedChapterID
+            presenceClosed = false
             currentPageIndex = page.index
             clock.activity(at: .now, calendar: .current)
             preload(around: page)
@@ -275,10 +282,44 @@ final class ReaderModel {
         }
     }
 
+    /// The reader closed: Discord presence clears (`docs/discord-presence.md`).
+    func closePresence(app: AppModel) {
+        presenceClosed = true
+        app.discord.stop()
+    }
+
+    /// Discord Rich Presence: the chapter and page being read. Not in incognito, and not with an NSFW source.
+    private func sharePresence(app: AppModel, manga: MangaRecord, chapter: ChapterRecord, immediately: Bool) {
+        guard app.discord.enabled else { return }
+        let openedAt = presenceOpenedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000)
+        presenceOpenedAtMs = openedAt
+        var event = DiscordPresence.Event(kind: .manga, title: manga.title)
+        event.episode = chapter.isRecognizedNumber ? chapter.chapterNumber : nil
+        event.unitTitle = chapter.name
+        event.page = currentPageIndex + 1
+        event.pageCount = currentPageCount
+        event.openedAtMs = openedAt
+        event.cover = manga.thumbnailURL
+        event.adult = DiscordPresence
+            .looksAdult(genres: manga.genre) || ((source as? any InstalledSource)?.isNSFW ?? false)
+        let mangaID = manga.id
+        Task { [weak self] in
+            guard let self else { return }
+            if presenceAniListID == nil, let mangaID {
+                let tracks = await (try? app.database.tracks(mangaID: mangaID)) ?? []
+                presenceAniListID = tracks.first { $0.syncID == TrackerID.aniList.rawValue }?.mediaID ?? 0
+            }
+            guard !presenceClosed else { return }
+            event.anilistId = presenceAniListID.flatMap { $0 > 0 ? $0 : nil }
+            app.discord.update(event, debounced: !immediately)
+        }
+    }
+
     /// Continue on: the chapter and page being read, for the account's other devices. Not in incognito.
     func shareNowPlaying(app: AppModel, immediately: Bool) {
         guard !incognito, let manga, let chapter = currentChapter, currentPageCount > 0 else { return }
         sharedChapterID = chapter.id
+        sharePresence(app: app, manga: manga, chapter: chapter, immediately: immediately)
         let finished = next(after: chapter) == nil && currentPageIndex >= currentPageCount - 1
         app.nowPlaying.shareReading(
             app.nowPlaying.readingRecord(
@@ -491,7 +532,13 @@ final class ReaderModel {
         Task { await save(left, app: app) }
         generation += 1
         openingChapter = chapter
-        let fetched = items.filter { if case let .page(page) = $0 { page.chapterID == id } else { false } }
+        let fetched = items.filter {
+            if case let .page(page) = $0 {
+                page.chapterID == id
+            } else {
+                false
+            }
+        }
         items = []
         loadedChapters = []
         currentChapter = nil

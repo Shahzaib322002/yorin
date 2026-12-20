@@ -154,7 +154,7 @@ struct SourceGetControl: View {
         switch state {
         case .idle, .failed:
             Button(action: action) {
-                Text(failed ? "Retry" : title)
+                Text(failed ? "Try again" : title)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(palette.onPrimary)
                     .padding(.horizontal, 14)
@@ -163,7 +163,7 @@ struct SourceGetControl: View {
             }
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)
-            .accessibilityLabel(failed ? "Retry install" : title)
+            .accessibilityLabel(failed ? "Try again" : title)
         case .queued:
             Text("Waiting")
                 .font(.caption.weight(.semibold))

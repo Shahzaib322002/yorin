@@ -368,7 +368,11 @@ struct CustomizeBrowseForm: View {
         case .anime:
             pinsSection(app.media.sources(for: .anime).map(ModernMediaSources.tile))
         case .moviesTV:
-            pinsSection(app.media.stremio.addons.map { ModernMediaSources.tile($0, pinned: []) })
+            pinsSection(app.media.stremio.addons.map { ModernMediaSources.tile(
+                $0,
+                pinned: [],
+                icon: app.yorinServer.iconURL(forAddon: $0.key)
+            ) })
         case .novels:
             EmptyView()
         }

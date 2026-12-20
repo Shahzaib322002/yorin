@@ -2,6 +2,13 @@ import MangaData
 import NovelCore
 import SwiftUI
 
+/// Where a library update is: the novels done and in all, and the one being fetched.
+struct NovelUpdateProgress {
+    var done: Int
+    var total: Int
+    var current: String
+}
+
 @MainActor
 @Observable
 final class NovelLibraryModel {
@@ -10,6 +17,11 @@ final class NovelLibraryModel {
     private(set) var categories: [NovelCategoryRecord] = []
     private(set) var loading = true
     var filter = NovelLibraryFilter()
+    /// A library update is running: the novels done and in all, and the novel being fetched.
+    private(set) var updating: NovelUpdateProgress?
+    /// How the last update ended ("5 new chapters in 2 novels"), shown for a few seconds.
+    private(set) var updateSummary: String?
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
 
     var visible: [LibraryNovel] {
         filter.apply(to: items, downloaded: downloaded, localSourceID: NovelIDs.localSourceID)
@@ -27,6 +39,54 @@ final class NovelLibraryModel {
         downloaded = await downloads ?? downloaded
         self.categories = await categories ?? self.categories
         loading = false
+    }
+
+    /// Fetches the web and light novels again (the whole library, or one category) with `NovelRefresher`, as the
+    /// library update does, and says what came of it.
+    func update(categoryID: Int64?, app: AppModel) {
+        guard updating == nil else { return }
+        let targets = NovelLibraryUpdate.candidates(
+            in: items,
+            categoryID: categoryID,
+            trackerSourceID: NovelIDs.trackerSourceID
+        )
+        guard !targets.isEmpty else {
+            show(String(localized: "Nothing to update here. Books and imported files have no source to check."))
+            return
+        }
+        updating = NovelUpdateProgress(done: 0, total: targets.count, current: targets[0].title)
+        updateTask = Task { [weak self] in
+            var fresh: [Int] = []
+            var failed = 0
+            for (offset, novel) in targets.enumerated() {
+                guard !Task.isCancelled, let self else { return }
+                updating = NovelUpdateProgress(done: offset, total: targets.count, current: novel.title)
+                do {
+                    try await fresh.append(NovelRefresher.refresh(novel, app: app))
+                } catch {
+                    failed += 1
+                }
+            }
+            guard let self else { return }
+            updating = nil
+            await load(app.database)
+            show(NovelLibraryUpdate.summary(newChapters: fresh, failed: failed))
+        }
+    }
+
+    func cancelUpdate() {
+        updateTask?.cancel()
+        updating = nil
+    }
+
+    private func show(_ text: String) {
+        updateSummary = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if self?.updateSummary == text {
+                self?.updateSummary = nil
+            }
+        }
     }
 
     func remove(_ item: LibraryNovel, database: AppDatabase) async {
@@ -65,6 +125,7 @@ struct NovelLibraryView: View {
                 navigate(.novel(id: id))
             }
             .sheet(isPresented: $importingTrackers) { NovelTrackerImportSheet() }
+            .safeAreaInset(edge: .bottom) { updateStatus }
             .themedBackground()
     }
 
@@ -113,6 +174,39 @@ struct NovelLibraryView: View {
         }
     }
 
+    /// "Updating 3 of 12 · Title" with Cancel while an update runs, then what it found.
+    @ViewBuilder
+    private var updateStatus: some View {
+        if let updating = model.updating {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(updating.done), total: Double(max(1, updating.total)))
+                    .progressViewStyle(.circular)
+                    .tint(Color.novelsAccent)
+                Text("Updating \(updating.done + 1) of \(updating.total) \u{B7} \(updating.current)")
+                    .font(.footnote)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button("Cancel") { model.cancelUpdate() }
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 16)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .contain)
+        } else if let summary = model.updateSummary {
+            Text(summary)
+                .font(.footnote.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 8)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+
     private var empty: some View {
         ContentUnavailableView {
             Label("No novels yet", systemImage: "book.closed")
@@ -148,6 +242,11 @@ struct NovelLibraryView: View {
                     NovelChip(title: category.name, isOn: model.filter.categoryID == category.id) {
                         model.filter.categoryID = model.filter.categoryID == category.id ? nil : category.id
                     }
+                    .contextMenu {
+                        Button("Update category", systemImage: "arrow.clockwise") {
+                            model.update(categoryID: category.id, app: app)
+                        }
+                    }
                 }
             }
             .padding(.horizontal)
@@ -167,6 +266,25 @@ struct NovelLibraryView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Button("Update library", systemImage: "arrow.clockwise") {
+                    model.update(categoryID: nil, app: app)
+                }
+                .disabled(model.updating != nil || model.items.isEmpty)
+                if !model.categories.isEmpty {
+                    Menu("Update category", systemImage: "arrow.clockwise.circle") {
+                        ForEach(model.categories) { category in
+                            Button(category.name) { model.update(categoryID: category.id, app: app) }
+                        }
+                    }
+                    .disabled(model.updating != nil)
+                }
+                Button("Surprise me", systemImage: "dice") {
+                    if let pick = NovelLibraryUpdate.surprise(in: model.visible), let id = pick.novel.id {
+                        navigate(.novel(id: id))
+                    }
+                }
+                .disabled(model.visible.isEmpty)
+                Divider()
                 Picker("Sort", selection: $sortRaw) {
                     ForEach(NovelLibrarySort.allCases, id: \.rawValue) { sort in
                         Text(sort.label).tag(sort.rawValue)

@@ -1,4 +1,5 @@
 import Foundation
+import MediaCore
 
 /// The proxy's upstream side: one URLSession whose delegate runs on the proxy queue and streams each response to
 /// its client connection. Playlists are read whole and rewritten; everything else is passed through as it arrives,
@@ -28,7 +29,7 @@ final class ProxyUpstream: NSObject, URLSessionDataDelegate, @unchecked Sendable
     /// Forwards `request` for `connection`; `proxy` maps an upstream URL found in a playlist to a proxied one.
     func start(_ request: URLRequest, connection: ProxyConnection, proxy: @escaping (URL) -> URL) {
         let task = session.dataTask(with: request)
-        let exchange = ProxyExchange(task: task, connection: connection, proxy: proxy)
+        let exchange = ProxyExchange(task: task, connection: connection, requestURL: request.url, proxy: proxy)
         exchanges[task.taskIdentifier] = exchange
         connection.onClose = { [weak self, weak task] in
             guard let self, let task else { return }
@@ -65,6 +66,8 @@ final class ProxyExchange: @unchecked Sendable {
     let task: URLSessionDataTask
     let connection: ProxyConnection
     let proxy: (URL) -> URL
+    /// The upstream URL as asked for, with the fragment that names a DASH representation.
+    let requestURL: URL?
     private var playlistURL: URL?
     private var playlistBody = Data()
     private var headSent = false
@@ -73,9 +76,10 @@ final class ProxyExchange: @unchecked Sendable {
     private var status = 502
     private var responseHeaders: [String: String] = [:]
 
-    init(task: URLSessionDataTask, connection: ProxyConnection, proxy: @escaping (URL) -> URL) {
+    init(task: URLSessionDataTask, connection: ProxyConnection, requestURL: URL?, proxy: @escaping (URL) -> URL) {
         self.task = task
         self.connection = connection
+        self.requestURL = requestURL
         self.proxy = proxy
     }
 
@@ -138,6 +142,10 @@ final class ProxyExchange: @unchecked Sendable {
     }
 
     private func sendPlaylist(from url: URL) {
+        if DashManifest.isManifest(playlistBody) {
+            sendDash(from: url)
+            return
+        }
         guard HLSProxyRewriter.isPlaylist(playlistBody) else {
             // Not a playlist after all (a segment with a vague type): pass it on unchanged.
             sendHead(headers: responseHeaders, length: playlistBody.count)
@@ -147,6 +155,33 @@ final class ProxyExchange: @unchecked Sendable {
         let text = String(bytes: playlistBody, encoding: .utf8) ?? String(bytes: playlistBody, encoding: .isoLatin1) ??
             ""
         let rewritten = Data(HLSProxyRewriter.rewrite(text, playlistURL: url, proxy: proxy).utf8)
+        status = 200
+        sendHead(headers: ["Content-Type": "application/vnd.apple.mpegurl"], length: rewritten.count)
+        connection.send(rewritten) { [connection] in connection.close() }
+    }
+
+    /// A DASH manifest as HLS: the master playlist, or the media playlist of the representation in the fragment.
+    private func sendDash(from url: URL) {
+        let manifestURL = (requestURL ?? url).withoutFragment
+        let marker = "yorin-dash="
+        let fragment = requestURL?.fragment
+        let playlist: String? = if let fragment, fragment.hasPrefix(marker) {
+            DashManifest.mediaPlaylist(
+                playlistBody, url: manifestURL,
+                representation: String(fragment.dropFirst(marker.count)).removingPercentEncoding ?? ""
+            )
+        } else {
+            DashManifest.master(playlistBody, url: manifestURL) { id in
+                var parts = URLComponents(url: manifestURL, resolvingAgainstBaseURL: false)
+                parts?.fragment = marker + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)
+                return parts?.url ?? manifestURL
+            }
+        }
+        guard let playlist else {
+            connection.respondError(502)
+            return
+        }
+        let rewritten = Data(HLSProxyRewriter.rewrite(playlist, playlistURL: manifestURL, proxy: proxy).utf8)
         status = 200
         sendHead(headers: ["Content-Type": "application/vnd.apple.mpegurl"], length: rewritten.count)
         connection.send(rewritten) { [connection] in connection.close() }
@@ -186,5 +221,13 @@ final class ProxyExchange: @unchecked Sendable {
             result["Accept-Ranges"] = "bytes"
         }
         return result
+    }
+}
+
+private extension URL {
+    var withoutFragment: URL {
+        var parts = URLComponents(url: self, resolvingAgainstBaseURL: false)
+        parts?.fragment = nil
+        return parts?.url ?? self
     }
 }

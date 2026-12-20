@@ -157,6 +157,12 @@
                         try? await Task.sleep(for: .milliseconds(300))
                         MediaTabSwitch.shared.requestedRoute = .watchingSettings
                     }
+                    if ProcessInfo.processInfo.arguments.contains("-uitest-discord") {
+                        try? await Task.sleep(for: .milliseconds(1200))
+                        MediaTabSwitch.request(.settings)
+                        try? await Task.sleep(for: .milliseconds(300))
+                        MediaTabSwitch.shared.requestedRoute = .discordSettings
+                    }
                     if ProcessInfo.processInfo.arguments.contains("-uitest-about") {
                         try? await Task.sleep(for: .milliseconds(1200))
                         MediaTabSwitch.request(.settings)

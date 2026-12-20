@@ -159,6 +159,7 @@ struct PlayerView: View {
         self.system = system
         brightnessOnOpen = UIScreen.current?.brightness
         pip.setAutomatic(model.settings.autoPiP)
+        PlayerOrientation.openIfWanted(model)
         pip.onRestore = { model.showControls() }
         pip.onStateChange = { active in
             model.persistProgress(force: true)

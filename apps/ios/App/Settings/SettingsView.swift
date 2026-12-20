@@ -5,7 +5,7 @@ import SwiftUI
 /// (`SettingsMainController`) in J2K's order, and help and about at the bottom.
 struct SettingsView: View {
     enum Section: String, CaseIterable, Identifiable, Hashable {
-        case general, appearance, library, reader, habits, downloads, browse, tracking, sync, backup, security,
+        case general, appearance, library, reader, habits, downloads, browse, tracking, discord, sync, backup, security,
              advanced,
              about
 
@@ -23,6 +23,7 @@ struct SettingsView: View {
             case .downloads: "Downloads"
             case .browse: "Browse"
             case .tracking: "Tracking"
+            case .discord: "Discord"
             case .sync: "Sync"
             case .backup: "Backup and restore"
             case .security: "Security"
@@ -41,6 +42,7 @@ struct SettingsView: View {
             case .downloads: "arrow.down.circle.fill"
             case .browse: "safari.fill"
             case .tracking: "arrow.triangle.2.circlepath"
+            case .discord: SettingsIcon.assetPrefix + "DiscordMark"
             case .sync: "arrow.triangle.2.circlepath.icloud.fill"
             case .backup: "externaldrive.fill"
             case .security: "lock.fill"
@@ -60,6 +62,7 @@ struct SettingsView: View {
             case .downloads: .teal
             case .browse: .cyan
             case .tracking: .orange
+            case .discord: Color(red: 0.345, green: 0.396, blue: 0.949)
             case .sync: .blue
             case .backup: .purple
             case .security: .indigo
@@ -72,9 +75,14 @@ struct SettingsView: View {
         static let groups: [[Section]] = [
             [.general, .appearance],
             [.library, .reader, .habits, .downloads, .browse],
-            [.tracking, .sync, .backup],
+            [.tracking] + shownWhenAvailable(.discord) + [.sync, .backup],
             [.security, .advanced],
         ]
+
+        /// Discord shows only in builds that carry the Discord Social SDK.
+        static func shownWhenAvailable(_ section: Section) -> [Section] {
+            section != .discord || DiscordPresenceCenter.isAvailable ? [section] : []
+        }
 
         /// Settings inside this section, for J2K's settings search.
         var searchTerms: [String] {
@@ -121,7 +129,11 @@ struct SettingsView: View {
                     "Extension repositories", "Languages",
                 ]
             case .tracking: TrackerID.mangaTrackers.map(\.name) + ["Movies & TV"] + TrackerID.tvTrackers.map(\.name)
-                + ["Books", "Hardcover", "API token"]
+                + ["Books", "Hardcover", "API token", "Novel sites", "Novel Updates", "NovelList"]
+            case .discord: [
+                    "Discord status", "Show on Discord", "Rich Presence", "Connect Discord", "Show titles",
+                    "Show covers", "Hide 18+ titles", "View on AniList button",
+                ]
             case .sync: ["Sync folder", "Sync now", "Sync automatically", "Devices", "Spotlight", "Handoff"]
             case .backup: ["Create backup", "Restore backup", "Automatic backups"]
             case .security: ["Require unlock", "Face ID", "Lock when idle", "Hide app contents", "Incognito mode"]
@@ -241,6 +253,8 @@ struct SettingsView: View {
     #if DEBUG
         /// `-uitest-habits-settings`: opens Reading habits, for screenshots.
         @State private var opensHabits = ProcessInfo.processInfo.arguments.contains(HabitsDebugSeed.settingsArgument)
+        /// `-uitest-stremio-demo <state>`: opens Settings › Library with a canned Stremio import state.
+        @State private var opensLibrary = ProcessInfo.processInfo.arguments.contains("-uitest-stremio-demo")
     #endif
 
     var body: some View {
@@ -386,6 +400,7 @@ struct SettingsView: View {
         }
         #if DEBUG
         .navigationDestination(isPresented: $opensHabits) { ReadingHabitsSettingsView() }
+        .navigationDestination(isPresented: $opensLibrary) { LibrarySettingsView() }
         #endif
         .navigationDestination(for: Page.self) { page in
             switch page {
@@ -414,6 +429,7 @@ struct SettingsView: View {
             case .downloads: DownloadSettingsView()
             case .browse: BrowseSettingsView()
             case .tracking: TrackingSettingsView()
+            case .discord: DiscordSettingsView()
             case .sync: SyncSettingsView()
             case .backup: BackupSettingsView()
             case .security: SecuritySettingsView()
@@ -447,7 +463,7 @@ struct SettingsView: View {
     }
 
     private var matches: [(section: Section, term: String)] {
-        Section.allCases.flatMap { section in
+        Section.allCases.flatMap(Section.shownWhenAvailable).flatMap { section in
             section.searchTerms.filter { $0.localizedCaseInsensitiveContains(query) }.map { (section, $0) }
         }
     }

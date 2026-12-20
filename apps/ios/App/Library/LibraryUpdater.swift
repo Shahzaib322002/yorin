@@ -226,8 +226,10 @@ final class LibraryUpdater {
     // MARK: Notifications
 
     static func requestNotificationPermission() async {
-        // UI tests and screenshot launches never see the system prompt.
-        guard !Onboarding.Launch.current.isTesting else { return }
+        // UI tests and screenshot launches never see the system prompt (`-skip-notification-prompt`: Simulator
+        // reviews, which have no one to answer it).
+        guard !Onboarding.Launch.current.isTesting,
+              !ProcessInfo.processInfo.arguments.contains("-skip-notification-prompt") else { return }
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
     }
 

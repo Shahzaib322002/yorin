@@ -1,5 +1,6 @@
 // swiftlint:disable file_length type_body_length function_body_length
 import MangaCore
+import SourceRuntime
 import SwiftUI
 
 /// Settings › Sources: everything in one place, one section per type that is on (Manga, Anime, Movies & TV,
@@ -20,6 +21,7 @@ struct SettingsSourcesPage: View {
     @State private var query: String
     @State private var addRequest: BrowseSourcesView.AddRequest?
     @State private var detail: SourceListItem?
+    @State private var removingRepo: CloudStreamRepoTarget?
     @State private var choosingLanguages = false
     @State private var pendingUnverified: AvailableItem?
     @State private var jumped = false
@@ -27,6 +29,7 @@ struct SettingsSourcesPage: View {
     @State private var removingServer: ServerRemovalTarget?
     #if DEBUG
         @State private var debugRepo = false
+        @State private var debugLocalRepo: String?
     #endif
     private let model = SourcesPageModel.shared
     private var queue = SourceInstallQueue.shared
@@ -117,8 +120,20 @@ struct SettingsSourcesPage: View {
             Haptics.play(.press)
             await model.load(app: app, preferences: preferences, reload: true)
         }
+        .cloudStreamRepoRemoval($removingRepo)
         .sheet(item: $addRequest) { request in
-            SourcesAddSheet(initialLink: request.link) { Task { await model.load(app: app, preferences: preferences) } }
+            SourcesAddSheet(
+                initialLink: request.link,
+                onChanged: { Task { await model.load(app: app, preferences: preferences) } },
+                openServer: { id in
+                    addRequest = nil
+                    navigate(.yorinServer(id: id))
+                },
+                openRepo: { serverID, url in
+                    addRequest = nil
+                    navigate(.cloudStreamRepo(serverID: serverID, url: url))
+                }
+            )
         }
         .sheet(item: $detail) { item in
             SourceSheet(
@@ -160,6 +175,17 @@ struct SettingsSourcesPage: View {
         #if DEBUG
             .navigationDestination(isPresented: $debugRepo) {
                 RepositoryPage(url: SourcesDebugSample.repos.first?.url ?? "", tab: .manga)
+            }
+            .navigationDestination(item: $debugLocalRepo) { RepositoryPage(url: $0, tab: .manga) }
+            .task {
+                // `-repo-demo` (with `-local-extensions-demo <link> sources`): opens the first repository added on
+                // this iPhone. `-repo-query <text>` and `-repo-status installed|updates|notInstalled` preset the page.
+                guard ProcessInfo.processInfo.arguments.contains("-repo-demo") else { return }
+                for _ in 0 ..< 240 where app.localExtensions.repositories.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                try? await Task.sleep(for: .milliseconds(1500))
+                debugLocalRepo = app.localExtensions.repositories.first?.url
             }
             .task {
                 guard SourcesDebugSample.open == "repo" else { return }
@@ -266,7 +292,7 @@ struct SettingsSourcesPage: View {
     private func addons(_ items: [SourceListItem], _ tab: ExtensionsTab) -> [SourceListItem] {
         items.filter {
             switch $0.target {
-            case .addon, .pluginRepo: $0.tabs.contains(tab)
+            case .addon, .pluginRepo, .cloudStreamRepo: $0.tabs.contains(tab)
             default: false
             }
         }
@@ -327,6 +353,9 @@ struct SettingsSourcesPage: View {
         let repoList = SourcesLogic.repos(repos, items: candidates, tab: tab)
         let extras = addons(items, tab)
         let serverList = servers(items, tab)
+        // Yorin servers without Mihon (no Suwayomi row above), such as CloudStream on this iPhone: their page holds
+        // the CloudStream repositories and extensions, so it needs its own row.
+        let yorinList = tab == .novels ? [] : app.yorinServer.servers.filter { $0.suwayomiServerID == nil }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: mode.systemImage)
@@ -347,6 +376,11 @@ struct SettingsSourcesPage: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
+            // Builds without the extension runtime (the public ones, for now) don't offer a switch with nothing behind
+            // it.
+            if tab == .manga || tab == .anime, app.localExtensions.isInBuild {
+                LocalExtensionsSection()
+            }
             VStack(spacing: 0) {
                 if !repoList.isEmpty {
                     groupLabel(tab == .novels ? "PLUGIN REPOSITORIES" : "EXTENSION REPOSITORIES")
@@ -357,7 +391,7 @@ struct SettingsSourcesPage: View {
                         repoRow(repo, tab: tab)
                     }
                 }
-                if !serverList.isEmpty {
+                if !serverList.isEmpty || !yorinList.isEmpty {
                     groupLabel(tab == .novels ? "CATALOGS" : "SERVERS")
                     ForEach(Array(serverList.enumerated()), id: \.element.id) { index, item in
                         if index > 0 {
@@ -365,20 +399,17 @@ struct SettingsSourcesPage: View {
                         }
                         serverRow(item)
                     }
-                }
-                if !extras.isEmpty {
-                    groupLabel(
-                        "ADD-ONS",
-                        trailing: app.media.stremio.addons.count > 1 ? ("Reorder", { reordering = true }) : nil
-                    )
-                    ForEach(Array(extras.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
+                    ForEach(Array(yorinList.enumerated()), id: \.element.id) { index, record in
+                        if index > 0 || !serverList.isEmpty {
                             SourcesDivider()
                         }
-                        addonRow(item, tab: tab)
+                        yorinServerRow(record)
                     }
                 }
-                if !repoList.isEmpty || !serverList.isEmpty || !extras.isEmpty {
+                if !extras.isEmpty {
+                    addonBlock(extras, tab: tab)
+                }
+                if !repoList.isEmpty || !serverList.isEmpty || !yorinList.isEmpty || !extras.isEmpty {
                     Divider()
                 }
                 Button { addRequest = BrowseSourcesView.AddRequest(link: "") } label: {
@@ -395,6 +426,23 @@ struct SettingsSourcesPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sources.add.\(tab.rawValue)")
+                if tab == .manga {
+                    Divider()
+                    Button { navigate(.yorinServerConnect) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "server.rack")
+                            Text("Connect a Yorin server")
+                            Spacer()
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.readableAccent(on: palette.background))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sources.yorinServer.connect")
+                }
             }
             .sourcesCard()
             .padding(.horizontal, 16)
@@ -491,6 +539,37 @@ struct SettingsSourcesPage: View {
         .removeServerMenu(ServerRemovalTarget(item), request: $removingServer)
     }
 
+    /// A Yorin server with no Suwayomi row: opens its page (repositories, extensions, engines).
+    private func yorinServerRow(_ record: YorinServerRecord) -> some View {
+        let extensions = record.cloudStreamExtensions.map { "\($0) CloudStream extension\($0 == 1 ? "" : "s")" }
+        return Button {
+            navigate(.yorinServer(id: record.serverID))
+        } label: {
+            HStack(spacing: 12) {
+                SourceMark(name: record.name, showsDot: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(record.name).font(.body.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        SourceKindBadge(text: "YORIN SERVER")
+                        Text(extensions ?? "Repositories and extensions")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("sources.yorinServer.\(record.serverID)")
+    }
+
     private func serverTag(_ item: SourceListItem) -> String {
         switch item.target {
         case .suwayomi: "SUWAYOMI"
@@ -508,6 +587,49 @@ struct SettingsSourcesPage: View {
         return item.detail
     }
 
+    @ViewBuilder
+    private func addonBlock(_ extras: [SourceListItem], tab: ExtensionsTab) -> some View {
+        let split = CloudStreamRepoLogic.grouped(
+            extras.filter { !$0.isRepository }, group: \.group, isLead: { _ in false }
+        )
+        let repos = extras.filter(\.isRepository)
+        if !split.plain.isEmpty || !split.groups.isEmpty {
+            groupLabel(
+                "ADD-ONS",
+                trailing: app.media.stremio.addons.count > 1 ? ("Reorder", { reordering = true }) : nil
+            )
+            ForEach(Array(split.plain.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    SourcesDivider()
+                }
+                addonRow(item, tab: tab)
+            }
+            ForEach(split.groups, id: \.name) { group in
+                Text(group.name)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        SourcesDivider()
+                    }
+                    addonRow(item, tab: tab)
+                }
+            }
+        }
+        if !repos.isEmpty {
+            groupLabel("REPOSITORIES", trailing: nil)
+            ForEach(Array(repos.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    SourcesDivider()
+                }
+                addonRow(item, tab: tab)
+            }
+        }
+    }
+
     private func addonRow(_ item: SourceListItem, tab: ExtensionsTab) -> some View {
         let other: ExtensionsTab = tab == .anime ? .moviesTV : .anime
         let alsoIn = item.tabs.contains(other) && tabs.contains(other) ? "Also in \(other.title)" : item.detail
@@ -515,6 +637,8 @@ struct SettingsSourcesPage: View {
             Button {
                 switch item.target {
                 case let .addon(key): navigate(.stremioAddon(key: key))
+                case .pluginRepo: navigate(.mediaPlugins)
+                case let .cloudStreamRepo(serverID, url): navigate(.cloudStreamRepo(serverID: serverID, url: url))
                 default: navigate(.watchingSettings)
                 }
             } label: {
@@ -540,6 +664,18 @@ struct SettingsSourcesPage: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(minHeight: 60)
+        .contextMenu {
+            if case .pluginRepo = item.target {
+                Button("Remove repository", systemImage: "trash", role: .destructive) {
+                    Task { await model.remove(item, app: app, preferences: preferences) }
+                }
+            }
+            if case let .cloudStreamRepo(serverID, url) = item.target {
+                Button("Remove repository", systemImage: "trash", role: .destructive) {
+                    removingRepo = CloudStreamRepoTarget(serverID: serverID, url: url, name: item.name)
+                }
+            }
+        }
     }
 
     private func addonLine(_ item: SourceListItem, alsoIn: String) -> String {
@@ -558,7 +694,8 @@ struct SettingsSourcesPage: View {
     @ViewBuilder
     private func addonSwitch(_ item: SourceListItem) -> some View {
         if case let .addon(key) = item.target,
-           let addon = app.media.stremio.addons.first(where: { $0.key == key }), !addon.ref.needsSetup {
+           let addon = app.media.stremio.addons.first(where: { $0.key == key }), !addon.ref.needsSetup,
+           app.yorinServer.owner(ofAddon: key) == nil {
             Toggle("Enabled", isOn: Binding {
                 addon.ref.enabled
             } set: { on in
@@ -758,16 +895,17 @@ struct SettingsSourcesPage: View {
 
     private func addonTarget(_ item: SourceListItem) -> Bool {
         switch item.target {
-        case .addon, .pluginRepo: true
+        case .addon, .pluginRepo, .cloudStreamRepo: true
         default: false
         }
     }
 
     private func open(_ item: SourceListItem) {
         switch item.target {
-        case .manga, .media, .novel: detail = item
+        case .manga, .local, .media, .novel: detail = item
         case let .addon(key): navigate(.stremioAddon(key: key))
-        case .pluginRepo: navigate(.watchingSettings)
+        case .pluginRepo: navigate(.mediaPlugins)
+        case let .cloudStreamRepo(serverID, url): navigate(.cloudStreamRepo(serverID: serverID, url: url))
         case let .jellyfin(id): navigate(.mediaServer(sourceID: id))
         case let .share(id): navigate(.mediaShare(sourceID: id, path: ""))
         case let .suwayomi(id): navigate(.suwayomiServer(id: id))
@@ -806,7 +944,7 @@ private struct AddonOrderSheet: View {
                 Section {
                     ForEach(hub.addons) { addon in
                         HStack(spacing: 12) {
-                            StremioAddonLogo(url: addon.manifest.logo)
+                            StremioAddonLogo(url: app.yorinServer.iconURL(forAddon: addon.key) ?? addon.manifest.logo)
                             Text(addon.name)
                         }
                     }

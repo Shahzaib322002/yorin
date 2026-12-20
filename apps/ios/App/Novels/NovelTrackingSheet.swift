@@ -21,8 +21,17 @@ struct NovelTrackingSheet: View {
         app.novelTracking
     }
 
+    /// The trackers of the sheet: the three with accounts always, a novel site only when logged in or linked (it
+    /// is logged in under Settings › Tracking › Novel sites).
     private var trackers: [TrackerID] {
-        NovelTrackingManager.trackers(for: kind)
+        NovelTrackingManager.trackers(for: kind).filter { tracker in
+            !TrackerID.novelSiteTrackers.contains(tracker) || app.tracking.isLoggedIn(tracker)
+                || tracks.contains { $0.trackerID == tracker.rawValue }
+        }
+    }
+
+    private var accountTrackers: [TrackerID] {
+        trackers.filter { !TrackerID.novelSiteTrackers.contains($0) }
     }
 
     private var anyLoggedIn: Bool {
@@ -50,7 +59,8 @@ struct NovelTrackingSheet: View {
                     logInSection
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.novelsError).font(.footnote)
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.novelsError)
+                        .font(.footnote)
                 }
             }
             .navigationTitle("Tracking")
@@ -74,7 +84,7 @@ struct NovelTrackingSheet: View {
         Section {
             HStack(spacing: 12) {
                 HStack(spacing: -6) {
-                    ForEach(trackers) { TrackerLogo(tracker: $0, size: 28) }
+                    ForEach(accountTrackers) { TrackerLogo(tracker: $0, size: 28) }
                 }
                 Text("Log in to AniList, MyAnimeList or Hardcover to track this novel.").font(.subheadline)
             }
@@ -86,9 +96,8 @@ struct NovelTrackingSheet: View {
                 Label("Open tracking settings", systemImage: "gearshape")
             }
         } footer: {
-            Text(
-                "Novels track on AniList and MyAnimeList, books on Hardcover. Chapters you finish are sent forward only."
-            )
+            Text("Novels track on AniList and MyAnimeList, books on Hardcover. "
+                + "Chapters you finish are sent forward only.")
         }
     }
 
@@ -102,7 +111,8 @@ struct NovelTrackingSheet: View {
         } else if let track = tracks.first(where: { $0.trackerID == tracker.rawValue }) {
             if let failure = manager.failure(novelID: novelID, trackerID: track.trackerID) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.novelsError).font(.footnote)
+                    Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.novelsError)
+                        .font(.footnote)
                     Button("Retry") { Task { await manager.push(track) } }
                 }
             }
@@ -166,7 +176,7 @@ private struct NovelTrackEditor: View {
             get: { status },
             set: { save(NovelTrackRules.withStatus(track, $0, now: .now)) }
         )) {
-            ForEach(Self.order, id: \.self) { Text(Self.title($0)).tag($0) }
+            ForEach(NovelTrackingManager.statuses(for: tracker), id: \.self) { Text(Self.title($0)).tag($0) }
         }
         Stepper(
             "Chapters \(Int(track.lastChapterRead))\(track.totalChapters > 0 ? " / \(track.totalChapters)" : "")",
@@ -176,6 +186,19 @@ private struct NovelTrackEditor: View {
             ),
             in: 0 ... (track.totalChapters > 0 ? track.totalChapters : 100_000)
         )
+        if tracker != .novelUpdates {
+            scorePicker(scores)
+        }
+        dateRow("Started", \.startDate)
+        dateRow("Finished", \.finishDate)
+        Button("Remove", role: .destructive) { confirmingRemoval = true }
+            .confirmationDialog("Remove tracking?", isPresented: $confirmingRemoval) {
+                Button("Remove here only") { remove(false) }
+                Button("Also remove from \(tracker.name)", role: .destructive) { remove(true) }
+            }
+    }
+
+    private func scorePicker(_ scores: [String]) -> some View {
         Picker("Score", selection: Binding(
             get: {
                 app.tracking.scoreIndex(MediaTrackRules.scaleUnits(track.score, tracker: tracker), tracker: tracker)
@@ -190,13 +213,6 @@ private struct NovelTrackEditor: View {
         )) {
             ForEach(scores.indices, id: \.self) { Text(scores[$0]).tag($0) }
         }
-        dateRow("Started", \.startDate)
-        dateRow("Finished", \.finishDate)
-        Button("Remove", role: .destructive) { confirmingRemoval = true }
-            .confirmationDialog("Remove tracking?", isPresented: $confirmingRemoval) {
-                Button("Remove here only") { remove(false) }
-                Button("Also remove from \(tracker.name)", role: .destructive) { remove(true) }
-            }
     }
 
     static let order: [NovelTrackRules.Status] = [.reading, .planToRead, .completed, .rereading, .onHold, .dropped]

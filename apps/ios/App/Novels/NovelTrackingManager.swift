@@ -10,11 +10,17 @@ import Observation
 @MainActor
 @Observable
 final class NovelTrackingManager {
-    static let trackers: [TrackerID] = [.aniList, .myAnimeList, .hardcover]
+    static let trackers: [TrackerID] = [.aniList, .myAnimeList, .hardcover, .novelUpdates, .novelList]
 
     /// The trackers of a novel's sheet in order: a book lists Hardcover first, any other novel AniList first.
     static func trackers(for kind: NovelKind) -> [TrackerID] {
         NovelTrackRules.trackerOrder(trackers.map(\.rawValue), kind: kind).compactMap(TrackerID.init(rawValue:))
+    }
+
+    /// The statuses a tracker offers: NovelList stores no On hold (it would come back as Plan to read).
+    static func statuses(for tracker: TrackerID) -> [NovelTrackRules.Status] {
+        let all: [NovelTrackRules.Status] = [.reading, .planToRead, .completed, .rereading, .onHold, .dropped]
+        return tracker == .novelList ? all.filter { $0 != .onHold } : all
     }
 
     /// Goes up whenever a row changes, for the sheet and the title page's tile.
@@ -60,7 +66,24 @@ final class NovelTrackingManager {
                     status: nil, chapters: nil, summary: hit.summary, url: hit.url, year: hit.year
                 )
             }
+        case .novelUpdates, .novelList:
+            return try await siteSearch(query, on: tracker)
         default: return []
+        }
+    }
+
+    private func siteSearch(_ query: String, on tracker: TrackerID) async throws -> [TrackerMedia] {
+        guard let sites = tracking?.novelSites, sites.isLoggedIn(tracker) else { throw TrackerError.notLoggedIn }
+        let hits = try await siteCall(tracker) {
+            tracker == .novelUpdates
+                ? try await sites.novelUpdates.search(query)
+                : try await sites.novelList.search(query)
+        }
+        return hits.map { hit in
+            TrackerMedia(
+                tracker: tracker, id: hit.remoteID, title: hit.title, cover: hit.cover, format: "Novel",
+                status: nil, chapters: nil, summary: nil, url: hit.url, altTitles: hit.altTitles
+            )
         }
     }
 
@@ -76,6 +99,15 @@ final class NovelTrackingManager {
         case .hardcover:
             return try await hardcover { try await $0.entry(remoteID: remoteID, total: total) }
                 .map(Self.remoteEntry)
+        case .novelUpdates, .novelList:
+            let sites = tracking.novelSites
+            guard sites.isLoggedIn(tracker) else { throw TrackerError.notLoggedIn }
+            let entry = try await siteCall(tracker) {
+                tracker == .novelUpdates
+                    ? try await sites.novelUpdates.entry(remoteID: remoteID)
+                    : try await sites.novelList.entry(remoteID: remoteID)
+            }
+            return entry.map { Self.remoteEntry($0, tracker: tracker) }
         default:
             return nil
         }
@@ -101,6 +133,20 @@ final class NovelTrackingManager {
                 progress: track.lastChapterRead, total: track.totalChapters, score: track.score
             )
             track.libraryID = try await hardcover { try await $0.save(input) }.libraryID
+        case .novelUpdates, .novelList:
+            let input = NovelSiteTrack(
+                remoteID: track.remoteID, status: track.status, lastChapterRead: track.lastChapterRead,
+                score: track.score, remoteURL: track.remoteURL
+            )
+            let site = tracking.novelSites
+            let isUpdates = track.trackerID == TrackerID.novelUpdates.rawValue
+            try await siteCall(isUpdates ? .novelUpdates : .novelList) {
+                if isUpdates {
+                    try await site.novelUpdates.save(input)
+                } else {
+                    try await site.novelList.save(input)
+                }
+            }
         default:
             throw TrackerError.api("This tracker has no novel lists.")
         }
@@ -137,8 +183,27 @@ final class NovelTrackingManager {
                 progress: track.lastChapterRead, total: track.totalChapters, score: track.score
             )
             try await hardcover { try await $0.delete(input) }
+        case .novelUpdates, .novelList:
+            // The sites offer no removal call this app knows: only the local link is removed.
+            break
         default:
             break
+        }
+    }
+
+    /// One Novel Updates or NovelList call: a refused session logs out and marks the login expired.
+    private func siteCall<Result>(_ tracker: TrackerID, _ call: () async throws -> Result) async throws -> Result {
+        try await Self.siteCall(tracker, expire: { [weak tracking] in tracking?.expireLogin($0) }, call)
+    }
+
+    static func siteCall<Result>(
+        _ tracker: TrackerID, expire: (TrackerID) -> Void, _ call: () async throws -> Result
+    ) async throws -> Result {
+        do {
+            return try await call()
+        } catch NovelSiteError.needsLogin {
+            expire(tracker)
+            throw TrackerError.loginExpired(tracker)
         }
     }
 
@@ -165,6 +230,15 @@ final class NovelTrackingManager {
         )
     }
 
+    /// A site's entry as the entry the other trackers give.
+    static func remoteEntry(_ entry: NovelSiteEntry, tracker: TrackerID) -> RemoteAnimeEntry {
+        RemoteAnimeEntry(
+            tracker: tracker, remoteID: entry.remoteID, animeID: entry.remoteID, libraryID: nil, title: "",
+            progress: entry.progress, totalEpisodes: 0, status: AnimeStatus(rawValue: entry.status) ?? .watching,
+            score: entry.score, startDate: 0, finishDate: 0, updatedAt: .now, url: entry.remoteURL, cover: nil
+        )
+    }
+
     // MARK: Binding
 
     /// Binds the novel to a tracker entry: takes the user's list entry if there is one (and sends chapters read here
@@ -175,10 +249,21 @@ final class NovelTrackingManager {
         let chapters = await (try? database.novelChapters(novelID: novelID)) ?? []
         let local = NovelTrackRules.localProgress(chapters)
         // Hardcover's chapter total is the novel's own count (it converts pages through it).
-        let total = media.tracker == .hardcover ? chapters.count : media.chapters ?? 0
+        let ownCount = media.tracker == .hardcover || TrackerID.novelSiteTrackers.contains(media.tracker)
+        let total = ownCount ? chapters.count : media.chapters ?? 0
         var track: NovelTrackRecord
         if let existing = try await findEntry(remoteID: media.id, on: media.tracker, total: total) {
             track = Self.record(existing, novelID: novelID, tracker: media.tracker)
+            // A site's entry has no title or total of its own: the search result's and the novel's stay.
+            if track.title.isEmpty {
+                track.title = media.title
+            }
+            if track.remoteURL.isEmpty {
+                track.remoteURL = media.url
+            }
+            if track.totalChapters == 0 {
+                track.totalChapters = total
+            }
             if local > Int(track.lastChapterRead),
                let ahead = NovelTrackRules.onChapterRead(track, chapter: local, now: now) {
                 track = ahead
@@ -193,20 +278,27 @@ final class NovelTrackingManager {
             track = try await save(track)
         }
         try await database.saveNovelTrack(track)
-        let provider = switch media.tracker {
+        await rememberIDs(media, novelID: novelID)
+        failures["\(novelID)/\(track.trackerID)"] = nil
+        bump()
+        return track
+    }
+
+    /// Stores the tracker's id for the novel, as the other apps' matching uses it (the sites have none).
+    private func rememberIDs(_ media: TrackerMedia, novelID: Int64) async {
+        let provider: String? = switch media.tracker {
         case .aniList: "anilist"
         case .hardcover: "hardcover"
+        case .novelUpdates, .novelList: nil
         default: "mal"
         }
+        guard let provider else { return }
         var ids = [provider: String(media.id)]
         if let malID = media.malID {
             ids["mal"] = String(malID)
         }
         let known = await (try? database.novelExternalIDs(novelID: novelID)) ?? [:]
         try? await database.setNovelExternalIDs(novelID: novelID, known.merging(ids) { mine, _ in mine })
-        failures["\(novelID)/\(track.trackerID)"] = nil
-        bump()
-        return track
     }
 
     func remove(_ track: NovelTrackRecord, fromTracker: Bool) async throws {

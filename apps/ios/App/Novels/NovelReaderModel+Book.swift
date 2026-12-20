@@ -77,7 +77,7 @@ extension NovelReaderModel {
 
     /// Chapters laid end to end by their words, for a book; nil for a web novel (its scrubber is the chapter).
     var segments: [NovelScrub.Segment]? {
-        guard isBook, extras.words.count >= chapters.count, chapters.count > 1 else { return nil }
+        guard isBook, !continuousActive, extras.words.count >= chapters.count, chapters.count > 1 else { return nil }
         let list = chapters.compactMap { chapter in chapter.id.map { NovelScrub.Chapter(id: $0, name: chapter.name) } }
         let average = max(1, extras.words.values.reduce(0, +) / max(1, extras.words.count))
         return NovelScrub.segments(list, weight: { self.extras.words[$0] }, fallback: average)
@@ -456,6 +456,8 @@ extension NovelReaderModel {
         }
         chromeVisible = true
         extras.bookmarked = false
+        // Auto-scroll stops at the end of the book.
+        stopAuto()
     }
 
     func markBookFinished() {

@@ -1,5 +1,6 @@
 // swiftlint:disable file_length type_body_length function_body_length line_length cyclomatic_complexity
 import MangaCore
+import SourceRuntime
 import SwiftUI
 
 /// One source's sheet: its health and the fix, Browse, Update and Share link, Pinned and Show in Browse, the main
@@ -214,6 +215,7 @@ struct SourceSheet: View {
         switch item.target {
         case .media: navigate(.mediaSource(id: id))
         case .novel: navigate(.novelSource(id: id))
+        case .local where item.tabs.contains(.anime): navigate(.mediaSource(id: id))
         default: navigate(.source(id: id, listing: .popular))
         }
     }
@@ -258,16 +260,26 @@ struct SourceSheet: View {
     private var settingsSection: some View {
         if let id = sourceID {
             switch item.target {
-            case .manga:
-                if let source = app.source(id: id), !source.preferenceDefinitions.isEmpty {
+            case .manga, .local:
+                if let local = app.source(id: id) as? LocalExtensionSource, local.info.configurable == true {
+                    VStack(alignment: .leading, spacing: 0) {
+                        SourcesSectionLabel("SOURCE SETTINGS")
+                        NavigationLink { SourceSettingsView(sourceID: id) } label: { linkRow("Settings") }
+                            .buttonStyle(.plain)
+                            .sourcesCard()
+                            .padding(.horizontal, 16)
+                    }
+                } else if let source = app.source(id: id), !source.preferenceDefinitions.isEmpty {
                     let definitions = source.preferenceDefinitions
                     // The first two switches or pickers, drawn straight in the card like Pinned above; text fields and
-                    // multi-selects need the full page. (A Form per row nested a grouped list in the card and clipped it.)
+                    // multi-selects need the full page. (A Form per row nested a grouped list in the card and clipped
+                    // it.)
                     let preview = Array(definitions.filter(\.fitsInlineRow).prefix(2))
                     VStack(alignment: .leading, spacing: 0) {
                         SourcesSectionLabel("SOURCE SETTINGS")
                         VStack(spacing: 0) {
-                            // The link only when the card leaves something out: "All 1 setting" under that one setting says nothing.
+                            // The link only when the card leaves something out: "All 1 setting" under that one setting
+                            // says nothing.
                             let showsAll = preview.count == definitions.count
                             ForEach(Array(preview.enumerated()), id: \.offset) { index, definition in
                                 if index > 0 {

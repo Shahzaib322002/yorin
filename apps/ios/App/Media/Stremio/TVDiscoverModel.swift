@@ -240,7 +240,8 @@ final class TVDiscoverModel {
     /// Adds a catalog item to the library without opening it (the hero's +); its page fills the episodes later.
     static func addToLibrary(_ item: StremioMetaPreview, database: AppDatabase) async -> Bool {
         let target = target(item)
-        var record = MediaRecord(kind: target.kind, sourceID: target.sourceID, url: target.url, title: item.name)
+        let kind: MediaKind = StremioAnimeKind.isAnime(id: item.id, genres: item.genres) ? .anime : target.kind
+        var record = MediaRecord(kind: kind, sourceID: target.sourceID, url: target.url, title: item.name)
         record.thumbnailURL = item.poster
         record.backgroundURL = item.background
         record.description = item.description

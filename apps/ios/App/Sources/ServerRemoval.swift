@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerRemovalTarget: Identifiable, Equatable {
     enum Kind: Equatable {
         case suwayomi(Int64)
+        case yorinServer(Int64)
         case jellyfin(Int64)
         case share(Int64)
         case book(Int64)
@@ -15,6 +16,7 @@ struct ServerRemovalTarget: Identifiable, Equatable {
     var id: String {
         switch kind {
         case let .suwayomi(id): "suwayomi:\(id)"
+        case let .yorinServer(id): "yorin:\(id)"
         case let .jellyfin(id): "jellyfin:\(id)"
         case let .share(id): "share:\(id)"
         case let .book(id): "book:\(id)"
@@ -27,6 +29,9 @@ struct ServerRemovalTarget: Identifiable, Equatable {
         case .suwayomi:
             "Its sources leave your lists. Manga in your library stay; they update again once you add the "
                 + "server back, or migrate them to another source."
+        case .yorinServer:
+            "Its sources and add-ons leave your lists. Titles in your library stay; they show as missing until you "
+                + "connect again."
         default:
             "Titles in your library stay."
         }
@@ -51,9 +56,13 @@ struct ServerRemovalTarget: Identifiable, Equatable {
     func remove(app: AppModel) async {
         switch kind {
         case let .suwayomi(id):
-            if let server = app.suwayomi.server(id) {
+            if let connection = app.yorinServer.connection(forSuwayomi: id) {
+                await app.yorinServer.disconnect(connection.serverID)
+            } else if let server = app.suwayomi.server(id) {
                 await app.suwayomi.remove(server)
             }
+        case let .yorinServer(id):
+            await app.yorinServer.disconnect(id)
         case let .jellyfin(id):
             if let server = app.media.jellyfin.server(id) {
                 await app.media.jellyfin.remove(server)

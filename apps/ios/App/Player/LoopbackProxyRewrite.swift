@@ -12,8 +12,9 @@ enum LoopbackProxyURL {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+        // A DASH manifest is answered as HLS, so it carries the HLS extension too.
         let name = upstream.lastPathComponent.isEmpty || upstream.lastPathComponent == "/"
-            ? "index" : upstream.lastPathComponent
+            ? "index" : upstream.pathExtension.lowercased() == "mpd" ? "index.m3u8" : upstream.lastPathComponent
         let safeName = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "index"
         return URL(string: "http://127.0.0.1:\(port)/\(route)/\(encoded)/\(safeName)")!
     }
@@ -39,7 +40,7 @@ enum HLSProxyRewriter {
             return true
         }
         let ext = url.pathExtension.lowercased()
-        if ext == "m3u8" || ext == "m3u" {
+        if ext == "m3u8" || ext == "m3u" || ext == "mpd" || type.contains("dash+xml") {
             return true
         }
         // Some hosts serve playlists as text/plain or with no type at all.

@@ -1,4 +1,5 @@
 import MediaCore
+import SourceRuntime
 import SwiftUI
 
 /// An add-on's 36 pt logo tile (corner 9), or the hub glyph without a logo.
@@ -84,7 +85,7 @@ private struct StremioAddonRow: View {
     var body: some View {
         let hub = app.media.stremio
         HStack(spacing: 12) {
-            StremioAddonLogo(url: addon.manifest.logo)
+            StremioAddonLogo(url: app.yorinServer.iconURL(forAddon: addon.key) ?? addon.manifest.logo)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(addon.name).lineLimit(1)
@@ -99,12 +100,14 @@ private struct StremioAddonRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Toggle("Enabled", isOn: Binding {
-                addon.ref.enabled
-            } set: { enabled in
-                Task { await hub.setEnabled(addon, enabled) }
-            })
-            .labelsHidden()
+            if app.yorinServer.owner(ofAddon: addon.key) == nil {
+                Toggle("Enabled", isOn: Binding {
+                    addon.ref.enabled
+                } set: { enabled in
+                    Task { await hub.setEnabled(addon, enabled) }
+                })
+                .labelsHidden()
+            }
         }
         .frame(minHeight: 44)
     }
@@ -314,31 +317,62 @@ struct StremioAddonPage: View {
     private func content(_ addon: InstalledStremioAddon) -> some View {
         let hub = app.media.stremio
         let manifest = addon.manifest
+        let owner = app.yorinServer.owner(ofAddon: addon.key)
         return List {
             Section {
                 intro(addon)
             }
-            Section {
-                Toggle("Enabled", isOn: Binding { addon.ref.enabled } set: { enabled in
-                    Task { await hub.setEnabled(addon, enabled) }
-                })
-                if manifest.configurable {
-                    Button("Configure") {
-                        if let url = URL(string: StremioRoutes.configureURL(manifestURL: addon.ref.manifestURL)) {
-                            openURL(url)
+            if LocalAniyomiAddons.isLocal(addon.ref.manifestURL) {
+                Section {
+                    Text("An Aniyomi extension on this iPhone. Turn it off or remove it in Settings › Extensions.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .themedRows()
+                discoverSection(manifest)
+                about(addon)
+            } else {
+                if let owner {
+                    Section {
+                        Label(
+                            owner.isPaused
+                                ? "Paused: \(owner.name) isn't answering"
+                                : "Runs on \(owner.name)",
+                            systemImage: "server.rack"
+                        )
+                        .foregroundStyle(owner.isPaused ? Color.orange : Color.primary)
+                    } footer: {
+                        Text("This add-on is managed by the Yorin server. Remove the server to remove it.")
+                    }
+                    .themedRows()
+                }
+                if owner == nil {
+                    Section {
+                        Toggle("Enabled", isOn: Binding { addon.ref.enabled } set: { enabled in
+                            Task { await hub.setEnabled(addon, enabled) }
+                        })
+                        if manifest.configurable {
+                            Button("Configure") {
+                                if let url = URL(string: StremioRoutes
+                                    .configureURL(manifestURL: addon.ref.manifestURL)) {
+                                    openURL(url)
+                                }
+                            }
+                            .disabled(addon.ref.needsSetup)
+                            Button("Paste a new link") { relinking = true }
                         }
                     }
-                    .disabled(addon.ref.needsSetup)
-                    Button("Paste a new link") { relinking = true }
+                    .themedRows()
+                }
+                discoverSection(manifest)
+                about(addon)
+                if owner == nil {
+                    Section {
+                        Button("Remove add-on", role: .destructive) { confirmingRemoval = true }
+                    }
+                    .themedRows()
                 }
             }
-            .themedRows()
-            discoverSection(manifest)
-            about(addon)
-            Section {
-                Button("Remove add-on", role: .destructive) { confirmingRemoval = true }
-            }
-            .themedRows()
         }
         .listStyle(.insetGrouped)
         .sheet(isPresented: $relinking) {
@@ -364,7 +398,7 @@ struct StremioAddonPage: View {
     private func intro(_ addon: InstalledStremioAddon) -> some View {
         let manifest = addon.manifest
         return VStack(spacing: 8) {
-            StremioAddonLogo(url: manifest.logo, size: 72)
+            StremioAddonLogo(url: app.yorinServer.iconURL(forAddon: addon.key) ?? manifest.logo, size: 72)
             Text(manifest.name).font(.title3.weight(.bold))
             Text("v\(manifest.version) · \(StremioSecrets.host(addon.ref.manifestURL))")
                 .font(.footnote)

@@ -69,15 +69,23 @@ struct MediaLibraryView: View {
     @State private var selecting = false
     @State private var categorizing: [MediaLibraryItem]?
     @State private var showingDisplay = false
-    @AppStorage(MediaLibraryDisplayKeys.sort) private var sort = MediaLibrarySort.lastWatched.rawValue
-    @AppStorage(MediaLibraryDisplayKeys.reversed) private var reversed = false
-    @AppStorage(MediaLibraryDisplayKeys.continueWatching) private var showsContinue = true
-    @AppStorage(MediaLibraryDisplayKeys.counts) private var showsCounts = true
     @AppStorage private var sourceFilter: String
+    private let display: MediaLibraryDisplayPrefs
     private var store = MediaModeStore.shared
+
+    private static var displayDetents: Set<PresentationDetent> {
+        #if DEBUG
+            // `-uitest-media-display` opens it tall, for screenshots.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-media-display") {
+                return [.large]
+            }
+        #endif
+        return [.medium, .large]
+    }
 
     init(mode: MediaMode) {
         self.mode = mode
+        display = MediaLibraryDisplayPrefs(mode: mode)
         _sourceFilter = AppStorage(wrappedValue: LibrarySourceFilter.all.rawValue, MediaLibraryDisplayKeys.source(mode))
     }
 
@@ -126,7 +134,7 @@ struct MediaLibraryView: View {
                     MediaEmptyState(mode: mode)
                         .padding(.top, 60)
                 } else {
-                    if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty, showsContinue,
+                    if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty, display.continueWatching,
                        !selecting {
                         continueRow
                     }
@@ -151,7 +159,9 @@ struct MediaLibraryView: View {
                             saved: Set(model.items.filter { $0.sourceID == server.sourceID }.map(\.url))
                         )
                     } else {
-                        categoryTabs
+                        if display.categoryLayout == .tabs {
+                            categoryTabs
+                        }
                         grid
                     }
                 }
@@ -164,43 +174,52 @@ struct MediaLibraryView: View {
             await reload()
         }
         .task(id: store.libraryVersion) { await reload() }
-        .task(id: app.mediaTracking.revision) { model.badges = await app.mediaTracking.badges() }
-        .mediaPlayback($playback)
-        .toolbar { toolbar }
-        .navigationTitle(selecting ? "\(selection.count) selected" : mode.title)
-        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selecting {
-                selectionBar.transition(.move(edge: .bottom).combined(with: .opacity))
+        #if DEBUG
+            // `-uitest-media-display`: opens the Display sheet for screenshots.
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("-uitest-media-display") {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    showingDisplay = true
+                }
             }
-        }
-        .animation(Motion.list, value: selecting)
-        .sheet(isPresented: $showingDisplay) {
-            MediaLibraryDisplaySheet(mode: mode)
+        #endif
+            .task(id: app.mediaTracking.revision) { model.badges = await app.mediaTracking.badges() }
+            .mediaPlayback($playback)
+            .toolbar { toolbar }
+            .navigationTitle(selecting ? "\(selection.count) selected" : mode.title)
+            .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if selecting {
+                    selectionBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(Motion.list, value: selecting)
+            .sheet(isPresented: $showingDisplay) {
+                MediaLibraryDisplaySheet(mode: mode)
+                    .presentationDetents(Self.displayDetents)
+                    .presentationDragIndicator(.visible)
+                    .formSheetSizing()
+            }
+            .sheet(isPresented: Binding { categorizing != nil } set: {
+                if !$0 {
+                    categorizing = nil
+                }
+            }) {
+                MediaCategoriesSheet(items: categorizing ?? []) { checks in
+                    applyCategories(checks, to: categorizing ?? [])
+                }
                 .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
                 .formSheetSizing()
-        }
-        .sheet(isPresented: Binding { categorizing != nil } set: {
-            if !$0 {
-                categorizing = nil
             }
-        }) {
-            MediaCategoriesSheet(items: categorizing ?? []) { checks in
-                applyCategories(checks, to: categorizing ?? [])
+            .alert("Couldn't play", isPresented: Binding { error != nil } set: {
+                if !$0 {
+                    error = nil
+                }
+            }) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(error ?? "")
             }
-            .presentationDetents([.medium, .large])
-            .formSheetSizing()
-        }
-        .alert("Couldn't play", isPresented: Binding { error != nil } set: {
-            if !$0 {
-                error = nil
-            }
-        }) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(error ?? "")
-        }
     }
 
     @ToolbarContentBuilder
@@ -260,7 +279,7 @@ struct MediaLibraryView: View {
     private var categoryTabs: some View {
         CapsuleTabs(
             items: model.tabs.map {
-                .init(id: $0.id, title: $0.name, count: showsCounts ? filtered($0.items).count : nil)
+                .init(id: $0.id, title: $0.name, count: display.counts ? filtered($0.items).count : nil)
             },
             selection: $selectedTab
         )
@@ -271,48 +290,59 @@ struct MediaLibraryView: View {
         return LibraryServers.filter(items.filter { shelf.includes($0.kind) }, filter, servers: servers) { $0.sourceID }
     }
 
-    private var currentItems: [MediaLibraryItem] {
-        // Shown (and sorted) by the title "English titles" picks.
+    /// One category's titles, shown (and sorted) by the title "English titles" picks.
+    private func items(in tab: MediaLibraryTab) -> [MediaLibraryItem] {
         let aliases = TitleAliases.shared
-        let items = filtered(model.tabs.first { $0.id == selectedTab }?.items ?? []).map { item in
+        let items = filtered(tab.items).map { item in
             var item = item
             item.title = aliases.display(item.title, kind: TitleAliases.kind(item.kind))
             return item
         }
-        return (MediaLibrarySort(rawValue: sort) ?? .lastWatched).sorted(items, reversed: reversed)
+        return display.sort.sorted(items, reversed: display.reversed) { $0.sortFields }
+    }
+
+    /// Categories with titles, for Sections.
+    private var sectionTabs: [MediaLibraryTab] {
+        model.tabs.filter { !filtered($0.items).isEmpty }
+    }
+
+    private var currentItems: [MediaLibraryItem] {
+        if display.categoryLayout == .sections {
+            var seen = Set<Int64>()
+            return sectionTabs.flatMap { items(in: $0) }.filter { seen.insert($0.id).inserted }
+        }
+        return model.tabs.first { $0.id == selectedTab }.map(items(in:)) ?? []
     }
 
     @ViewBuilder
     private var grid: some View {
-        let items = currentItems
-        if items.isEmpty {
-            ContentUnavailableView(
-                "Nothing here yet",
-                systemImage: model.tabs.first { $0.id == selectedTab }?.status?.systemImage ?? "folder",
-                description: Text("Long-press a title to move it to this category.")
-            )
-            .padding(.top, 20)
-        } else {
-            let servers = servers
-            LazyVGrid(columns: gridColumns(size: 1), spacing: 14) {
-                ForEach(items) { item in
-                    MediaPosterCell(
-                        title: item.title,
-                        coverURL: item.coverURL,
-                        progress: item.progress,
-                        newEpisodes: item.newEpisodes,
-                        subtitle: item.seasonBadge ?? (item.total > 0 ? "\(item.seen)/\(item.total) watched" : nil),
-                        trackBadge: model.badges[item.id],
-                        serverBadge: LibraryServers.badge(sourceID: item.sourceID, servers: servers),
-                        selected: selecting ? selection.contains(item.id) : nil
-                    )
-                    .onTapGesture { tap(item) }
-                    .onLongPressGesture { longPress(item) }
-                    .accessibilityAction(named: selecting ? "Toggle selection" : "Select") { longPress(item) }
+        if display.categoryLayout == .sections, !sectionTabs.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                ForEach(sectionTabs) { tab in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(tab.name).font(.headline).accessibilityAddTraits(.isHeader)
+                            if display.counts {
+                                Text("\(items(in: tab).count)").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        content(items(in: tab))
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .animation(Motion.list, value: items.map(\.id))
+        } else {
+            let items = currentItems
+            if items.isEmpty {
+                ContentUnavailableView(
+                    "Nothing here yet",
+                    systemImage: model.tabs.first { $0.id == selectedTab }?.status?.systemImage ?? "folder",
+                    description: Text("Long-press a title to move it to this category.")
+                )
+                .padding(.top, 20)
+            } else {
+                content(items)
+            }
         }
     }
 
@@ -432,6 +462,92 @@ struct MediaLibraryView: View {
                 ) { playback = $0 }
             } catch {
                 self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: Layout and badges
+
+private extension MediaLibraryView {
+    /// Downloaded episodes by title, when the badge is on.
+    var downloadCounts: [Int64: Int] {
+        guard display.downloadedBadge else { return [:] }
+        return Dictionary(grouping: MediaDownloadCenter.shared.downloaded, by: \.mediaID).mapValues(\.count)
+    }
+
+    func downloaded(_ item: MediaLibraryItem, in counts: [Int64: Int]) -> Int {
+        (item.groupedIDs.isEmpty ? [item.id] : item.groupedIDs).reduce(0) { $0 + (counts[$1] ?? 0) }
+    }
+
+    func language(_ item: MediaLibraryItem) -> String? {
+        guard display.languageBadge, let lang = app.media.source(id: item.sourceID)?.lang, !lang.isEmpty else {
+            return nil
+        }
+        return lang.uppercased()
+    }
+
+    func content(_ items: [MediaLibraryItem]) -> some View {
+        Group {
+            if display.layout == .list {
+                listRows(items)
+            } else {
+                posterGrid(items)
+            }
+        }
+        .padding(.horizontal, 16)
+        .animation(Motion.list, value: items.map(\.id))
+    }
+
+    func listRows(_ items: [MediaLibraryItem]) -> some View {
+        let servers = servers
+        let counts = downloadCounts
+        return LazyVStack(spacing: 8) {
+            ForEach(items) { item in
+                MediaListRow(
+                    title: item.title,
+                    coverURL: item.coverURL,
+                    progress: item.progress,
+                    subtitle: item.seasonBadge ?? (item.total > 0 ? "\(item.seen)/\(item.total) watched" : nil),
+                    badges: CoverBadges(
+                        unread: display.unwatchedBadge ? item.newEpisodes : 0,
+                        showUnread: .count,
+                        downloaded: downloaded(item, in: counts),
+                        language: language(item)
+                    ),
+                    trackBadge: model.badges[item.id],
+                    serverBadge: LibraryServers.badge(sourceID: item.sourceID, servers: servers),
+                    selected: selecting ? selection.contains(item.id) : nil
+                )
+                .onTapGesture { tap(item) }
+                .onLongPressGesture { longPress(item) }
+                .accessibilityAction(named: selecting ? "Toggle selection" : "Select") { longPress(item) }
+            }
+        }
+    }
+
+    func posterGrid(_ items: [MediaLibraryItem]) -> some View {
+        let servers = servers
+        let counts = downloadCounts
+        return LazyVGrid(columns: gridColumns(size: display.gridSize), spacing: 14) {
+            ForEach(items) { item in
+                MediaPosterCell(
+                    title: item.title,
+                    coverURL: item.coverURL,
+                    progress: item.progress,
+                    newEpisodes: item.newEpisodes,
+                    subtitle: item.seasonBadge ?? (item.total > 0 ? "\(item.seen)/\(item.total) watched" : nil),
+                    trackBadge: model.badges[item.id],
+                    serverBadge: LibraryServers.badge(sourceID: item.sourceID, servers: servers),
+                    selected: selecting ? selection.contains(item.id) : nil,
+                    layout: display.layout,
+                    showsNewBadge: display.unwatchedBadge,
+                    downloaded: downloaded(item, in: counts),
+                    language: language(item)
+                )
+                .onTapGesture { tap(item) }
+                .onLongPressGesture { longPress(item) }
+                .accessibilityAction(named: selecting ? "Toggle selection" : "Select") { longPress(item) }
             }
         }
     }

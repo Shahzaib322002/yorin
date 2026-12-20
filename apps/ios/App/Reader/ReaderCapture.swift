@@ -349,13 +349,19 @@ struct ReaderCaptureLayer: ViewModifier {
                 StylisedShotSheet(request: request).presentationDetents([.large])
             }
             .socialSheet($capture.socialSheet)
-            .confirmationDialog(
-                model.pressedPage.map { "Page \($0.index + 1)" } ?? "",
-                isPresented: pageActionsShown,
-                titleVisibility: .visible,
-                presenting: model.pressedPage,
-                actions: pageActions
-            )
+            .background {
+                // The page menu reads the same in every theme and accent: label-coloured actions, not the
+                // accent tint, which can vanish on the translucent menu over a bright page.
+                Color.clear
+                    .confirmationDialog(
+                        model.pressedPage.map { "Page \($0.index + 1)" } ?? "",
+                        isPresented: pageActionsShown,
+                        titleVisibility: .visible,
+                        presenting: model.pressedPage,
+                        actions: pageActions
+                    )
+                    .tint(Color(uiColor: .label))
+            }
     }
 
     /// J2K's long tap actions for a page.

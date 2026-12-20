@@ -152,9 +152,10 @@ enum OrientationLock {
             }
         }
         // Refused (an iPad in a resizable window, an unsupported orientation): stay as is. The handler only runs on
-        // a refusal, so success is reported after a moment without one.
+        // a refusal, so success is reported after a moment without one. UIKit calls it off the main queue, so it is
+        // `@Sendable` (not main actor isolated, which would trap).
         let refusal = RefusalFlag()
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { @Sendable _ in
             Task { @MainActor in refusal.refused = true }
         }
         guard let done else { return }

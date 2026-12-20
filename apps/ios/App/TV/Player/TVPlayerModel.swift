@@ -230,7 +230,7 @@ final class TVPlayerModel {
             originalURL: url
         )
         let local = url.isFileURL && stream.container == .hls
-        guard !stream.headers.isEmpty || local,
+        guard !stream.headers.isEmpty || local || url.pathExtension.lowercased() == "mpd",
               let proxied = try? await LoopbackProxy.shared.url(for: url, headers: stream.headers) else { return item }
         item.url = proxied
         item.proxied = true

@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import Foundation
 import MangaData
 import NovelCore
@@ -14,7 +15,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
 
     private(set) var novel: NovelRecord?
     var chapters: [NovelChapterRecord] = []
-    private(set) var index = 0
+    var index = 0
     private(set) var loading = true
     private(set) var failure: NovelFailure?
     var finishedBook = false
@@ -22,7 +23,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     private(set) var progression = 0.0
     private(set) var page = 0
     private(set) var pages = 0
-    private(set) var chapterWords = NovelReadingMath.fallbackChapterWords
+    var chapterWords = NovelReadingMath.fallbackChapterWords
     var settings: NovelReaderSettings
     var perTitle: Bool
     var profiles: [NovelReaderProfile]
@@ -30,6 +31,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     var autoRunning = false
     private(set) var minutesLeft: Int?
     let speaker = NovelSpeaker()
+    let sleepTimer = NovelSleepTimer()
     /// An outside link waiting for the user's yes.
     var pendingLink: URL?
     private(set) var book: EpubBook?
@@ -37,6 +39,14 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     let extras = NovelReaderExtras()
     /// The chrome stays up while the reader interacts with it; each touch restarts the hide timer.
     var chromeTick = 0
+    /// Continuous scroll (Reading mode "Continuous"): the next chapters are appended below the open one. This device's
+    /// choice, on top of `settings.mode == "scroll"`.
+    var continuousOn = UserDefaults.standard.bool(forKey: NovelReaderModel.continuousKey)
+    /// The next chapter is being fetched for the scroll, or it could not be (Retry shows).
+    var appending = false
+    var appendFailure: NovelFailure?
+    /// The speed panel of auto-scroll shows.
+    var autoSpeedVisible = false
 
     @ObservationIgnored var app: AppModel?
     @ObservationIgnored var incognito = false
@@ -51,6 +61,12 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     @ObservationIgnored private var prefetched: (id: Int64, content: NovelChapterContent)?
     @ObservationIgnored private var prefetching: Int64?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// Continuous scroll: the chapters on the page in order, and the words of each, for the divider.
+    @ObservationIgnored var loadedIDs: [Int64] = []
+    @ObservationIgnored var loadedWords: [Int64: Int] = [:]
+    @ObservationIgnored var appendTask: Task<Void, Never>?
+    @ObservationIgnored var prepending = false
+    static let continuousKey = "novel_reader_continuous"
 
     init(novelID: Int64, chapterID: Int64) {
         self.novelID = novelID
@@ -65,6 +81,10 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
             self?.bridge.send(["type": "tts", "action": "highlight", "id": id ?? NSNull()])
         }
         speaker.onChapterFinished = { [weak self] in self?.speechChapterFinished() }
+        sleepTimer.onFire = { [weak self] in
+            self?.speaker.stop()
+            self?.keepAwakeChanged()
+        }
         bridge.onMessage = { [weak self] message in self?.handle(message) }
     }
 
@@ -98,11 +118,18 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     /// The reading status the settings ask for: `percent`, `page` (x of y) or `timeLeft`; nil when it is `none`.
     var overlayStatus: String? {
         switch settings.status {
-        case "percent": "\(Int((progression * 100).rounded())) %"
+        case "percent": percentStatus
         case "page": pages > 0 ? "Page \(page + 1) of \(pages)" : nil
         case "timeLeft": minutesLeft.map { $0 < 1 ? "Under 1 min left" : "\($0) min left" }
         default: nil
         }
+    }
+
+    /// "Ch. 13 · 2%": the chapter and how far in it.
+    private var percentStatus: String {
+        let percent = "\(Int((progression * 100).rounded()))%"
+        let name = label(chapter)
+        return name.isEmpty ? percent : "\(name) \u{B7} \(percent)"
     }
 
     var statusLine: String {
@@ -144,6 +171,8 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
 
     func stop() {
         loadTask?.cancel()
+        appendTask?.cancel()
+        sleepTimer.set(nil)
         speaker.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         saveNow()
@@ -170,6 +199,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
     private func loadCurrent() {
         guard let app, let novel, let chapter else { return }
         loadTask?.cancel()
+        appendTask?.cancel()
         loading = true
         failure = nil
         content = nil
@@ -184,6 +214,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
                 guard !Task.isCancelled, let self else { return }
                 content = loaded
                 chapterWords = loaded.words
+                loadedWords[chapter.id ?? 0] = loaded.words
                 NovelPace.recordChapter(novelID: novelID, words: loaded.words)
                 loading = false
                 openIfReady()
@@ -216,7 +247,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         if let bookTitle = novel?.title {
             message["book"] = bookTitle
         }
-        message["next"] = nextCard()
+        message["next"] = continuousActive ? NSNull() : nextCard()
         let words = chapterWordsPayload()
         message["chapters"] = words.words
         message["chapterIndex"] = index
@@ -234,6 +265,14 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         lastSave = Date()
         lastProgression = chapter.read ? 0 : chapter.progress
         bridge.send(message)
+        loadedIDs = [chapterID]
+        appendTask?.cancel()
+        appending = false
+        appendFailure = nil
+        bridge.send(["type": "hostSelection", "on": true])
+        bridge.send(["type": "continuous", "on": continuousActive])
+        appendNextIfNeeded()
+        prependPreviousIfNeeded()
         if speaker.active {
             requestSentences(attempt: 0)
         }
@@ -299,6 +338,11 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         )
         out["autoScroll"] = autoRunning ? settings.autoScroll : 0
         out["kind"] = kind
+        if settings.mode == "scroll" {
+            // The scroll modes show the status line natively (chapter and percent, clock, battery), not in the page.
+            out["showHeader"] = false
+            out["showFooter"] = false
+        }
         return out
     }
 
@@ -334,9 +378,7 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         if autoRunning {
             autoRunning = false
         } else {
-            if settings.autoScroll == 0 {
-                settings.autoScroll = 3
-            }
+            settings.autoScroll = NovelAutoScroll.startStep(saved: settings.autoScroll)
             autoRunning = true
         }
         sendSettings()
@@ -356,6 +398,12 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
             finishChapter()
         case "ttsSentences":
             speechSentences(message)
+        case "nearEnd":
+            appendNextIfNeeded()
+        case "chapterActive":
+            if let id = (message["chapter"] as? NSNumber)?.int64Value {
+                activeChapterChanged(id)
+            }
         case "chapterStart":
             if previousChapter != nil {
                 openPrevious()
@@ -395,7 +443,11 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         }
         let atEnd = (pages > 0 && page >= pages - 1 && progression > 0.9) || progression >= 0.985
         save(locator: locator, markRead: atEnd)
-        if progression > 0.6 {
+        if continuousActive {
+            if nextChapter == nil, progression >= 0.985, !finishedBook {
+                finishChapter()
+            }
+        } else if progression > 0.6 {
             prefetchNext()
         }
     }
@@ -472,6 +524,43 @@ final class NovelReaderModel { // swiftlint:disable:this type_body_length
         save(locator: locator, markRead: progression >= 0.985)
     }
 
+    /// A chapter of the continuous scroll was passed: it is read to its end.
+    func finish(chapterID: Int64) {
+        guard let app else { return }
+        if chapter?.id == chapterID {
+            save(locator: nil, markRead: true, forceProgress: 1)
+            return
+        }
+        guard !incognito, let at = chapters.firstIndex(where: { $0.id == chapterID }) else { return }
+        let newlyRead = !chapters[at].read
+        chapters[at].read = true
+        chapters[at].progress = 1
+        chapters[at].locator = nil
+        let number = chapters[at].number
+        let novelID = novelID
+        Task {
+            try? await app.database.saveNovelProgress(
+                chapterID: chapterID,
+                NovelProgress(locator: nil, progress: 1, markRead: true)
+            )
+            if newlyRead {
+                await app.novelTracking.chapterRead(novelID: novelID, number: number)
+            }
+        }
+    }
+
+    /// The open chapter changed without a reload (the continuous scroll): its place, not the last one's, is the one
+    /// the next save is about.
+    func resetPlace(for chapter: NovelChapterRecord) {
+        progression = chapter.read ? 0 : chapter.progress
+        lastProgression = progression
+        lastLocatorJSON = nil
+        lastChapterID = nil
+        lastSave = Date()
+        page = 0
+        pages = 0
+    }
+
     private func prefetchNext() {
         guard let app, let novel, let next = nextChapter, let id = next.id, prefetched?.id != id, prefetching != id
         else { return }
@@ -531,6 +620,9 @@ extension NovelReaderModel {
     /// The chapter's last sentence was read: on to the next chapter, or stop at the end of the book.
     private func speechChapterFinished() {
         save(locator: nil, markRead: true, forceProgress: 1)
+        if sleepTimer.chapterFinished() {
+            return
+        }
         if nextChapter != nil {
             openNext()
         } else {

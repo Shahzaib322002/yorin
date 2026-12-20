@@ -183,6 +183,7 @@ struct ReaderView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             model.pauseReadingClock()
+            model.closePresence(app: app)
             Task { await finishAndUpload() }
         }
     }

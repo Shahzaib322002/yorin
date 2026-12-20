@@ -33,6 +33,19 @@ final class MediaHub {
             repository = installed.entry.repository
         }
 
+        /// A source of an Aniyomi extension running on this iPhone (LocalExtensionsHub.animeSources).
+        init(id: Int64, name: String, lang: String, iconURL: URL?, version: String, repository: URL) {
+            self.id = id
+            self.name = name
+            self.lang = lang
+            types = ["anime"]
+            self.iconURL = iconURL
+            isVerified = true
+            hasSettings = false
+            self.version = version
+            self.repository = repository
+        }
+
         /// Whether the source serves this mode (anime sources are never listed under Movies & TV).
         func serves(_ mode: MediaMode) -> Bool {
             let lowered = Set(types.map { $0.lowercased() })
@@ -46,6 +59,9 @@ final class MediaHub {
     }
 
     private(set) var installed: [SourceSummary] = []
+    /// Aniyomi sources on this iPhone, native like the others: what is listed, and the host answering for each.
+    @ObservationIgnored var localSources: () -> [(summary: SourceSummary, host: MediaSourceHost)] = { [] }
+    @ObservationIgnored private var localHosts: [Int64: MediaSourceHost] = [:]
     private(set) var broken: [MediaSourceManager.Broken] = []
     private(set) var started = false
     private(set) var startError: String?
@@ -96,14 +112,19 @@ final class MediaHub {
 
     /// Re-reads installed and broken sources (after an install, update or removal).
     func refresh() async {
-        installed = await manager.installedSources().map(SourceSummary.init).sorted {
+        let local = localSources()
+        localHosts = Dictionary(local.map { ($0.summary.id, $0.host) }, uniquingKeysWith: { first, _ in first })
+        installed = await (manager.installedSources().map(SourceSummary.init) + local.map(\.summary)).sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
         broken = await manager.brokenSources()
     }
 
     func host(for id: Int64) async -> MediaSourceHost? {
-        await manager.host(for: id)
+        if let local = localHosts[id] {
+            return local
+        }
+        return await manager.host(for: id)
     }
 
     func source(id: Int64) -> SourceSummary? {

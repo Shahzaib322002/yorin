@@ -10,7 +10,9 @@ struct SourceSettingsView: View {
 
     var body: some View {
         Group {
-            if let source = app.source(id: sourceID), !source.preferenceDefinitions.isEmpty {
+            if let local = app.source(id: sourceID) as? LocalExtensionSource {
+                LocalSourceSettingsView(source: local)
+            } else if let source = app.source(id: sourceID), !source.preferenceDefinitions.isEmpty {
                 Form {
                     ForEach(source.preferenceDefinitions) { definition in
                         PreferenceRow(definition: definition, store: source.preferences)

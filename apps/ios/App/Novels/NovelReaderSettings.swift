@@ -39,9 +39,9 @@ extension Color {
     }
 }
 
+@MainActor
 extension NovelReaderSettings {
     /// The `settings` object of the bridge (shared/novel-reader/README.md): the stored keys, then the runtime ones.
-    @MainActor
     func bridge(systemDark: Bool, reduceMotion: Bool, wpm: Int) -> [String: Any] {
         var out = jsonObject
         let custom = NovelCustomFont.current
@@ -128,7 +128,11 @@ enum NovelCustomFont {
         let ext = source.pathExtension.lowercased()
         guard extensions.contains(ext) else { throw CocoaError(.fileReadUnsupportedScheme) }
         let scoped = source.startAccessingSecurityScopedResource()
-        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        defer {
+            if scoped {
+                source.stopAccessingSecurityScopedResource()
+            }
+        }
         try? FileManager.default.removeItem(at: directory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("custom.\(ext)")

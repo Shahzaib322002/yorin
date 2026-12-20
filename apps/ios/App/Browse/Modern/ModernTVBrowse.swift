@@ -104,14 +104,21 @@ struct ModernTVBrowseView: View {
             }
         case BrowseSection.continueReading:
             if !ContinueWatchingStore.shared.visible(model.continueWatching).isEmpty {
-                ModernContinueWatching(items: ContinueWatchingStore.shared.visible(model.continueWatching), playback: $playback)
+                ModernContinueWatching(
+                    items: ContinueWatchingStore.shared.visible(model.continueWatching),
+                    playback: $playback
+                )
             }
         case BrowseSection.pinnedSources:
             if !addons.isEmpty {
                 SourceQuickStrip(
                     title: "Your add-ons",
                     sources: ModernMediaSources.quick(
-                        addons.map { ModernMediaSources.tile($0, pinned: []) },
+                        addons.map { ModernMediaSources.tile(
+                            $0,
+                            pinned: [],
+                            icon: app.yorinServer.iconURL(forAddon: $0.key)
+                        ) },
                         pinned: layout.pinned
                     ),
                     open: { navigate(.stremioAddon(key: $0.id)) },
@@ -124,7 +131,11 @@ struct ModernTVBrowseView: View {
             if !addons.isEmpty {
                 SourcesGridSection(
                     title: "All add-ons",
-                    sources: addons.map { ModernMediaSources.tile($0, pinned: layout.pinned) },
+                    sources: addons.map { ModernMediaSources.tile(
+                        $0,
+                        pinned: layout.pinned,
+                        icon: app.yorinServer.iconURL(forAddon: $0.key)
+                    ) },
                     open: { navigate(.stremioAddon(key: $0.id)) },
                     itemMenu: { ModernMediaSources.pinMenu($0, mode: .moviesTV) }
                 )

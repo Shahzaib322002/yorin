@@ -1,7 +1,7 @@
 import Foundation
-import OSLog
 import MangaData
 import MediaCore
+import OSLog
 
 /// Episodes, streams and failover.
 extension PlayerModel {
@@ -240,7 +240,8 @@ extension PlayerModel {
         direct.waitsForPeers = TorrentStreaming.shared.isTorrent(stream.url)
         // A downloaded HLS copy is served by the proxy from disk (AVPlayer doesn't open file playlists reliably).
         let localPlaylist = url.isFileURL && stream.container == .hls
-        guard !stream.headers.isEmpty || localPlaylist, let proxyURL,
+        let dash = url.pathExtension.lowercased() == "mpd"
+        guard !stream.headers.isEmpty || localPlaylist || dash, let proxyURL,
               let proxied = try? await proxyURL(url, stream.headers) else { return direct }
         return PlaybackItem(
             url: proxied,

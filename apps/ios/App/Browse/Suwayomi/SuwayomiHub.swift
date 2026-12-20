@@ -13,6 +13,9 @@ struct SuwayomiServerRecord: Codable, Hashable, Identifiable, Sendable {
     var userName: String
     var addedAt: Int64
     var sources: [SuwayomiSourceInfo]
+    /// The Yorin server connection (`YorinServerRecord.serverID`) that added this record; its URL carries no token
+    /// (the connection's Keychain token is added when the client is built).
+    var managedBy: Int64?
 
     var id: Int64 {
         serverID
@@ -48,6 +51,8 @@ final class SuwayomiHub {
     /// Called after the server list or a server's sources change (the app re-reads its sources).
     @ObservationIgnored var onChange: (@MainActor () async -> Void)?
 
+    /// The base a managed record's client really talks to (its token is in the Keychain, never in the record).
+    @ObservationIgnored var managedBase: ((SuwayomiServerRecord) -> String?)?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let transport: any SuwayomiTransport
     private static let logger = Logger(subsystem: "Tachiyomi", category: "suwayomi")
@@ -96,7 +101,7 @@ final class SuwayomiHub {
 
     func client(_ server: SuwayomiServerRecord) -> SuwayomiClient {
         SuwayomiClient(
-            base: server.url,
+            base: managedBase?(server) ?? server.url,
             user: server.userName,
             password: Keychain.get(Self.passwordKey(server.serverID)) ?? "",
             transport: transport
@@ -151,6 +156,26 @@ final class SuwayomiHub {
         return record
     }
 
+    /// Adds or updates the Suwayomi side of a Yorin server connection: `url` is token-free (it is shown and stored),
+    /// `base` is the one the requests use, and `serverID` is set by the caller so it never contains the token.
+    @discardableResult
+    func addManaged(serverID: Int64, name: String, url: String, base: String, managedBy: Int64) async throws
+        -> SuwayomiServerRecord {
+        let sources = try await SuwayomiClient(base: base, user: "", password: "", transport: transport).sources()
+        let record = SuwayomiServerRecord(
+            serverID: serverID, name: name, url: url, userName: "",
+            addedAt: Int64(Date().timeIntervalSince1970 * 1000), sources: sources, managedBy: managedBy
+        )
+        if let index = servers.firstIndex(where: { $0.serverID == serverID }) {
+            servers[index] = record
+        } else {
+            servers.append(record)
+        }
+        save()
+        await onChange?()
+        return record
+    }
+
     /// Re-reads a server's installed sources (after installing or removing extensions there).
     func refreshSources(_ serverID: Int64) async throws {
         guard let server = server(serverID) else { throw SuwayomiError.removed }
@@ -164,6 +189,14 @@ final class SuwayomiHub {
     }
 
     #if DEBUG
+        /// `-uitest-yorin-server`: a managed record as if added, next to the others.
+        func debugAppend(_ record: SuwayomiServerRecord) async {
+            servers.removeAll { $0.serverID == record.serverID }
+            servers.append(record)
+            save()
+            await onChange?()
+        }
+
         /// `-uitest-servers`: a server as if added, without asking it anything.
         func debugSeed(_ record: SuwayomiServerRecord) async {
             servers = [record]

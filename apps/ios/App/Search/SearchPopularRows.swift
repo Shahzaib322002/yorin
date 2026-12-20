@@ -71,7 +71,7 @@ struct SearchPopularRows: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(anime) { media in
-                            NavigationLink(value: Route.mediaDetail(AniListTitle.target(media, english: english))) {
+                            NavigationLink(value: AniListTitle.route(media, english: english)) {
                                 CatalogPoster(media: media)
                             }
                             .buttonStyle(.plain)

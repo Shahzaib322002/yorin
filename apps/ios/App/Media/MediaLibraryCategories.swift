@@ -1,56 +1,17 @@
 import Foundation
 import MangaData
+import MediaCore
 
-/// The library's sort (the Display sheet).
-enum MediaLibrarySort: String, CaseIterable, Identifiable {
-    case title
-    case lastWatched
-    case dateAdded
-    case newEpisodes
-
-    var id: String {
-        rawValue
-    }
-
-    var label: String {
-        switch self {
-        case .title: "Title"
-        case .lastWatched: "Last watched"
-        case .dateAdded: "Date added"
-        case .newEpisodes: "New episodes"
-        }
-    }
-
-    /// Titles A–Z, most recently watched, most recently added, or most new episodes first; `reversed` flips it.
-    func sorted(_ items: [MediaLibraryItem], reversed: Bool) -> [MediaLibraryItem] {
-        let byTitle = { (lhs: MediaLibraryItem, rhs: MediaLibraryItem) in
-            lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-        }
-        let ordered = items.sorted { lhs, rhs in
-            switch self {
-            case .title:
-                byTitle(lhs, rhs)
-            case .lastWatched where lhs.lastSeen != rhs.lastSeen:
-                lhs.lastSeen > rhs.lastSeen
-            case .dateAdded where lhs.dateAdded != rhs.dateAdded:
-                lhs.dateAdded > rhs.dateAdded
-            case .newEpisodes where lhs.newEpisodes != rhs.newEpisodes:
-                lhs.newEpisodes > rhs.newEpisodes
-            default:
-                byTitle(lhs, rhs)
-            }
-        }
-        return reversed ? ordered.reversed() : ordered
+extension MediaLibraryItem {
+    /// What the Display sheet's sorts read.
+    var sortFields: MediaLibrarySort.Fields {
+        .init(title: title, lastSeen: lastSeen, dateAdded: dateAdded, newEpisodes: newEpisodes, unseen: unseen)
     }
 }
 
-/// The Display sheet's settings, in `UserDefaults`.
+/// The Display sheet's per-mode settings live in `MediaLibraryDisplaySettings` (MediaCore); this one is the library's
+/// Source filter.
 enum MediaLibraryDisplayKeys {
-    static let sort = "pref_media_library_sort"
-    static let reversed = "pref_media_library_sort_reversed"
-    static let continueWatching = "pref_media_library_continue"
-    static let counts = "pref_media_library_counts"
-
     /// Library's Source filter (`LibrarySourceFilter.rawValue`), one per mode.
     static func source(_ mode: MediaMode) -> String {
         "pref_media_library_source_\(mode.rawValue)"

@@ -205,6 +205,14 @@ final class DownloadManager {
         }
     }
 
+    /// `001.jpg`…: the place in the chapter, zero-padded to at least three digits (more for longer chapters), so
+    /// sorting the names keeps the order.
+    nonisolated static func pageFileName(position: Int, of count: Int, data: Data) -> String {
+        let digits = max(3, String(count).count)
+        let number = String(position + 1)
+        return String(repeating: "0", count: max(0, digits - number.count)) + number + "." + fileExtension(for: data)
+    }
+
     private func download(_ item: Item, app: AppModel) async {
         guard let source = app.catalog(id: item.manga.source) else {
             update(item.id, .failed("Extension not installed"))
@@ -218,18 +226,24 @@ final class DownloadManager {
         )
         let temporary = target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + "_tmp")
         do {
+            // A folder left by an interrupted download may hold pages of another attempt (other names or formats),
+            // which would sort in between: start empty.
+            try? FileManager.default.removeItem(at: temporary)
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
             let pages = try await source.pages(item.chapter.sChapter)
             update(item.id, .downloading(done: 0, total: pages.count))
             var done = 0
             // A few pages at a time, as J2K's downloader.
-            for batch in stride(from: 0, to: pages.count, by: 3)
-                .map({ Array(pages[$0 ..< min($0 + 3, pages.count)]) }) {
+            // Files are named by the page's place in the list, not the index the source gives it: some sources give
+            // every page the same index or their own numbering, and the pages then came back in the wrong order.
+            let numbered = Array(pages.enumerated())
+            for batch in stride(from: 0, to: numbered.count, by: 3)
+                .map({ Array(numbered[$0 ..< min($0 + 3, numbered.count)]) }) {
                 try await withThrowingTaskGroup(of: Void.self) { group in
-                    for page in batch {
+                    for (position, page) in batch {
                         group.addTask {
                             let data = try await source.fetchImage(page)
-                            let name = String(format: "%03d.%@", page.index + 1, Self.fileExtension(for: data))
+                            let name = Self.pageFileName(position: position, of: pages.count, data: data)
                             try data.write(to: temporary.appendingPathComponent(name), options: .atomic)
                         }
                     }

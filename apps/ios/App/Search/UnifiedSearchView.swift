@@ -357,7 +357,7 @@ struct UnifiedSearchHit: Identifiable, Hashable {
         title = name
         cover = media.cover
         subtitle = media.factsLine(withSeason: false)
-        destination = .mediaDetail(AniListTitle.target(media, english: english))
+        destination = AniListTitle.route(media, english: english)
         key = "anime|\(name)"
         kind = .anime
     }

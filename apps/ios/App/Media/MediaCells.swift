@@ -150,55 +150,81 @@ struct MediaPosterCell: View {
     var serverBadge: LibraryServerKind?
     /// While the library is selecting: whether this poster is picked.
     var selected: Bool?
+    /// The library's grid kind: the title under the cover (comfortable), over it (compact) or left out (cover only).
+    var layout: MediaLibraryLayout = .comfortableGrid
+    /// Whether the new-episode count shows on the cover (Display > Badges).
+    var showsNewBadge = true
+    /// Downloaded episodes of the title; 0 draws no badge.
+    var downloaded = 0
+    var language: String?
 
     @Environment(\.palette) private var palette
     private static let radius: CGFloat = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            MediaPoster(title: title, coverURL: coverURL, cornerRadius: Self.radius)
-                .overlay(alignment: .topLeading) {
-                    CoverBadges(unread: newEpisodes, showUnread: .count, inLibrary: inLibrary)
+            MediaPoster(
+                title: title,
+                coverURL: coverURL,
+                cornerRadius: Self.radius,
+                showsTitle: layout == .comfortableGrid
+            )
+            .overlay(alignment: .topLeading) {
+                CoverBadges(
+                    unread: showsNewBadge ? newEpisodes : 0,
+                    showUnread: .count,
+                    downloaded: downloaded,
+                    inLibrary: inLibrary,
+                    language: language
+                )
+            }
+            .overlay(alignment: .bottomLeading) {
+                if layout == .compactGrid {
+                    CompactCoverTitle(title: title, radius: Self.radius)
+                        .padding(.bottom, progress > 0 ? 3 : 0)
                 }
-                .overlay(alignment: .topTrailing) {
-                    if let trackBadge, trackBadge.isShown {
-                        MediaTrackBadgeView(badge: trackBadge).padding(6)
-                    }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let trackBadge, trackBadge.isShown {
+                    MediaTrackBadgeView(badge: trackBadge).padding(6)
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    if let serverBadge {
-                        LibraryServerBadge(kind: serverBadge)
-                            .padding(.trailing, 6)
-                            .padding(.bottom, progress > 0 ? 14 : 6)
-                    }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let serverBadge {
+                    LibraryServerBadge(kind: serverBadge)
+                        .padding(.trailing, 6)
+                        .padding(.bottom, progress > 0 ? 14 : 6)
                 }
-                .overlay(alignment: .bottom) {
-                    if progress > 0 {
-                        MediaProgressBar(value: progress, tint: palette.primary, height: 3)
-                            .padding(.horizontal, 6)
-                            .padding(.bottom, 6)
-                    }
+            }
+            .overlay(alignment: .bottom) {
+                if progress > 0 {
+                    MediaProgressBar(value: progress, tint: palette.primary, height: 3)
+                        .padding(.horizontal, layout == .compactGrid ? 0 : 6)
+                        .padding(.bottom, layout == .compactGrid ? 0 : 6)
                 }
-                .overlay(alignment: .topLeading) {
-                    if selected == true {
-                        RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                            .fill(palette.primary.opacity(0.28))
-                            .overlay(alignment: .topLeading) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.title3)
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(palette.onPrimary, palette.primary)
-                                    .padding(6)
-                            }
-                    }
+            }
+            .overlay(alignment: .topLeading) {
+                if selected == true {
+                    RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                        .fill(palette.primary.opacity(0.28))
+                        .overlay(alignment: .topLeading) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title3)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(palette.onPrimary, palette.primary)
+                                .padding(6)
+                        }
                 }
-                .coverFrame(cornerRadius: Self.radius)
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(2, reservesSpace: true)
-                .padding(.horizontal, 2)
-            if let subtitle {
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 2)
+            }
+            .coverFrame(cornerRadius: Self.radius)
+            if layout == .comfortableGrid {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .padding(.horizontal, 2)
+                if let subtitle {
+                    Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 2)
+                }
             }
         }
         .contentShape(Rectangle())
@@ -214,10 +240,72 @@ struct MediaPosterCell: View {
             newEpisodes > 0 ? "\(newEpisodes) new episode\(newEpisodes == 1 ? "" : "s")" : nil,
             progress > 0 ? "\(Int((progress * 100).rounded())) percent watched" : nil,
             inLibrary ? "In library" : nil,
+            downloaded > 0 ? "\(downloaded) downloaded" : nil,
+            language.map { "Language \($0)" },
             serverBadge.map { "From \($0.name)" },
             subtitle,
             selected == true ? "Selected" : nil,
         ])
+    }
+}
+
+/// A title as a library list row: the cover, title and watched count with a progress bar, badges on the trailing side.
+struct MediaListRow: View {
+    let title: String
+    let coverURL: String?
+    var progress: Double = 0
+    var subtitle: String?
+    var badges = CoverBadges()
+    var trackBadge: MediaTrackBadge?
+    var serverBadge: LibraryServerKind?
+    /// While the library is selecting: whether this row is picked.
+    var selected: Bool?
+
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            MediaPoster(title: title, coverURL: coverURL, cornerRadius: 6, showsTitle: false)
+                .frame(width: 48)
+                .coverFrame(cornerRadius: 6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold)).adaptiveLineLimit(2)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).adaptiveLineLimit(1)
+                }
+                if progress > 0 {
+                    MediaProgressBar(value: progress, tint: palette.primary, height: 3).frame(maxWidth: 90)
+                }
+            }
+            Spacer(minLength: 4)
+            if let trackBadge, trackBadge.isShown {
+                MediaTrackBadgeView(badge: trackBadge)
+            }
+            if let serverBadge {
+                LibraryServerBadge(kind: serverBadge)
+            }
+            badges
+            if let selected {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? AnyShapeStyle(palette.primary) : AnyShapeStyle(.secondary))
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(selected == true ? palette.primary.opacity(0.16) : Color.primary.opacity(0.05))
+        )
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AccessibilityText.join([
+            badges.spokenLabel(title: title),
+            subtitle,
+            progress > 0 ? "\(Int((progress * 100).rounded())) percent watched" : nil,
+            selected == true ? "Selected" : nil,
+        ]))
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -311,17 +399,21 @@ struct MediaPoster: View {
     let title: String
     let coverURL: String?
     var cornerRadius: CGFloat = 8
+    /// Whether the titled gradient prints the title (not on cover-only and compact posters, which handle it).
+    var showsTitle = true
 
     var body: some View {
         if coverURL == nil {
             MediaPlaceholder(seed: title)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .overlay(alignment: .bottomLeading) {
-                    Text(title)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(3)
-                        .padding(8)
+                    if showsTitle {
+                        Text(title)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(3)
+                            .padding(8)
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {

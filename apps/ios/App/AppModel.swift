@@ -47,6 +47,8 @@ final class AppModel {
     let setup = SetupSyncController()
     /// Continue on: this device's now-playing row for the account's other devices.
     let nowPlaying = NowPlayingPublisher()
+    /// Discord Rich Presence (App/Discord): fed by the same hooks as Continue on, needs no Yorin account.
+    let discord = DiscordPresenceCenter()
     /// Continue on: the cards for what the other devices play or read.
     let continueOn = ContinueOnCenter()
     /// Each source's recent request outcomes and the daily health check.
@@ -57,6 +59,10 @@ final class AppModel {
     let novels: NovelHub
     /// Suwayomi servers: their sources join `sources` (Android extensions run on the user's own server).
     let suwayomi = SuwayomiHub()
+    /// Yorin Server connections: they feed `suwayomi` (Mihon) and the Stremio add-ons (CloudStream).
+    let yorinServer = YorinServerHub()
+    /// Mihon extensions on this iPhone (beta): their sources join `sources` (docs/ios-on-device-extensions.md).
+    let localExtensions = LocalExtensionsHub()
     /// Every installed source (JavaScript extensions and Aidoku sources), refreshed after installs
     /// and removals.
     private(set) var sources: [any InstalledSource] = []
@@ -91,6 +97,28 @@ final class AppModel {
         )
         mediaTracking.readSyncMode = { [weak tracking] in tracking?.options.readSyncMode ?? .ask }
         suwayomi.onChange = { [weak self] in await self?.refreshSources() }
+        yorinServer.startOnThisIPhone = { [weak self] in await self?.localExtensions.startCloudStream() }
+        yorinServer.attach(suwayomi: suwayomi) { [media] in media.stremio }
+        localExtensions.onChange = { [weak self] in
+            await self?.refreshSources()
+            // Aniyomi extensions on this iPhone are add-ons (LocalAniyomiBridge).
+            await self?.media.stremio.reload()
+            await self?.media.refresh()
+        }
+        media.localSources = { [weak self] in self?.localExtensions.animeSources() ?? [] }
+        localExtensions.resumeRuntimeUpdate()
+        #if DEBUG
+            localExtensions.onDemo = { [weak self] arguments in await self?.openLocalExtensionDemo(arguments) }
+            if ProcessInfo.processInfo.arguments.contains("-addons-check") {
+                Task { [weak self] in await self?.runAddonsCheck() }
+            }
+            if ProcessInfo.processInfo.arguments.contains("-cloudstream-check") {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(2))
+                    await self?.runCloudStreamCheck(ProcessInfo.processInfo.arguments)
+                }
+            }
+        #endif
     }
 
     /// The real stores on disk, falling back to in-memory ones (with `startupError` set) if the
@@ -187,7 +215,9 @@ final class AppModel {
         let javaScript: [any InstalledSource] = await extensions.sources()
         let aidokuSources: [any InstalledSource] = await aidoku.sources()
         let suwayomiSources = suwayomi.sources()
-        sources = javaScript + aidokuSources + suwayomiSources
+        let localSources = localExtensions.sources()
+        sources = javaScript + aidokuSources + suwayomiSources + localSources
+        LocalCoverRouting.shared.set(localSources.compactMap { $0 as? LocalExtensionSource })
         var origins: [Int64: String] = [:]
         for installed in await extensions.installedExtensions() {
             for source in installed.sources {
@@ -199,6 +229,12 @@ final class AppModel {
         }
         for case let source as SuwayomiSource in suwayomiSources {
             origins[source.id] = "Suwayomi · \(source.serverName)"
+        }
+        for record in localExtensions.installed {
+            let label = URL(string: record.repository).map(Self.repositoryLabel) ?? "On this iPhone"
+            for source in record.info.sources {
+                origins[Int64(source.id) ?? 0] = "\(label) · on this iPhone"
+            }
         }
         sourceOrigins = origins
         for source in sources {

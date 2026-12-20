@@ -36,6 +36,11 @@ final class PlayerSettings {
 
     static let doubleTapSteps = [5, 10, 15, 30]
 
+    /// Opens every episode straight in the full-screen player (off: the portrait watch page).
+    var startInFullScreen: Bool {
+        didSet { defaults.set(startInFullScreen, forKey: Keys.startInFullScreen) }
+    }
+
     var autoplay: Bool {
         didSet { defaults.set(autoplay, forKey: Keys.autoplay) }
     }
@@ -217,6 +222,7 @@ final class PlayerSettings {
         self.defaults = defaults
         let step = defaults.integer(forKey: Keys.doubleTapStep)
         doubleTapStep = Self.doubleTapSteps.contains(step) ? step : 10
+        startInFullScreen = defaults.bool(forKey: Keys.startInFullScreen)
         autoplay = defaults.object(forKey: Keys.autoplay) as? Bool ?? true
         skipFillerOnAutoplay = defaults.bool(forKey: Keys.skipFiller)
         skipIntro = Self.skipMode(defaults, Keys.skipIntro, legacy: Keys.autoSkipOpening)
@@ -266,6 +272,7 @@ final class PlayerSettings {
     enum Keys {
         static let doubleTapStep = "player_double_tap_step"
         static let autoplay = "player_autoplay"
+        static let startInFullScreen = "player_start_fullscreen"
         static let skipFiller = "player_skip_filler"
         static let autoSkipOpening = "player_auto_skip_op"
         static let autoSkipEnding = "player_auto_skip_ed"

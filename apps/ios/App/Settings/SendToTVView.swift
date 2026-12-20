@@ -23,45 +23,50 @@ struct SendToTVView: View {
 
     var body: some View {
         List {
-            switch step {
-            case .scan:
-                scanSection
-            case let .choose(invite):
-                Section {
-                    Toggle("Library & progress", isOn: $library)
-                    Toggle("Tracker logins", isOn: $trackers)
-                    Toggle("Stremio add-ons", isOn: $addons)
-                    Toggle("Anime & video sources", isOn: $mediaSources)
-                    Toggle("Manga sources", isOn: $mangaSources)
-                } header: {
-                    Text("Send to \(invite.host)")
-                } footer: {
-                    Text(TVTransferSender.footer(app.tracking))
-                }
-                Section {
-                    Button("Send") { send(to: invite) }
-                        .disabled(!library && !trackers && !addons && !mediaSources && !mangaSources)
-                }
-            case .sending:
-                Section {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                        Text("Sending…")
-                    }
-                }
-            case .sent:
-                Section {
-                    Label("Sent. Finish on the TV.", systemImage: "checkmark.circle.fill")
-                }
-            case let .failed(message):
-                Section {
-                    Text("Transfer failed: \(message)").foregroundStyle(.red)
-                    Button("Scan again") { step = .scan }
-                }
-            }
+            Group { steps }.themedRows()
         }
         .navigationTitle("Send to TV")
         .navigationBarTitleDisplayMode(.inline)
+        .themedBackground()
+    }
+
+    @ViewBuilder private var steps: some View {
+        switch step {
+        case .scan:
+            scanSection
+        case let .choose(invite):
+            Section {
+                Toggle("Library & progress", isOn: $library)
+                Toggle("Tracker logins", isOn: $trackers)
+                Toggle("Stremio add-ons", isOn: $addons)
+                Toggle("Anime & video sources", isOn: $mediaSources)
+                Toggle("Manga sources", isOn: $mangaSources)
+            } header: {
+                Text("Send to \(invite.host)")
+            } footer: {
+                Text(TVTransferSender.footer(app.tracking))
+            }
+            Section {
+                Button("Send") { send(to: invite) }
+                    .disabled(!library && !trackers && !addons && !mediaSources && !mangaSources)
+            }
+        case .sending:
+            Section {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Sending…")
+                }
+            }
+        case .sent:
+            Section {
+                Label("Sent. Finish on the TV.", systemImage: "checkmark.circle.fill")
+            }
+        case let .failed(message):
+            Section {
+                Text("Transfer failed: \(message)").foregroundStyle(.red)
+                Button("Scan again") { step = .scan }
+            }
+        }
     }
 
     private var scanSection: some View {
