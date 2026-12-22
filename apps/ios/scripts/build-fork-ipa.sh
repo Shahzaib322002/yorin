@@ -5,6 +5,7 @@
 set -euo pipefail
 ios="$(pwd)"
 root="$(cd "$ios/../.." && pwd)"
+chmod +x "$root/tools/ios-runtime/"*.sh scripts/*.sh 2>/dev/null || true
 bash "$root/tools/ios-runtime/fetch.sh" device
 mkdir -p artifacts build
 OUT="$ios/build/build-out" bash scripts/build-ipas.sh Yorin 2>&1 | tee build/xcodebuild.log
