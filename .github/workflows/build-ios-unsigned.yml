@@ -23,7 +23,7 @@ jobs:
     name: Build unsigned IPA
     # Same hosted Xcode 27 image as release-ios.yml (macOS 27, Xcode 27.x):
     # the project needs the iOS 26+ SDK (Swift 6.4).
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     defaults:
       run:
