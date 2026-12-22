@@ -1,0 +1,3 @@
+# <target> <url> <sha256> of the link tarball (static libraries, headers) pack.sh makes; fetch.sh verifies it. Bump the -N in the
+# URL when the runtime changes.
+device https://github.com/yorinapp/yorin/releases/download/ios-runtime-1/yorin-ios-runtime-link-device-1.tar.gz 0a1aa491e756afa4895442eb55cd6dc22673d00c4e1a93f0a4f2bad2e845db79

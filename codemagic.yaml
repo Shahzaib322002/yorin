@@ -75,66 +75,11 @@ workflows:
           cd "$CM_BUILD_DIR/apps/ios"
           ./scripts/build-torrent-core.sh ios
 
-      - name: Generate project and compile unsigned iPhone app
+      - name: Build original IPA with extension runtime (fork features included)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/apps/ios"
-          mkdir -p build artifacts
-          xcodegen generate --quiet
-          test -f Tachiyomi.xcodeproj/project.pbxproj
-          xcodebuild build \
-            -project Tachiyomi.xcodeproj \
-            -scheme Yorin \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$CM_BUILD_DIR/apps/ios/build/DerivedData" \
-            -resultBundlePath "$CM_BUILD_DIR/apps/ios/build/Yorin.xcresult" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            2>&1 | tee build/xcodebuild.log
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            grep -n -B 3 -A 5 -E '(^|[[:space:]])(error|fatal error):|Undefined symbols|duplicate symbol|ld: |BUILD FAILED|The following build commands failed' \
-              build/xcodebuild.log > build/compiler-errors.txt || true
-            cat build/compiler-errors.txt
-          fi
-          exit "$status"
-
-      - name: Package unsigned IPA
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR/apps/ios"
-          app="$CM_BUILD_DIR/apps/ios/build/DerivedData/Build/Products/Release-iphoneos/Yorin.app"
-          test -d "$app"
-          test -f "$app/Yorin"
-          plutil -lint "$app/Info.plist"
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
-          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-          test "$bundle" = "app.yorin.ios"
-          xcrun lipo "$app/Yorin" -verify_arch arm64
-          package_root="$(mktemp -d)"
-          mkdir -p "$package_root/Payload" "$CM_BUILD_DIR/apps/ios/artifacts"
-          ditto "$app" "$package_root/Payload/Yorin.app"
-          (
-            cd "$package_root"
-            /usr/bin/zip -qry "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa" Payload
-          )
-          /usr/bin/unzip -t "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa"
-          ./scripts/leak-guard.sh "$CM_BUILD_DIR/apps/ios/artifacts/Yorin-unsigned.ipa"
-          {
-            echo "Yorin version: $version"
-            echo "Bundle: $bundle"
-            echo "Source commit: $CM_COMMIT"
-            echo "Codemagic build: $CM_BUILD_ID"
-            echo "Fast build: simulator and unit tests skipped; run the test scheme in Xcode for those checks."
-            echo "Includes: HLS downloads remux to a single video.mp4 on finish; download speed + time remaining; background downloads."
-            echo 'After signing and installing, re-download an HLS episode and confirm it plays offline.'
-          } > "$CM_BUILD_DIR/apps/ios/artifacts/build-info.txt"
-          echo "Yorin unsigned IPA is ready: version $version, commit $CM_COMMIT, Codemagic build $CM_BUILD_ID"
-          echo 'The IPA must be signed with a sideloading tool before installing on an iPhone.'
+          bash scripts/build-fork-ipa.sh
 
     artifacts:
       - apps/ios/artifacts/Yorin-unsigned.ipa

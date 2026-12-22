@@ -1,0 +1,43 @@
+diff --git a/src/hotspot/os/bsd/os_bsd.cpp b/src/hotspot/os/bsd/os_bsd.cpp
+index 9e7620df6..65b6d6907 100644
+--- a/src/hotspot/os/bsd/os_bsd.cpp
++++ b/src/hotspot/os/bsd/os_bsd.cpp
+@@ -516,6 +516,12 @@ void os::init_system_properties_values() {
+         *pslash = '\0';          // Get rid of /lib.
+       }
+     }
++#else
++    // An app may keep the runtime outside its (read-only) bundle, e.g. downloaded into Application Support.
++    const char* home_override = ::getenv("JAVA_HOME_IOS");
++    if (home_override != nullptr && home_override[0] != '\0' && strlen(home_override) < bufsize) {
++      strcpy(buf, home_override);
++    }
+ #endif
+     Arguments::set_java_home(buf);
+     if (!set_boot_path('/', ':')) {
+@@ -1620,6 +1626,9 @@ static void warn_fail_commit_memory(char* addr, size_t size, bool exec,
+ //       left at the time of mmap(). This could be a potential
+ //       problem.
+ bool os::pd_commit_memory(char* addr, size_t size, bool exec) {
++#ifdef __IOS__
++  exec = false; // iOS apps can't map executable memory; Zero never runs generated code
++#endif
+   int prot = exec ? PROT_READ|PROT_WRITE|PROT_EXEC : PROT_READ|PROT_WRITE;
+ #if defined(__OpenBSD__)
+   // XXX: Work-around mmap/MAP_FIXED bug temporarily on OpenBSD
+diff --git a/src/hotspot/os_cpu/bsd_zero/os_bsd_zero.cpp b/src/hotspot/os_cpu/bsd_zero/os_bsd_zero.cpp
+index 94d3260c4..1cb75af7a 100644
+--- a/src/hotspot/os_cpu/bsd_zero/os_bsd_zero.cpp
++++ b/src/hotspot/os_cpu/bsd_zero/os_bsd_zero.cpp
+@@ -282,3 +282,11 @@ void os::current_thread_enable_wx(WXMode mode) {
+ #endif
+ 
+ void os::setup_fpu() {}
++
++#if defined(__APPLE__) && defined(AARCH64)
++// The shared code calls the Apple-AArch64 W^X hooks, which only the JIT port (bsd_aarch64) defines.
++// Zero never writes or runs generated code, so they do nothing here.
++WXMode DefaultWXWriteMode = WXArmedForWrite;
++THREAD_LOCAL bool os::_jit_exec_enabled = false;
++void os::thread_wx_enable_write_impl() {}
++#endif
