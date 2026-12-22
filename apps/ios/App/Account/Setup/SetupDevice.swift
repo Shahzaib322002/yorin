@@ -6,6 +6,7 @@ import MangaData
 import MediaCore
 import MediaRuntime
 import NovelRuntime
+import SourceRuntime
 import YorinAccount
 
 /// This device's setup, read from the app's stores (`docs/setup-sync.md`). What it writes down never holds a secret:
@@ -140,7 +141,9 @@ final class AppSetupDevice: SetupSyncDevice {
         // Stremio add-ons, by transport URL; the built-in ones every device seeds are not setup.
         await app.media.stremio.start()
         gather.covered.insert("addon:stremio:")
-        for addon in app.media.stremio.addons where !addon.isBuiltIn {
+        // The engine on this iPhone is per app and per port; its add-on links never leave the device.
+        for addon in app.media.stremio.addons
+            where !addon.isBuiltIn && !YorinServerEnginePort.isEngineLoopback(addon.key) {
             let secret = StremioSecrets.isPlaceholder(addon.key)
             var data: [String: CloudJSON] = [
                 "transport_url": .string(addon.key),

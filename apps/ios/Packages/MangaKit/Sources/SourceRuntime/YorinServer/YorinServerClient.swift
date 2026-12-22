@@ -24,8 +24,14 @@ public struct URLSessionYorinServerHTTP: YorinServerHTTP {
         loopback = make(loopbackTimeout)
     }
 
+    /// Whether a host is this device (the engine in the iPhone's runtime answers on any of these).
+    public static func isLoopback(host: String?) -> Bool {
+        guard let host = host?.lowercased() else { return false }
+        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+    }
+
     public func send(_ request: URLRequest) async -> YorinServerRules.Answer {
-        let session = request.url?.host == "127.0.0.1" ? loopback : session
+        let session = Self.isLoopback(host: request.url?.host) ? loopback : session
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else { return .unreachable }
         return YorinServerRules.Answer(status: http.statusCode, body: String(decoding: data, as: UTF8.self))

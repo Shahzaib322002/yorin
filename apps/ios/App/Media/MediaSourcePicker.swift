@@ -15,6 +15,8 @@ struct MediaSourcePicker: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// The "Watching from" choices (the single list of sources); loaded here when the page has not yet.
+    @State private var choices: [WatchChoice] = []
 
     private var stremioTitle: String {
         if purpose == .download {
@@ -36,6 +38,7 @@ struct MediaSourcePicker: View {
                         ref: episodeURL.flatMap(StremioRef.parse)
                     ),
                     jobs: { await stremioJobs() },
+                    originID: model.stremioOriginURL,
                     episode: torrentEpisode,
                     purpose: purpose,
                     quickStart: quickStart,
@@ -75,6 +78,7 @@ struct MediaSourcePicker: View {
                                 ref: episodeURL.flatMap(StremioRef.parse)
                             ),
                             jobs: { await stremioJobs() },
+                            originID: model.stremioOriginURL,
                             episode: torrentEpisode,
                             purpose: purpose,
                             onPick: onPick
@@ -94,25 +98,7 @@ struct MediaSourcePicker: View {
                 }
                 .themedRows()
                 Section {
-                    ForEach(animeSources) { source in
-                        NavigationLink {
-                            MediaServerList(model: model, episode: episode, sourceID: source.id, onPick: onPick)
-                        } label: {
-                            HStack {
-                                SettingsIcon(systemImage: "play.tv.fill", color: source.isVerified ? .pink : .gray)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(source.name)
-                                    Text("Matched through AniList")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if !source.isVerified {
-                                    Spacer()
-                                    UnverifiedBadge()
-                                }
-                            }
-                        }
-                    }
+                    sourceRows
                 } header: {
                     Text("Anime sources")
                 }
@@ -121,6 +107,7 @@ struct MediaSourcePicker: View {
             .themedBackground()
             .navigationTitle(stremioTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .task { await loadChoices() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -148,6 +135,10 @@ struct MediaSourcePicker: View {
             ref: ref,
             mediaID: model.media?.id,
             cinemetaTMDB: model.cinemeta?.tmdbID,
+            cinemetaIMDb: model.cinemeta?.imdbID,
+            titleKey: model.target.url,
+            name: model.title,
+            year: model.year.flatMap { Int($0.prefix(4)) },
             season: episode.season,
             number: episode.number
         ) { tmdbID in pluginTitle(ref, tmdbID: tmdbID) }
@@ -238,25 +229,7 @@ struct MediaSourcePicker: View {
                     .themedRows()
                 }
                 Section {
-                    ForEach(sources) { source in
-                        NavigationLink {
-                            MediaServerList(model: model, episode: episode, sourceID: source.id, onPick: onPick)
-                        } label: {
-                            HStack {
-                                SettingsIcon(systemImage: "play.tv.fill", color: source.isVerified ? .pink : .gray)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(source.name)
-                                    Text(sourceCaption(source.id))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if !source.isVerified {
-                                    Spacer()
-                                    UnverifiedBadge()
-                                }
-                            }
-                        }
-                    }
+                    sourceRows
                 } footer: {
                     Text("Play starts on the last source you used. Pick another one for this episode here.")
                 }
@@ -265,6 +238,8 @@ struct MediaSourcePicker: View {
             .themedBackground()
             .navigationTitle("Where to watch \(episode.numberLabel)")
             .navigationBarTitleDisplayMode(.inline)
+            .task { await WatchSourceIconCache.prefetch(MediaSourceSwitcher.infos(app: app).map(\.iconURL)) }
+            .task { await loadChoices() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -273,11 +248,122 @@ struct MediaSourcePicker: View {
         }
     }
 
-    private func sourceCaption(_ id: Int64) -> String {
-        if id == model.target.sourceID {
-            return "Current source"
+    private func loadChoices() async {
+        guard model.isAnime || model.asksAnimeSources(season: episode.season), purpose == .play, choices.isEmpty
+        else { return }
+        choices = model.watchChoices.isEmpty ? await MediaSourceSwitcher.choices(app: app) : model.watchChoices
+    }
+
+    /// The rows of the "Watching from" menu (minus the plain add-ons, which are the "Add-ons & plugins" row): the
+    /// current source first. Before the choices load, the installed sources show as they did.
+    private var rows: [PlaySourceRows.Row] {
+        guard purpose == .play, model.isAnime || model.isStremio, !choices.isEmpty else {
+            return PlaySourceRows.rows(
+                choices: sources.map {
+                    .init(
+                        key: WatchChoice.source($0.id),
+                        name: $0.name,
+                        kind: $0.isAniyomi ? .aniyomi : .extensionSource,
+                        iconURL: WatchSourceInfo.icon(from: [$0.iconURL?.absoluteString])
+                    )
+                },
+                current: WatchChoice.source(model.target.sourceID),
+                anime: model.isAnime
+            )
         }
-        return model.isAnime ? "Matched through AniList" : "Searches for this title"
+        return PlaySourceRows.rows(
+            choices: choices.map { .init(key: $0.key, name: $0.name, kind: $0.kind, iconURL: $0.iconURL) },
+            current: model.watchFrom,
+            anime: model.isAnime
+        )
+    }
+
+    private var sourceRows: some View {
+        ForEach(rows) { row in
+            if let key = WatchChoice.addonKey(row.choice.key) {
+                NavigationLink {
+                    extensionStreams(key: key, name: row.choice.name)
+                } label: {
+                    rowLabel(row, verified: true)
+                }
+            } else if let id = WatchChoice.sourceID(row.choice.key) {
+                NavigationLink {
+                    MediaServerList(model: model, episode: episode, sourceID: id, onPick: onPick)
+                } label: {
+                    rowLabel(
+                        row,
+                        verified: app.media.sources(for: model.target.kind == .anime ? .anime : .moviesTV)
+                            .first { $0.id == id }?.isVerified ?? true
+                    )
+                }
+            }
+        }
+    }
+
+    private func rowLabel(_ row: PlaySourceRows.Row, verified: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                SourceLabel(name: row.choice.name, kind: row.choice.kind, iconURL: row.choice.iconURL, size: 26)
+                    .font(.body)
+                Text(row.caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !verified {
+                Spacer()
+                UnverifiedBadge()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One CloudStream extension's streams for the episode: its own entry found by title (the strict match "Watching
+    /// from" uses), then that entry's episode. Picking one remembers the extension for the title, as choosing it in
+    /// "Watching from" does.
+    private func extensionStreams(key: String, name: String) -> some View {
+        StremioStreamPicker(
+            title: name,
+            entryURL: nil,
+            lookupKey: "ext|\(key)|\(model.target.url)|\(model.currentAniListID ?? 0)|\(episode.number)",
+            jobs: { await extensionJobs(key: key) },
+            showsKind: true,
+            episode: torrentEpisode,
+            onPick: { streams in
+                if let addon = app.media.stremio.addons.first(where: { $0.key == key }) {
+                    app.media.stremio.remember(addonName: addon.name, for: model.target.url)
+                    if let id = model.media?.id {
+                        StreamMemory.shared.remember(addon.name, mediaID: id)
+                    }
+                }
+                onPick(streams)
+            }
+        )
+    }
+
+    private func extensionJobs(key: String) async -> [StreamProviderJob] {
+        let hub = app.media.stremio
+        await hub.start()
+        guard let addon = hub.addons.first(where: { $0.key == key }), let media = model.media, let mediaID = media.id
+        else { return [] }
+        let number = model.episodeOffset > 0 ? model.displayed(episode).number : episode.number
+        let title = model.title
+        let asked = model.showsSubDub ? model.kind : nil
+        let app = app
+        return [StreamProviderJob(
+            id: addon.ref.manifestURL,
+            name: addon.name,
+            timeout: hub.lookupTimeout(for: addon.ref)
+        ) {
+            guard let answer = await MediaSourceSwitcher.matchOnExtension(
+                addon, media: media, mediaID: mediaID, app: app
+            ) else { throw ExtensionTitleNotFound(name: addon.name) }
+            let episodes = StremioLibrary.episodes(answer.meta)
+            guard let found = episodes
+                .first(where: { $0.number == number }) ?? (answer.meta.isMovie ? episodes.first : nil),
+                let ref = StremioRef.parse(found.url) else { throw ExtensionTitleNotFound(name: addon.name) }
+            let result = try await hub.streams(from: addon.ref, type: ref.type, videoID: ref.id)
+            return AnimeStremio.classified(result, title: title, asked: asked)
+        }]
     }
 
     private var sources: [MediaHub.SourceSummary] {
@@ -312,6 +398,10 @@ private struct MediaServerList: View {
 
     var body: some View {
         List {
+            Section {
+                sourceHeader
+            }
+            .themedRows()
             entrySection
             if let streams {
                 ForEach(groups(streams), id: \.kind) { group in
@@ -355,6 +445,8 @@ private struct MediaServerList: View {
             }
         }
         .navigationTitle(app.media.sourceName(id: sourceID))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await WatchSourceIconCache.prefetch(MediaSourceSwitcher.infos(app: app).map(\.iconURL)) }
         .task { await load() }
         .sheet(isPresented: $choosing) {
             AnimeEntryPicker(sourceID: sourceID, title: model.title, catalog: catalog) { item in
@@ -438,25 +530,42 @@ private struct MediaServerList: View {
         }
     }
 
+    /// The source being asked, with its real icon and kind, as the add-on groups are headed in "Where to watch".
+    private var sourceHeader: some View {
+        let installed = app.media.installed.first { $0.id == sourceID }
+        return SourceLabel(
+            name: app.media.sourceName(id: sourceID),
+            kind: (installed?.isAniyomi ?? false) ? .aniyomi : .extensionSource,
+            iconURL: WatchSourceInfo.icon(from: [installed?.iconURL?.absoluteString]),
+            size: 26
+        )
+        .font(.body.weight(.semibold))
+    }
+
+    /// Quality as the title with the server beside it, the details under it: as the add-on streams are listed.
     private func row(_ stream: MediaStream) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(stream.label ?? "Server").foregroundStyle(.primary)
-                Text([
-                    stream.container.rawValue.uppercased(),
-                    stream.audioLang,
-                    stream.subtitles.isEmpty ? nil : "\(stream.subtitles.count) subtitles",
-                ]
-                .compactMap(\.self).joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(stream.quality ?? "Auto").foregroundStyle(.primary)
+                if let server = stream.label, !server.isEmpty {
+                    Text(server)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.primary.opacity(0.08), in: Capsule())
+                }
             }
-            Spacer()
-            Text(stream.quality ?? "auto")
-                .font(.caption.weight(.bold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.primary.opacity(0.08), in: Capsule())
+            Text([
+                stream.container.rawValue.uppercased(),
+                stream.audioLang,
+                stream.subtitles.isEmpty ? nil : "\(stream.subtitles.count) subtitles",
+            ]
+            .compactMap(\.self).joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
     }
 
@@ -608,5 +717,14 @@ struct UnverifiedBadge: View {
             .padding(.vertical, 3)
             .background(.orange.opacity(0.14), in: Capsule())
             .accessibilityLabel("Unverified source")
+    }
+}
+
+/// The extension has no entry (or no such episode) for this title.
+private struct ExtensionTitleNotFound: LocalizedError {
+    let name: String
+
+    var errorDescription: String? {
+        "\(name) doesn't have this episode"
     }
 }

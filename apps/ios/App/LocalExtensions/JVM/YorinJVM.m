@@ -3,10 +3,14 @@
 #import <Foundation/Foundation.h>
 #include <jni.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+
+#define YORIN_JVM_EXPORT __attribute__((used, visibility("default")))
 
 static JavaVM *vm;
 static jclass hostClass;
@@ -19,6 +23,11 @@ static double now(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
+
+// The external (WebAssembly) converter the app registers before the VM starts (Yorin Dev, YorinJVM.h).
+static yorin_convert_fn externalConverter;
+
+YORIN_JVM_EXPORT void yorin_jvm_set_converter(yorin_convert_fn fn) { externalConverter = fn; }
 
 static char *copy(const char *s) { return strdup(s ? s : ""); }
 
@@ -176,11 +185,30 @@ static jobjectArray JNICALL execute0(JNIEnv *env, jclass cls, jstring jmethod, j
     return answer;
 }
 
+// ExternalConverter.convert(byte[]): the cs3's bytes in, the jar's out (NULL when the app's converter could not). Runs on
+// the calling Java thread, which blocks until the app's converter (a web view) is done; never the main thread.
+static jbyteArray JNICALL convertExternal0(JNIEnv *env, jclass cls, jbyteArray input) {
+    yorin_convert_fn fn = externalConverter;
+    if (!fn || !input) return NULL;
+    jsize n = (*env)->GetArrayLength(env, input);
+    uint8_t *in = malloc(n ? n : 1);
+    if (!in) return NULL;
+    (*env)->GetByteArrayRegion(env, input, 0, n, (jbyte *)in);
+    uint8_t *out = NULL;
+    size_t outLength = 0;
+    int status = fn(in, (size_t)n, &out, &outLength);
+    free(in);
+    if (status != 0 || !out) { free(out); return NULL; }
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)outLength);
+    if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)outLength, (const jbyte *)out);
+    free(out);
+    return result;
+}
+
 // Start
 
 // Swift finds these with dlsym on the main executable (LocalExtensionJVM). Release builds dead-strip functions nothing
 // references, which hid the VM from them; `used` keeps them and default visibility exports them.
-#define YORIN_JVM_EXPORT __attribute__((used, visibility("default")))
 
 YORIN_JVM_EXPORT char *yorin_jvm_start(const char *home, const char *classPath, const char *dataDir, const char *tmpDir,
                       const char *userAgent, int64_t heapMegabytes) {
@@ -191,17 +219,23 @@ YORIN_JVM_EXPORT char *yorin_jvm_start(const char *home, const char *classPath, 
     if (home && *home) setenv("JAVA_HOME_IOS", home, 1); else unsetenv("JAVA_HOME_IOS");
     // The class path names every jar by its full path (about 80 jars with Yorin Server's CloudStream engine): sized
     // to fit, freed once the VM has copied its options.
-    char *cp = NULL, heap[32], tmp[2048], user[2048];
+    char *cp = NULL, heap[32], tmp[2048], user[2048], cpus[48];
     if (asprintf(&cp, "-Djava.class.path=%s", classPath ? classPath : "") < 0) {
         pthread_mutex_unlock(&startLock);
         return copy("could not build the class path");
     }
     snprintf(heap, sizeof heap, "-Xmx%lldm", (long long)(heapMegabytes > 0 ? heapMegabytes : 160));
+    // The VM's own count of processors on iOS can be 1, which leaves extension conversion on one core: tell it how
+    // many the device really has (6 on recent iPhones). Conversion uses up to 4 of them.
+    long online = sysconf(_SC_NPROCESSORS_ONLN);
+    snprintf(cpus, sizeof cpus, "-XX:ActiveProcessorCount=%ld", online > 0 ? online : 1);
     snprintf(tmp, sizeof tmp, "-Djava.io.tmpdir=%s", tmpDir);
     snprintf(user, sizeof user, "-Duser.home=%s", dataDir);
     JavaVMOption options[] = {
-        {heap}, {"-XX:+UseSerialGC"}, {"-Xss2m"}, {"-Xrs"}, {cp}, {tmp}, {user},
+        {heap}, {cpus}, {"-XX:+UseSerialGC"}, {"-Xss2m"}, {"-Xrs"}, {cp}, {tmp}, {user},
         {"-Dfile.encoding=UTF-8"}, {"-Djava.awt.headless=true"},
+        // The engine converts extensions with the app's converter first (ExternalConverter), when the app has one.
+        {externalConverter ? "-Dyorin.externalConverter=true" : "-Dyorin.externalConverter=false"},
         // Extensions are Android dex converted to JVM classes; ART never runs the JVM verifier on them, and its type
         // inference rejects some correct converted code ("VerifyError: Bad type on operand stack", e.g. a class whose
         // constructor R8 removed). The JDK's own classes (boot loader) are still verified; app and extension classes
@@ -216,6 +250,13 @@ YORIN_JVM_EXPORT char *yorin_jvm_start(const char *home, const char *classPath, 
     jint r = JNI_CreateJavaVM(&vm, (void **)&env, &args);
     createMs = now() - t0;
     free(cp);
+    // The VM installs its own handlers for SIGPIPE and SIGXFSZ. iOS sends SIGPIPE to the whole process when any
+    // thread writes to a closed connection (the local engine server, a stream cut off mid-read), so it can land on
+    // the main thread, and the Zero VM's handler then calls os::Posix::ucontext_get_pc, which Zero does not support:
+    // the app aborts (crash reports 2026-12-18, JVM_handle_bsd_signal on the main thread). Ignored, the write just
+    // fails with EPIPE, which Java and the app already handle. Nothing in the VM relies on either signal.
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGXFSZ, SIG_IGN);
     if (r != JNI_OK) {
         vm = NULL;
         pthread_mutex_unlock(&startLock);
@@ -238,6 +279,18 @@ YORIN_JVM_EXPORT char *yorin_jvm_start(const char *home, const char *classPath, 
                                      (*env)->NewStringUTF(env, userAgent ? userAgent : ""));
         hostMs = now() - t1;
         if ((*env)->ExceptionCheck(env)) failure = describe(env);
+    }
+    if (!failure && externalConverter) {
+        // Only the engine's classes have it (a downloaded runtime may be older): then the engine converts by itself.
+        jclass external = (*env)->FindClass(env, "app/yorin/extensionhost/ExternalConverter");
+        JNINativeMethod method = {"convert", "([B)[B", (void *)convertExternal0};
+        if (!external || (*env)->RegisterNatives(env, external, &method, 1) != 0) {
+            (*env)->ExceptionClear(env);
+            fprintf(stderr, "WASMCONV the engine has no ExternalConverter; not registered\n");
+        } else {
+            fprintf(stderr, "WASMCONV registered ExternalConverter.convert\n");
+        }
+        fflush(stderr);
     }
     // The creating thread stays attached (it is the VM's main thread); calls run on threads of their own.
     pthread_mutex_unlock(&startLock);

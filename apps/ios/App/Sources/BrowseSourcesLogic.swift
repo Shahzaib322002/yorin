@@ -1,4 +1,5 @@
 import Foundation
+import MediaCore
 
 /// The four switches of "Show in Sources" (Browse › Sources, the sliders button) and the two Browse settings that
 /// shape the list. Device settings, kept in `UserDefaults` and read with `@AppStorage` by every screen that shows
@@ -227,8 +228,20 @@ enum SourcesLogic {
 
     /// Whether a Stremio-compatible add-on shows in the Anime list and the Movies & TV list. Anime takes only the
     /// ones that answer anime ids; Movies & TV takes every one.
-    static func addonTabs(servesAnime: Bool) -> Set<ExtensionsTab> {
-        servesAnime ? [.anime, .moviesTV] : [.moviesTV]
+    /// A CloudStream extension whose types are known (`cloudStream`) goes by them instead: anime types list it under
+    /// Anime, anything else under Movies & TV, mixed in both.
+    static func addonTabs(servesAnime: Bool, cloudStream: CloudStreamModes.Serves? = nil) -> Set<ExtensionsTab> {
+        if let cloudStream {
+            var tabs: Set<ExtensionsTab> = []
+            if cloudStream.anime {
+                tabs.insert(.anime)
+            }
+            if cloudStream.moviesTV {
+                tabs.insert(.moviesTV)
+            }
+            return tabs
+        }
+        return servesAnime ? [.anime, .moviesTV] : [.moviesTV]
     }
 
     /// "5 sources", "1 add-on".

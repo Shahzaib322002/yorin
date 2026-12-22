@@ -13,6 +13,7 @@
     ///   fixed next airing time instead of asking AniList;
     /// - `-uitest-media-seasons` opens the demo's Jujutsu Kaisen, whose 2nd season the demo numbers on from 25 (the
     ///   anime season row; its AniList data is fetched live);
+    /// - `-uitest-media-saga` opens the demo's two-part "Demo Saga" (numbers restart, so it opens as two seasons);
     /// - `-uitest-whatsnew` shows the latest What's new.
     @MainActor
     enum MediaDebugSeed {
@@ -22,6 +23,7 @@
         static let playArgument = "-uitest-media-play"
         static let updatesArgument = "-uitest-media-updates"
         static let seasonsArgument = "-uitest-media-seasons"
+        static let sagaArgument = "-uitest-media-saga"
         /// Frieren on AniList, for the Upcoming row.
         static let frierenAniList = 154_587
 
@@ -46,8 +48,9 @@
                 WhatsNew.shared.present()
             }
             let opensSeasons = arguments.contains(seasonsArgument)
+            let opensSaga = arguments.contains(sagaArgument)
             guard arguments.contains(argument) || arguments.contains(detailArgument) || autoPlay || opensUpdates
-                || opensSeasons
+                || opensSeasons || opensSaga
             else { return }
             let modes = MediaModeStore.shared
             modes.featureEnabled = true
@@ -80,6 +83,14 @@
                     sourceID: sourceID,
                     url: "/watch/jjk",
                     title: "Jujutsu Kaisen"
+                ))
+            }
+            if opensSaga {
+                try? await Task.sleep(for: .milliseconds(500))
+                MediaTabSwitch.shared.requestedRoute = .mediaDetail(MediaTarget(
+                    sourceID: sourceID,
+                    url: "/watch/saga",
+                    title: "Demo Saga"
                 ))
             }
             if arguments.contains(detailArgument) || autoPlay {
@@ -206,7 +217,8 @@
           { id: "jjk2", title: "Jujutsu Kaisen 2nd Season", eps: 23, year: "2023", anilist: 145064, mal: 51009,
             first: 25 }
         ];
-        var ALL = TITLES.concat(SEASONS);
+        var SAGA = [{ id: "saga", title: "Demo Saga", eps: 8, year: "2022", parts: 2 }];
+        var ALL = TITLES.concat(SEASONS).concat(SAGA);
         function item(t) { return { id: t.id, title: t.title, url: "/watch/" + t.id, type: "TV", year: t.year,
           genres: ["Adventure", "Drama", "Fantasy"], subCount: t.eps, dubCount: Math.max(1, t.eps - 4) }; }
         function find(url) { var id = String(url).split("/")[2];
@@ -227,8 +239,8 @@
         async function search(query) { var q = String(query).toLowerCase();
           return ALL.filter(function (t) { return t.title.toLowerCase().indexOf(q) >= 0; }).map(item); }
         async function getDetail(url) { var t = find(url); var eps = [];
-          for (var i = 1; i <= t.eps; i++) { var n = (t.first || 1) + i - 1; eps.push({ id: t.id + n, number: n,
-            title: i === 1 && !t.anilist ? "The Journey's End" : "Episode " + n, url: "/watch/" + t.id + "/" + n,
+          for (var i = 1; i <= t.eps; i++) { var n = t.parts ? (i - 1) % (t.eps / t.parts) + 1 : (t.first || 1) + i - 1; eps.push({ id: t.id + n, number: n,
+            title: i === 1 && !t.anilist ? "The Journey's End" : "Episode " + n, url: "/watch/" + t.id + "/" + (t.parts ? i : n),
             filler: i === 7 && !t.anilist }); }
           var d = item(t);
           d.description = "A demo title from the bundled Shiori Demo source. Every episode plays the player's "

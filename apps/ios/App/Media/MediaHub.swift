@@ -20,6 +20,8 @@ final class MediaHub {
         let hasSettings: Bool
         let version: String
         let repository: URL
+        /// An Aniyomi extension running on this iPhone (the others are media source extensions).
+        var isAniyomi = false
 
         init(_ installed: MediaSourceManager.Installed) {
             id = installed.id
@@ -44,6 +46,7 @@ final class MediaHub {
             hasSettings = false
             self.version = version
             self.repository = repository
+            isAniyomi = true
         }
 
         /// Whether the source serves this mode (anime sources are never listed under Movies & TV).

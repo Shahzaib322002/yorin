@@ -2,6 +2,7 @@
 import AixRuntime
 import MangaCore
 import MediaCore
+import SourceRuntime
 import SwiftUI
 
 /// "Add": one box for everything. A pasted link is detected (`SourceLinks.detectLink`) and gets the one step it
@@ -739,7 +740,8 @@ struct SourcesAddSheet: View {
         case let .failed(error):
             return "The extension runtime on this iPhone couldn't start (\(error))."
         case .running:
-            return "The CloudStream engine on this iPhone didn't answer. Try again in a moment."
+            return YorinServerNoAnswer.message(isOnThisIPhone: true, serverName: "This iPhone", engine: .running).text
+                + " Close the app fully and open it again, or try again in a moment."
         default:
             return "The extension runtime is still getting ready on this iPhone. Try again in a moment."
         }

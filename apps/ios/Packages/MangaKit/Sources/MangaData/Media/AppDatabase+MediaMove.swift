@@ -14,7 +14,11 @@ public enum MediaEpisodeRemap {
 
     /// Each new episode takes over the stored row with its number; when the numbers hardly overlap (a source that
     /// counts on from the previous season) they pair up in watching order instead.
-    public static func plan(stored: [MediaEpisodeRecord], incoming: [MediaEpisodeRecord]) -> Plan {
+    public static func plan(stored: [MediaEpisodeRecord], incoming rawIncoming: [MediaEpisodeRecord]) -> Plan {
+        // A source may list one link twice (sub and dub, or the same link per season): the first one stays, as
+        // `syncEpisodes` keeps it. Two rows with one url would break the (media, url) key.
+        var seenURLs = Set<String>()
+        let incoming = rawIncoming.filter { seenURLs.insert($0.url).inserted }
         let order: (MediaEpisodeRecord, MediaEpisodeRecord) -> Bool = {
             ($0.seasonNumber, $0.episodeNumber) < ($1.seasonNumber, $1.episodeNumber)
         }
@@ -73,6 +77,19 @@ public extension AppDatabase {
         url: String,
         episodes incoming: [MediaEpisodeRecord]
     ) async throws -> MediaRecord? {
+        try await moveMedia(mediaID: mediaID, toSource: sourceID, url: url, episodes: incoming, beforeCommit: nil)
+    }
+
+    /// One transaction: when anything throws (or `beforeCommit` does) the entry stays on its old source with its
+    /// old rows.
+    @discardableResult
+    internal func moveMedia(
+        mediaID: Int64,
+        toSource sourceID: Int64,
+        url: String,
+        episodes incoming: [MediaEpisodeRecord],
+        beforeCommit: (@Sendable (Database) throws -> Void)?
+    ) async throws -> MediaRecord? {
         try await writer.write { db in
             guard var media = try MediaRecord.fetchOne(db, key: mediaID) else { return nil }
             let byNumber = { (rows: [MediaEpisodeRecord]) in
@@ -102,6 +119,15 @@ public extension AppDatabase {
             for id in plan.deletes {
                 _ = try MediaEpisodeRecord.deleteOne(db, key: id)
             }
+            // Rows take each other's addresses (a source whose urls overlap the stored ones): park them first, so
+            // the (media, url) key is never held twice while the updates run.
+            for row in plan.updates {
+                guard let id = row.id else { continue }
+                try db.execute(
+                    sql: "UPDATE media_episode SET url = ? WHERE _id = ?",
+                    arguments: ["\u{1}move:\(id)", id]
+                )
+            }
             for row in plan.updates {
                 try row.update(db)
             }
@@ -110,6 +136,7 @@ public extension AppDatabase {
                 row.dateFetch = 0
                 try row.insert(db)
             }
+            try beforeCommit?(db)
             return media
         }
     }

@@ -69,6 +69,10 @@ public struct StremioStreamResult: Sendable, Hashable {
     public var torrents: [StremioTorrent]
     /// Why a stream provider had nothing ("Plugin A: The provider took longer than 15 s"), for the picker's footer.
     public var problems: [String]
+    /// The add-on answered before it finished (`"partial": true` in the streams JSON, sent by the Yorin engine for a
+    /// slow CloudStream extension that keeps working): the list is not complete yet, so it must not be remembered.
+    /// Absent (every other add-on, older engines) = complete.
+    public var isPartial: Bool
 
     public init(
         playable: [StremioPlayable] = [],
@@ -76,7 +80,8 @@ public struct StremioStreamResult: Sendable, Hashable {
         externalLinks: [StremioLink] = [],
         hiddenTorrents: Int = 0,
         torrents: [StremioTorrent] = [],
-        problems: [String] = []
+        problems: [String] = [],
+        isPartial: Bool = false
     ) {
         self.playable = playable
         self.trailers = trailers
@@ -84,6 +89,7 @@ public struct StremioStreamResult: Sendable, Hashable {
         self.hiddenTorrents = hiddenTorrents
         self.torrents = torrents
         self.problems = problems
+        self.isPartial = isPartial
     }
 
     /// The web/debrid streams: what autoplay, failover and downloads use. Never a torrent.
@@ -108,9 +114,14 @@ public enum StremioStreams {
         "720p": "720p", "576p": "576p", "480p": "480p", "360p": "360p", "240p": "240p",
     ]
 
-    public static func map(_ streams: [StremioStream], addonName: String) -> StremioStreamResult {
+    public static func map(
+        _ streams: [StremioStream],
+        addonName: String,
+        isPartial: Bool = false
+    ) -> StremioStreamResult {
         var playable: [StremioPlayable] = []
         var result = StremioStreamResult()
+        result.isPartial = isPartial
         for stream in streams {
             if let url = stream.url, isPlayableURL(url) {
                 playable.append(play(stream, url: url, addonName: addonName))
@@ -159,6 +170,7 @@ public enum StremioStreams {
             merged.hiddenTorrents += result.hiddenTorrents - (result.torrents.count - torrents.count)
             merged.torrents += torrents
             merged.problems += result.problems
+            merged.isPartial = merged.isPartial || result.isPartial
         }
         return merged
     }

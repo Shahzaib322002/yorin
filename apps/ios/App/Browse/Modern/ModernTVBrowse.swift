@@ -95,7 +95,7 @@ struct ModernTVBrowseView: View {
     @ViewBuilder
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     private func section(_ id: String) -> some View {
-        let addons = app.media.stremio.addons
+        let addons = app.media.stremio.addons.filter { app.yorinServer.modes(forAddon: $0.key).moviesTV }
         switch id {
         case BrowseSection.search:
             ModernSearchField(prompt: "Search movies & shows", history: preferences.searchHistory) { query in

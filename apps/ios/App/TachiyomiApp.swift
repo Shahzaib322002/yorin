@@ -15,6 +15,10 @@ struct TachiyomiApp: App {
                 Self.resetForUITests()
             }
         #endif
+        // A write to a connection the other side closed sends SIGPIPE to the whole process on iOS, and its default
+        // action ends the app without a crash report. Ignored, the write fails with EPIPE, which every caller handles.
+        // (The extension engine's VM sets its own handler; YorinJVM.m ignores it again once the VM is up.)
+        signal(SIGPIPE, SIG_IGN)
         let model = AppModel.live()
         let preferences = AppPreferences()
         preferences.addTrackerRestrictionOnce()
@@ -42,9 +46,18 @@ struct TachiyomiApp: App {
         }
     }
 
-    private static func registerBackgroundUpdate(_ identifier: String, model: AppModel, preferences: AppPreferences) {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+    /// `nonisolated`: iOS calls the launch handler on its own background queue. A handler made in this main-actor
+    /// type would be main-actor isolated and Swift 6 stops the app when it is entered off the main thread; the
+    /// work hops to the main actor inside.
+    nonisolated private static func registerBackgroundUpdate(
+        _ identifier: String,
+        model: AppModel,
+        preferences: AppPreferences
+    ) {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { launched in
+            let box = BackgroundTaskBox(launched)
             Task { @MainActor in
+                let task = box.task
                 LibraryUpdater.scheduleBackgroundUpdate(intervalHours: preferences.libraryUpdateInterval)
                 task.expirationHandler = { Task { @MainActor in model.updater.cancel() } }
                 await model.start()
@@ -186,4 +199,11 @@ extension Social {
             nil
         #endif
     }
+}
+
+/// Carries a `BGTask` from the launch handler (a background queue) to the main actor. Apple documents `BGTask` as
+/// safe to use from any thread (setTaskCompleted and expirationHandler included); it just isn't marked `Sendable`.
+struct BackgroundTaskBox: @unchecked Sendable {
+    let task: BGTask
+    init(_ task: BGTask) { self.task = task }
 }

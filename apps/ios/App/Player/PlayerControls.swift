@@ -69,12 +69,18 @@ struct PlayerControls: View {
             )
             .accessibilityIdentifier("player.back")
             VStack(alignment: .leading, spacing: 1) {
-                MarqueeText(text: TitleAliases.shared.display(model.session.title, kind: TitleAliases.kind(model.session.kind)), font: .subheadline.weight(.semibold))
+                MarqueeText(
+                    text: TitleAliases.shared.display(model.session.title, kind: TitleAliases.kind(model.session.kind)),
+                    font: .subheadline.weight(.semibold)
+                )
                 if model.session.showsEpisodes {
                     Text(model.episode.subtitle)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.7))
                         .lineLimit(1)
+                }
+                if !model.showsSpinner, let source = model.playingFrom {
+                    PlayingFromLabel(source: source)
                 }
             }
             .foregroundStyle(.white)
@@ -354,6 +360,13 @@ struct PlayerTransport: View {
         .buttonStyle(.plain)
         .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
         .accessibilityIdentifier("player.play")
+        .overlay(alignment: .top) {
+            if waiting, let source = model.playingFrom {
+                PlayingFromLabel(source: source, capsule: true)
+                    .fixedSize()
+                    .offset(y: -30)
+            }
+        }
     }
 
     private var playImage: String {

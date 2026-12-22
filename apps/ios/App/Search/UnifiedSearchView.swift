@@ -20,11 +20,15 @@ struct UnifiedSearchView: View {
     @Environment(\.navigate) private var navigate
     @State private var searched = ""
     @State private var library: [UnifiedSearchHit] = []
-    @State private var movies: [UnifiedSearchHit]?
-    @State private var shows: [UnifiedSearchHit]?
+    @State private var movies: [UnifiedSearchHit] = []
+    @State private var shows: [UnifiedSearchHit] = []
+    /// Anime found by the add-ons' catalogs (and CloudStream extensions of anime), after AniList's.
+    @State private var animeCatalog: [UnifiedSearchHit] = []
+    /// Every add-on catalog has an outcome (results, failure or timeout); until then the sections they feed load.
+    @State private var catalogsDone = true
     @State private var anime: [UnifiedSearchHit]?
     /// The installed anime sources' results, after AniList's under Anime.
-    @State private var animeSources: [UnifiedSearchHit]?
+    @State private var animeProgress: SourceSearchProgress<Int64, UnifiedSearchHit>?
     @State private var manga = GlobalSearchModel()
 
     static let debounce: Duration = .milliseconds(600)
@@ -89,9 +93,9 @@ struct UnifiedSearchView: View {
     private var rows: [UnifiedSearch.Row<UnifiedSearchHit>] {
         let hits: [UnifiedSearch.Section: [UnifiedSearchHit]] = [
             .library: library,
-            .movies: movies ?? [],
-            .shows: shows ?? [],
-            .anime: (anime ?? []) + (animeSources ?? []),
+            .movies: movies,
+            .shows: shows,
+            .anime: (anime ?? []) + animeCatalog + (animeProgress?.items ?? []),
             .manga: mangaHits,
             .books: books ?? [],
         ]
@@ -108,13 +112,11 @@ struct UnifiedSearchView: View {
 
     private var loading: Set<UnifiedSearch.Section> {
         var loading: Set<UnifiedSearch.Section> = []
-        if movies == nil {
+        if !catalogsDone {
             loading.insert(.movies)
-        }
-        if shows == nil {
             loading.insert(.shows)
         }
-        if anime == nil || animeSources == nil {
+        if anime == nil || animeProgress?.isDone != true || !catalogsDone {
             loading.insert(.anime)
         }
         if manga.rows.contains(where: \.isLoading) {
@@ -134,7 +136,7 @@ struct UnifiedSearchView: View {
             ForEach(UnifiedSearch.slots(rows: rows, loading: loading)) { slot in
                 switch slot {
                 case let .row(row):
-                    UnifiedSearchRow(row: row, query: searched)
+                    UnifiedSearchRow(row: row, query: searched, loading: loading.contains(row.section))
                 case let .loading(section):
                     VStack(alignment: .leading, spacing: 10) {
                         MediaSectionHeader(title: section.title) { ProgressView().controlSize(.small) }
@@ -147,6 +149,7 @@ struct UnifiedSearchView: View {
             }
         }
         .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func start(_ raw: String, record: Bool = true) {
@@ -159,10 +162,12 @@ struct UnifiedSearchView: View {
         searchLog.info("Search start \(text, privacy: .private) scope \(scopes.scope.rawValue, privacy: .public)")
         let sections = sections
         let video = !sections.isDisjoint(with: [.movies, .shows, .anime])
-        movies = video ? nil : []
-        shows = video ? nil : []
+        movies = []
+        shows = []
+        animeCatalog = []
+        catalogsDone = !video
         anime = sections.contains(.anime) ? nil : []
-        animeSources = sections.contains(.anime) ? nil : []
+        animeProgress = sections.contains(.anime) ? nil : SourceSearchProgress(order: [])
         books = sections.contains(.books) ? nil : []
         if sections.contains(.manga) {
             manga.search(text, app: app, preferences: preferences)
@@ -182,7 +187,9 @@ struct UnifiedSearchView: View {
 
     /// Open Library, Google Books and AniList's light novels, merged; none answering leaves the row out.
     private func searchBooks(_ text: String) async {
-        let found = await (try? BookMetadataClient.shared.search(text))?.books ?? []
+        let found = await (try? StremioClient.withTimeout(UnifiedSearch.sourceTimeout) {
+            try await BookMetadataClient.shared.search(text)
+        })?.books ?? []
         guard searched == text else { return }
         books = found.map(UnifiedSearchHit.init(book:))
     }
@@ -199,44 +206,56 @@ struct UnifiedSearchView: View {
         library = mediaHits + mangaHits
     }
 
-    /// Every add-on catalog with search, split by the catalog's type (movie, series, anime).
+    /// Every add-on catalog with search, split by the catalog's type (movie, series, anime), all at once. Each shows
+    /// as it answers; one that fails or takes longer than `UnifiedSearch.sourceTimeout` is skipped. A CloudStream
+    /// extension that is only anime files its results under Anime whatever type its catalog declares.
     private func searchCatalogs(_ text: String) async {
         let hub = app.media.stremio
-        await hub.start()
+        _ = try? await StremioClient.withTimeout(UnifiedSearch.sourceTimeout) { await hub.start() }
+        guard searched == text else { return }
         let catalogs = StremioSelection.searchCatalogs(hub.refs)
-        var found: [UnifiedSearch.Section: [UnifiedSearchHit]] = [:]
-        var checked: [StremioMetaPreview] = []
-        await withTaskGroup(of: (UnifiedSearch.Section?, [StremioMetaPreview]).self) { group in
-            for pair in catalogs {
-                group.addTask {
-                    let extras = [(name: "search", value: text)]
-                    let began = Date()
-                    let items = await (try? hub.catalog(pair.addon, pair.catalog, extras: extras))
-                    let ms = Int(Date().timeIntervalSince(began) * 1000)
-                    searchLog.info(
-                        "Search \(pair.catalog.id, privacy: .public)/\(pair.catalog.type, privacy: .public): \(items?.count ?? -1) in \(ms) ms"
-                    )
-                    return (UnifiedSearch.section(forCatalogType: pair.catalog.type), items ?? [])
-                }
+        let extensionTypes = Dictionary(
+            hub.addons.compactMap { addon in
+                app.yorinServer.extensionTypes(forAddon: addon.key).map { (addon.ref.manifestURL, $0) }
             }
-            for await (section, items) in group {
-                guard let section else { continue }
+        ) { first, _ in first }
+        var checked: [StremioMetaPreview] = []
+        await UnifiedSearch.runSources(
+            Array(catalogs.indices),
+            perform: { index in
+                let pair = catalogs[index]
+                let began = Date()
+                let items = try await hub.catalog(pair.addon, pair.catalog, extras: [(name: "search", value: text)])
+                let ms = Int(Date().timeIntervalSince(began) * 1000)
+                searchLog.info(
+                    "Search \(pair.catalog.id, privacy: .public)/\(pair.catalog.type, privacy: .public): \(items.count) in \(ms) ms"
+                )
+                return items
+            },
+            onOutcome: { index, outcome in
+                guard searched == text, case let .results(items) = outcome else { return }
+                let pair = catalogs[index]
+                guard let section = UnifiedSearch.section(
+                    forCatalogType: pair.catalog.type,
+                    extensionTypes: extensionTypes[pair.addon.manifestURL]
+                ) else { return }
                 if section != .anime {
                     checked += items
                 }
                 for item in items {
                     // A Stremio show or movie known to be anime goes under Anime (`docs/stremio-anime-detect.md`).
+                    let hit = UnifiedSearchHit(stremio: item)
                     let anime = section != .anime && AnimeDetectStore.shared.isAnime(item.id)
-                    found[anime ? .anime : section, default: []].append(UnifiedSearchHit(stremio: item))
+                    switch anime ? .anime : section {
+                    case .movies: movies.append(hit)
+                    case .shows: shows.append(hit)
+                    default: animeCatalog.append(hit)
+                    }
                 }
             }
-        }
+        )
         guard searched == text else { return }
-        movies = found[.movies] ?? []
-        shows = found[.shows] ?? []
-        if let extra = found[.anime], !extra.isEmpty, sections.contains(.anime) {
-            anime = (anime ?? []) + extra
-        }
+        catalogsDone = true
         await moveDetectedAnime(checked, text: text)
     }
 
@@ -248,43 +267,52 @@ struct UnifiedSearchView: View {
         let found = items.filter { AnimeDetectStore.shared.isAnime($0.id) }
         guard !found.isEmpty else { return }
         let ids = Set(found.map { UnifiedSearchHit(stremio: $0).id })
-        movies = movies?.filter { !ids.contains($0.id) }
-        shows = shows?.filter { !ids.contains($0.id) }
+        movies = movies.filter { !ids.contains($0.id) }
+        shows = shows.filter { !ids.contains($0.id) }
         guard sections.contains(.anime) else { return }
-        let known = Set((anime ?? []).map(\.id))
-        anime = (anime ?? []) + found.map(UnifiedSearchHit.init(stremio:)).filter { !known.contains($0.id) }
+        let known = Set((anime ?? []).map(\.id) + animeCatalog.map(\.id))
+        animeCatalog += found.map(UnifiedSearchHit.init(stremio:)).filter { !known.contains($0.id) }
     }
 
     private func searchAnime(_ text: String) async {
         let adult = DiscoverPreferences.shared.adult
         let english = TitleAliases.shared.englishOn
-        let found = await (try? AniListCatalogClient.shared.search(text, adult: adult)) ?? []
+        let found = await (try? StremioClient.withTimeout(UnifiedSearch.sourceTimeout) {
+            try await AniListCatalogClient.shared.search(text, adult: adult)
+        }) ?? []
         guard searched == text else { return }
         let hits = found.filter { adult || !$0.isAdult }.map { UnifiedSearchHit(anilist: $0, english: english) }
         anime = hits + (anime ?? [])
     }
 
-    /// Every installed anime source's first page, in source order, after AniList's under Anime.
+    /// Every installed anime source's first page, in source order, after AniList's under Anime. Each source shows as
+    /// it answers; one that fails or takes longer than `UnifiedSearch.sourceTimeout` is skipped.
     private func searchAnimeSources(_ text: String) async {
-        await app.media.start()
+        _ = try? await StremioClient.withTimeout(UnifiedSearch.sourceTimeout) { await app.media.start() }
         let sources = app.media.sources(for: .anime)
-        var found: [Int64: [MediaItem]] = [:]
-        await withTaskGroup(of: (Int64, [MediaItem]).self) { group in
-            for source in sources {
-                guard let host = await app.media.host(for: source.id) else { continue }
-                group.addTask {
-                    let items = await (try? host.search(query: text, page: 1)) ?? []
-                    return (source.id, items)
+        guard searched == text else { return }
+        animeProgress = SourceSearchProgress(order: sources.map(\.id))
+        let media = app.media
+        await UnifiedSearch.runSources(
+            sources.map(\.id),
+            perform: { id in
+                guard let host = await media.host(for: id) else { throw StremioError.notAnAddon }
+                return try await host.search(query: text, page: 1)
+            },
+            onOutcome: { id, outcome in
+                guard searched == text else { return }
+                let name = sources.first { $0.id == id }?.name ?? ""
+                switch outcome {
+                case let .results(items):
+                    animeProgress?.record(
+                        .results(items.map { UnifiedSearchHit(source: $0, sourceID: id, sourceName: name) }),
+                        for: id
+                    )
+                case let .failed(message): animeProgress?.record(.failed(message), for: id)
+                case .timedOut: animeProgress?.record(.timedOut, for: id)
                 }
             }
-            for await (id, items) in group {
-                found[id] = items
-            }
-        }
-        guard searched == text else { return }
-        animeSources = sources.flatMap { source in
-            (found[source.id] ?? []).map { UnifiedSearchHit(source: $0, sourceID: source.id, sourceName: source.name) }
-        }
+        )
     }
 }
 
@@ -402,10 +430,15 @@ struct UnifiedSearchHit: Identifiable, Hashable {
 struct UnifiedSearchRow: View {
     let row: UnifiedSearch.Row<UnifiedSearchHit>
     let query: String
+    /// Other sources of the section are still answering: a small spinner in the header.
+    var loading = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             MediaSectionHeader(title: row.section.title) {
+                if loading {
+                    ProgressView().controlSize(.small)
+                }
                 NavigationLink {
                     UnifiedSearchSeeAll(title: row.section.title, query: query, hits: row.items)
                 } label: {

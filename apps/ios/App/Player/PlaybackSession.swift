@@ -137,6 +137,8 @@ struct PlaybackSession {
     var fallbackJoinsAtStart = false
     /// "Switch source for this show" in the Sources panel (anime); nil when the title can't switch.
     var sourceSwitch: PlayerSourceSwitch?
+    /// The sources a stream's label can belong to, for "Playing from <icon> AnimeUnity · CloudStream".
+    var knownSources: [WatchSourceInfo] = []
     /// The stream picked in the source picker: it plays first, the rest of the list stays in Sources.
     var pinnedStreamURL: String?
     /// "Continue with last source": until something plays, only this source's streams are tried (failover never
@@ -172,6 +174,8 @@ enum PlaybackFailure: Error, Equatable {
 struct PlayerSourceChoice: Hashable, Sendable {
     let key: String
     let name: String
+    var kind: WatchSourceKind?
+    var iconURL: String?
 }
 
 /// The show's source and how to change it. `switchTo` re-maps the show to the choice (remembered for it) and returns

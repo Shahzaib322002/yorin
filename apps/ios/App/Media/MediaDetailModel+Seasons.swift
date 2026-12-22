@@ -28,7 +28,7 @@ extension MediaDetailModel {
 
     /// What the page subtracts from the source's numbers when it counts on from the previous season.
     var episodeOffset: Double {
-        guard showsSeasonRow, let franchise, let season = currentSeason, season.isMain else { return 0 }
+        guard showsSeasonRow, seasons.isEmpty, let franchise, let season = currentSeason, season.isMain else { return 0 }
         let offset = AnimeSeasons.episodeOffset(
             numbers: episodes.map(\.episodeNumber),
             count: season.episodes,

@@ -1,6 +1,7 @@
 import ExtensionRuntime
 import MangaCore
 import MangaData
+import MediaCore
 import Observation
 import SourceRuntime
 
@@ -97,7 +98,9 @@ final class GlobalSearchModel {
         guard !Task.isCancelled, let source = app.catalog(id: item.id) else { return }
         let state: State
         do {
-            let page = try await source.search(page: 1, query: query, filters: [])
+            let page = try await StremioClient.withTimeout(UnifiedSearch.sourceTimeout) {
+                try await source.search(page: 1, query: query, filters: [])
+            }
             var linked: [BrowseItem] = []
             for manga in page.mangas {
                 try await linked.append(BrowseItem(manga: app.database.networkToLocalManga(manga, source: item.id)))

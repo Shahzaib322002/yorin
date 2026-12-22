@@ -151,6 +151,20 @@ struct ModernAnimeBrowseView: View {
         app.media.sources(for: .anime)
     }
 
+    /// CloudStream extensions on a Yorin Server whose types include anime, listed as anime sources.
+    private var cloudStreamTiles: [SourceTileItem] {
+        ModernMediaSources.cloudStreamTiles(app, pinned: layout.pinned)
+    }
+
+    /// A source tile opens its browse page; an add-on tile (its key is not a number) opens the add-on's.
+    private func openSource(_ tile: SourceTileItem) {
+        if let id = Int64(tile.id) {
+            navigate(.mediaSource(id: id))
+        } else {
+            navigate(.stremioAddon(key: tile.id))
+        }
+    }
+
     private var sectionIDs: [String] {
         BrowseLayoutLogic.visible(
             layout: layout,
@@ -231,11 +245,14 @@ struct ModernAnimeBrowseView: View {
                 )
             }
         case BrowseSection.pinnedSources:
-            if !sources.isEmpty {
+            if !sources.isEmpty || !cloudStreamTiles.isEmpty {
                 SourceQuickStrip(
                     title: "Your sources",
-                    sources: ModernMediaSources.quick(sources.map(ModernMediaSources.tile), pinned: layout.pinned),
-                    open: { navigate(.mediaSource(id: Int64($0.id) ?? 0)) },
+                    sources: ModernMediaSources.quick(
+                        sources.map(ModernMediaSources.tile) + cloudStreamTiles,
+                        pinned: layout.pinned
+                    ),
+                    open: openSource,
                     manage: { showingExtensions = true },
                     itemMenu: { ModernMediaSources.pinMenu($0, mode: .anime) }
                 )
@@ -243,11 +260,12 @@ struct ModernAnimeBrowseView: View {
         case BrowseSection.allSources:
             // Jellyfin / Emby servers and shared folders, each opening its library.
             ModernServerGrids()
-            if !sources.isEmpty {
+            if !sources.isEmpty || !cloudStreamTiles.isEmpty {
                 SourcesGridSection(
                     title: "All sources",
-                    sources: sources.map { ModernMediaSources.tile($0, pinned: layout.pinned) },
-                    open: { navigate(.mediaSource(id: Int64($0.id) ?? 0)) },
+                    sources: sources.map { ModernMediaSources.tile($0, pinned: layout.pinned) }
+                        + ModernMediaSources.cloudStreamTiles(app, pinned: layout.pinned),
+                    open: openSource,
                     itemMenu: { ModernMediaSources.pinMenu($0, mode: .anime) }
                 )
             }
@@ -435,6 +453,14 @@ enum ModernMediaSources {
             subtitle: addon.ref.needsSetup ? "Needs setting up again" : addon.ref.enabled ? addon.servesLine : "Off",
             pinned: pinned.contains(addon.key)
         )
+    }
+
+    /// The anime CloudStream extensions as source tiles (a mixed extension is here and in Movies & TV).
+    @MainActor
+    static func cloudStreamTiles(_ app: AppModel, pinned: [String]) -> [SourceTileItem] {
+        app.media.stremio.addons.filter { app.yorinServer.modes(forAddon: $0.key).anime }.map {
+            tile($0, pinned: pinned, icon: app.yorinServer.iconURL(forAddon: $0.key))
+        }
     }
 
     /// Pinned first in pin order, then the rest as they are.

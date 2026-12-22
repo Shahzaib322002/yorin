@@ -170,6 +170,7 @@ final class LocalExtensionsHub {
             return LocalExtensionJVM.Files(
                 home: installed.directory.appendingPathComponent("home"),
                 jars: installed.directory.appendingPathComponent("jars"),
+                wasm: installed.directory.appendingPathComponent("wasm"),
                 bundled: false
             )
         }
@@ -321,7 +322,8 @@ final class LocalExtensionsHub {
         }
         runtime = .starting
         let jvm = jvm
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+        // The caller's priority: the early start at launch runs at utility, a tap on Install at its own.
+        let result = await Task.detached(priority: Task.currentPriority) { () -> Result<Void, Error> in
             Result { try jvm.start() }
         }.value
         switch result {
@@ -353,6 +355,38 @@ final class LocalExtensionsHub {
             Logger(subsystem: "Tachiyomi", category: "local-extensions")
                 .error("CloudStream engine: \(error.localizedDescription, privacy: .public)")
             return nil
+        }
+    }
+
+    /// The engine's own status (runtime 7 and newer); nil on an older runtime or when the VM isn't up.
+    func engineStatus() async -> LocalEngineLiveness.Status? {
+        guard case .running = runtime,
+              let data = try? await jvm.call("server.status", json: Data("{}".utf8)) else { return nil }
+        return LocalEngineLiveness.Status.parse(data)
+    }
+
+    /// Stops the engine and starts it again (it can die while the app is in the background, with the runtime still
+    /// up). The stop is best effort: an older runtime may not know it.
+    func restartCloudStream() async -> (url: String, token: String)? {
+        if case .running = runtime {
+            _ = try? await jvm.call("server.stop", json: Data("{}".utf8))
+        }
+        return await startCloudStream()
+    }
+
+    /// Where the engine stands, for the message when it doesn't answer (YorinServerNoAnswer).
+    var noAnswerEngine: YorinServerNoAnswer.Engine {
+        guard enabled else { return .off }
+        if download.isBusy {
+            return .updating
+        }
+        if let cloudStreamError {
+            return .engineFailed(cloudStreamError)
+        }
+        switch runtime {
+        case let .failed(error): return .runtimeFailed(error)
+        case .running: return .running
+        default: return .starting
         }
     }
 

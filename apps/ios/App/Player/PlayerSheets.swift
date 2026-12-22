@@ -66,6 +66,8 @@ struct PlayerChoiceRow: View {
     let title: String
     var detail: String?
     let selected: Bool
+    var kind: WatchSourceKind?
+    var iconURL: String?
     let action: () -> Void
 
     var body: some View {
@@ -75,7 +77,12 @@ struct PlayerChoiceRow: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(selected ? .semibold : .regular))
+                    if kind != nil {
+                        SourceLabel(name: title, kind: kind, iconURL: iconURL, size: 22, onDark: true)
+                            .font(.body.weight(selected ? .semibold : .regular))
+                    } else {
+                        Text(title).font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
+                    }
                     if let detail {
                         Text(detail).font(.caption).foregroundStyle(.white.opacity(0.6))
                     }
@@ -91,19 +98,34 @@ struct PlayerChoiceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel([WatchSourceKind.spoken(name: title, kind: kind), detail].compactMap(\.self)
+            .joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct PlayerSectionHeader: View {
     let title: String
+    /// The source the section lists: its icon and kind show beside the name.
+    var source: WatchSourceInfo?
 
     var body: some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.55))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 14)
+        Group {
+            if let source {
+                SourceLabel(name: title, kind: source.kind, iconURL: source.iconURL, size: 22, onDark: true)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+            } else {
+                Text(title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(WatchSourceKind.spoken(name: title, kind: source?.kind))
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -233,7 +255,10 @@ struct PlayerSourcesPanel: View {
                     expanded: expanded,
                     query: groupState.query(group.name)
                 )
-                PlayerSectionHeader(title: groups.count > 1 ? group.name : "Streams")
+                PlayerSectionHeader(
+                    title: groups.count > 1 ? group.name : "Streams",
+                    source: WatchSourceInfo.match(provider: group.name, in: model.session.knownSources)
+                )
                 if visible.searchable, expanded {
                     StreamGroupSearch(query: Binding(
                         get: { groupState.query(group.name) },
@@ -276,12 +301,19 @@ struct PlayerSourcesPanel: View {
                     PlayerChoiceRow(
                         title: choice.name,
                         detail: model.switchingSource == choice.key ? "Switching…" : nil,
-                        selected: choice.key == sourceSwitch.current
+                        selected: choice.key == sourceSwitch.current,
+                        kind: choice.kind,
+                        iconURL: choice.iconURL
                     ) { model.switchSource(choice.key) }
                 }
             }
         }
         .padding(.top, 8)
+        .task {
+            await WatchSourceIconCache.prefetch(
+                model.session.knownSources.map(\.iconURL) + (model.session.sourceSwitch?.choices.map(\.iconURL) ?? [])
+            )
+        }
     }
 
     /// A collapsed group keeps the playing stream in view.

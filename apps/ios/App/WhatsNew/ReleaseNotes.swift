@@ -39,6 +39,11 @@ struct ReleaseNotes: Identifiable, Equatable {
     /// Newest first.
     static var all: [ReleaseNotes] {
         [
+            lazyExtensions2026,
+            fasterInstalls2026,
+            engineStable2026,
+            cloudStreamInstalls2026,
+            sourceKinds2026,
             discordNovels2026,
             iphoneExtensions2026,
             yorinServer2026,
@@ -627,6 +632,127 @@ extension ReleaseNotes {
 }
 
 extension ReleaseNotes {
+    /// 0.22.29: the engine on this iPhone stays up, big extensions install, faster start, version line, runtime 7.
+    private static var engineStable2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-engine-stable",
+            version: "0.22.29",
+            title: "A steadier engine on this iPhone",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "bolt.shield.fill",
+                    color: .blue,
+                    title: "A steadier engine on this iPhone",
+                    detail: "CloudStream and extensions run much more reliably: the engine no longer stops when a big "
+                        + "extension runs out of memory, and it isn't wrongly shown as stopped while it works. If it "
+                        + "really stops, Yorin tells you once and what to do."
+                ),
+                Highlight(
+                    systemImage: "puzzlepiece.extension.fill",
+                    color: .purple,
+                    title: "Big extensions work",
+                    detail: "Big extensions now install and work fully. Installs show real steps (Downloading, "
+                        + "Preparing for this iPhone, Loading) and use several cores, so they are faster."
+                ),
+                Highlight(
+                    systemImage: "hare.fill",
+                    color: .green,
+                    title: "Ready in seconds",
+                    detail: "Installed extensions are ready in seconds after opening Yorin. New ones are prepared in "
+                        + "the background without holding up the others."
+                ),
+                Highlight(
+                    systemImage: "info.circle.fill",
+                    color: .orange,
+                    title: "Engine version and runtime",
+                    detail: "The engine page shows its real version and runtime number, so you can see when it "
+                        + "updated. The extension runtime updates to 7 and downloads automatically."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.27: Install on this iPhone waits for the engine; extension runtime 6 accepts outdated repository checksums.
+    private static var cloudStreamInstalls2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-cloudstream-installs",
+            version: "0.22.27",
+            title: "CloudStream installs that work",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "arrow.down.circle.fill",
+                    color: .blue,
+                    title: "Install on this iPhone just works",
+                    detail: "Run extensions on this iPhone starts the engine and waits for it, so the first install "
+                        + "no longer needs Try again. A stopped engine restarts once, and you see clear messages with "
+                        + "a Restart button."
+                ),
+                Highlight(
+                    systemImage: "puzzlepiece.extension.fill",
+                    color: .purple,
+                    title: "More CloudStream extensions install",
+                    detail: "Extensions whose repository lists an outdated checksum install again. The app downloads "
+                        + "the new engine once at launch and keeps your extensions."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.26: source icons and kinds, CloudStream for anime, seasons, search per source, fewer crashes.
+    private static var sourceKinds2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-source-kinds",
+            version: "0.22.26",
+            title: "Sources you can tell apart",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "square.stack.3d.up.fill",
+                    color: .blue,
+                    title: "Source icons and kinds",
+                    detail: "Watching from, the player and Where to watch show each source's icon and a small "
+                        + "badge: Aniyomi, CloudStream, Stremio or Extension. A Playing from line says which one "
+                        + "you are using."
+                ),
+                Highlight(
+                    systemImage: "play.rectangle.fill",
+                    color: .purple,
+                    title: "CloudStream for anime",
+                    detail: "CloudStream extensions made for anime show up in Browse \u{203A} Anime, in search and "
+                        + "in Watching from. Play uses the source you chose."
+                ),
+                Highlight(
+                    systemImage: "list.number",
+                    color: .orange,
+                    title: "Seasons for anime sources",
+                    detail: "An anime source that lists one long episode list now opens with the seasons picker."
+                ),
+                Highlight(
+                    systemImage: "magnifyingglass",
+                    color: .indigo,
+                    title: "Search by source",
+                    detail: "Movies & TV and Anime show each source and add-on catalog as it answers, and a "
+                        + "source that hangs no longer loads forever."
+                ),
+                Highlight(
+                    systemImage: "ladybug.fill",
+                    color: .green,
+                    title: "Fewer crashes",
+                    detail: "Background updates and downloads no longer crash, extensions keep working after the "
+                        + "engine update, and switching a source works again."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
     /// 0.22.25: Discord status in the release app, novel trackers, extensions on this iPhone update themselves.
     private static var discordNovels2026: ReleaseNotes {
         ReleaseNotes(
@@ -1196,6 +1322,73 @@ extension ReleaseNotes {
                     color: .green,
                     title: "Play means Play",
                     detail: "A paused video shows Play, not a loading spinner, and never starts by itself."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.31: extensions load only when used, CloudStream extensions in Where to watch for other sources' titles.
+    private static var lazyExtensions2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-lazy-extensions",
+            version: "0.22.31",
+            title: "A faster start",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "bolt.fill",
+                    color: .green,
+                    title: "Faster start",
+                    detail: "Extensions now load only when you use them, so the app starts faster and stays smooth "
+                        + "even with many extensions installed."
+                ),
+                Highlight(
+                    systemImage: "play.rectangle.fill",
+                    color: .blue,
+                    title: "Where to watch finds more",
+                    detail: "CloudStream extensions now also show in Where to watch for films and series opened from "
+                        + "search and other sources."
+                ),
+            ]
+        )
+    }
+}
+
+extension ReleaseNotes {
+    /// 0.22.30: extensions convert with WebAssembly, CloudStream links get up to a minute, engine titles find other sources.
+    private static var fasterInstalls2026: ReleaseNotes {
+        ReleaseNotes(
+            id: "2026-12-faster-installs",
+            version: "0.22.30",
+            title: "Much faster installs",
+            date: DateComponents(year: 2026, month: 12),
+            highlights: [
+                Highlight(
+                    systemImage: "bolt.fill",
+                    color: .green,
+                    title: "Much faster installs",
+                    detail: "Extensions on this iPhone are converted with WebAssembly: big extensions install in about "
+                        + "20 to 30 seconds instead of several minutes, small ones in a second or two. If it can't be "
+                        + "used, for example in Lockdown Mode, Yorin falls back automatically. The extension runtime "
+                        + "updates to 8 and downloads automatically."
+                ),
+                Highlight(
+                    systemImage: "clock.fill",
+                    color: .orange,
+                    title: "More time to find links",
+                    detail: "CloudStream sources get up to a minute to find links, so all-in-one extensions that check "
+                        + "many sites no longer time out. Links found so far show after about 25 seconds, and the "
+                        + "full list is ready the next time you open the picker."
+                ),
+                Highlight(
+                    systemImage: "rectangle.stack.fill",
+                    color: .blue,
+                    title: "Streams from your other sources",
+                    detail: "Titles from CloudStream extensions now find streams from your other sources too, such as "
+                        + "Stremio add-ons and plugins. Sources that can't be asked are left out instead of showing "
+                        + "Failed."
                 ),
             ]
         )

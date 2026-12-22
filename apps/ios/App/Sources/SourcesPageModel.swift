@@ -445,7 +445,10 @@ final class SourcesPageModel {
                     detail: addon.servesLine,
                     badge: owner == nil ? "STREMIO" : "CLOUDSTREAM",
                     iconURL: (hub0.iconURL(forAddon: addon.key) ?? addon.manifest.logo).flatMap(URL.init(string:)),
-                    tabs: SourcesLogic.addonTabs(servesAnime: animeKeys.contains(addon.key)),
+                    tabs: SourcesLogic.addonTabs(
+                        servesAnime: animeKeys.contains(addon.key),
+                        cloudStream: hub0.modes(forAddon: addon.key).cloudStream
+                    ),
                     health: owner?.isPaused == true
                         ? SourceHealthLine(text: "Paused", tone: .warn, action: nil) : SourceHealthWords.line(facts),
                     group: owner == nil ? nil : hub0.repoName(forAddon: addon.key)

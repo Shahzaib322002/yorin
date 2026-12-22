@@ -101,10 +101,22 @@ public final class StremioClient: Sendable {
     }
 
     public func streams(manifestURL: String, type: String, videoId: String) async throws -> [StremioStream] {
+        try await streamsAnswer(manifestURL: manifestURL, type: type, videoId: videoId).streams
+    }
+
+    /// The streams and whether the add-on said the list is still partial. `timeout` replaces the client's stream
+    /// timeout (slow engine add-ons).
+    public func streamsAnswer(
+        manifestURL: String,
+        type: String,
+        videoId: String,
+        timeout: Duration? = nil
+    ) async throws -> (streams: [StremioStream], isPartial: Bool) {
         let url = StremioRoutes.stream(manifestURL: manifestURL, type: type, videoId: videoId)
         let http = http
-        let body = try await Self.withTimeout(streamTimeout) { try await Self.getOrNilOn404(http, url) }
-        return body.map(StremioParser.streams) ?? []
+        let body = try await Self.withTimeout(timeout ?? streamTimeout) { try await Self.getOrNilOn404(http, url) }
+        guard let body else { return ([], false) }
+        return (StremioParser.streams(body), StremioParser.isPartial(body))
     }
 
     public func subtitles(

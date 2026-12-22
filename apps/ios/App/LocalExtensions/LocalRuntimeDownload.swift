@@ -254,7 +254,7 @@ final class LocalRuntimeDownload {
     }
 
     /// The oldest runtime this build runs: 2 has Yorin Server's CloudStream engine. An older one is downloaded again.
-    nonisolated static let minimumVersion = 5
+    nonisolated static let minimumVersion = 8
 
     private static func readMarker() -> Installed? {
         guard let data = try? Data(contentsOf: marker) else { return nil }

@@ -75,7 +75,7 @@ enum QueueDownloadLogic {
 /// in a background processing task that iOS runs when it sees fit.
 @MainActor
 enum QueueDownloads {
-    static let taskID = "app.yorin.ios.queueDownloads"
+    nonisolated static let taskID = "app.yorin.ios.queueDownloads"
     /// A run at most this often from the foreground triggers.
     private static let minimumGap: TimeInterval = 60
     private static var lastRun: Date?
@@ -87,9 +87,12 @@ enum QueueDownloads {
     // MARK: Background task
 
     /// Registers the processing task; must be called before the app finishes launching.
-    static func register(model: AppModel) {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
+    /// `nonisolated`: iOS runs the launch handler on a background queue (see TachiyomiApp.registerBackgroundUpdate).
+    nonisolated static func register(model: AppModel) {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { launched in
+            let box = BackgroundTaskBox(launched)
             Task { @MainActor in
+                let task = box.task
                 schedule()
                 backgroundExpired = false
                 backgroundEnqueued = []

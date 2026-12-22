@@ -9,23 +9,35 @@ struct StreamProviderJob: Identifiable {
     let name: String
     /// A plugin (Nuvio, SkyStream): its streams rank after the add-ons' for autoplay and Best match.
     var isPlugin = false
+    /// How long this provider may take; nil = the lookup's own (`StreamLookup.providerTimeout`). A slow CloudStream
+    /// extension served by the Yorin engine gets `StreamLookup.engineTimeout`.
+    var timeout: Duration?
     let run: @MainActor () async throws -> StremioStreamResult
 
     init(
         id: String,
         name: String,
         isPlugin: Bool = false,
+        timeout: Duration? = nil,
         run: @escaping @MainActor () async throws -> StremioStreamResult
     ) {
         self.id = id
         self.name = name
         self.isPlugin = isPlugin
+        self.timeout = timeout
         self.run = run
     }
 }
 
+/// Thrown by a job that has nothing to ask with (no IMDb or TMDB id for the title): the lookup leaves its row out
+/// instead of showing "Failed".
+struct StreamProviderSkipped: Error {
+    let reason: String
+}
+
 /// Where to watch without waiting for everyone: every provider is asked at once, each answer is shown the moment it
-/// comes, a provider that takes longer than `timeout` is "Timed out" (Retry asks it again), and each provider's answer
+/// comes, a provider that takes longer than its timeout (10 s, 60 s for the Yorin engine's add-ons) is "Timed out"
+/// (Retry asks it again), and each provider's answer
 /// is remembered for a few minutes so the list opens at once the next time.
 @MainActor
 @Observable
@@ -45,12 +57,32 @@ final class StreamLookup {
 
     /// How long one provider may take.
     static let providerTimeout: Duration = .seconds(10)
+    /// How long a provider served by the Yorin engine may take: an all-in-one CloudStream extension checks dozens of
+    /// sites and takes about a minute.
+    static let engineTimeout: Duration = .seconds(60)
     /// How long an answer is remembered.
     static let answerTTL: TimeInterval = 5 * 60
 
     private(set) var rows: [Row]
     /// Every answer so far, merged in provider order.
     private(set) var result = StremioStreamResult()
+
+    /// The provider (job id) the title was opened from: its row and its result section are always first in the list.
+    /// Display only: `result` (and so Best match) keeps the provider order.
+    var originID: String?
+
+    /// The rows as the list shows them: the origin's first, every other row in its order.
+    var orderedRows: [Row] {
+        Self.pinned(rows, id: originID, key: \.id)
+    }
+
+    /// `items` with the one whose `key` is `id` moved to the front; the rest keep their order.
+    static func pinned<T>(_ items: [T], id: String?, key: (T) -> String) -> [T] {
+        guard let id, let index = items.firstIndex(where: { key($0) == id }), index != 0 else { return items }
+        var moved = items
+        moved.insert(moved.remove(at: index), at: 0)
+        return moved
+    }
 
     /// The plugins' names (their streams' labels), for `PluginStreamOrder`.
     @ObservationIgnored let pluginNames: Set<String>
@@ -124,6 +156,17 @@ final class StreamLookup {
         return names.count > 3 ? "Still searching: \(shown) and \(names.count - 3) more" : "Still searching: \(shown)"
     }
 
+    /// Whether a provider answered with a partial list (the engine was still working).
+    var hasPartialAnswer: Bool {
+        rows.contains {
+            if case let .answered(answer) = $0.state {
+                answer.isPartial
+            } else {
+                false
+            }
+        }
+    }
+
     /// Providers that failed or timed out.
     var failures: [Row] {
         rows.filter {
@@ -173,12 +216,15 @@ final class StreamLookup {
                 state = try await .answered(job.run())
             } catch is CancellationError {
                 return
+            } catch let skipped as StreamProviderSkipped {
+                self?.skip(id, generation, skipped.reason)
+                return
             } catch {
                 state = .failed(StremioError.text(error))
             }
             self?.finish(id, generation, state)
         }
-        let timeout = timeout
+        let timeout = job.timeout ?? timeout
         let deadline = Task { @MainActor [weak self] in
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
@@ -190,7 +236,11 @@ final class StreamLookup {
 
     private func finish(_ id: String, _ generation: Int, _ state: State) {
         guard generations[id] == generation, rows.first(where: { $0.id == id })?.state == .searching else { return }
-        if case let .answered(answer) = state {
+        if case let .failed(why) = state {
+            NSLog("STREAMLOOKUP %@: %@", rows.first { $0.id == id }?.name ?? id, why)
+        }
+        // A partial answer (the engine is still working) is never remembered, so the next lookup asks again.
+        if case let .answered(answer) = state, !answer.isPartial {
             Self.remember(key, id, answer)
         }
         tasks[id]?.forEach { $0.cancel() }
@@ -199,11 +249,31 @@ final class StreamLookup {
         settle()
     }
 
+    /// A provider with nothing to ask with: its row goes away (logged, never "Failed").
+    private func skip(_ id: String, _ generation: Int, _ reason: String) {
+        guard generations[id] == generation, let index = rows.firstIndex(where: { $0.id == id }),
+              rows[index].state == .searching else { return }
+        NSLog("STREAMLOOKUP %@ skipped: %@", rows[index].name, reason)
+        tasks[id]?.forEach { $0.cancel() }
+        tasks[id] = nil
+        rows.remove(at: index)
+        mergeResult()
+        settle()
+    }
+
     private func set(_ id: String, _ state: State) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         rows[index].state = state
+        mergeResult()
+    }
+
+    private func mergeResult() {
         result = StremioStreams.merge(rows.compactMap {
-            if case let .answered(answer) = $0.state { answer } else { nil }
+            if case let .answered(answer) = $0.state {
+                answer
+            } else {
+                nil
+            }
         })
     }
 
@@ -230,10 +300,10 @@ final class StreamLookup {
     static func shared(key: String, jobs: () async -> [StreamProviderJob]) async -> StreamLookup {
         let now = Date()
         live = live.filter { now.timeIntervalSince($0.value.0) < answerTTL }
-        if let (_, lookup) = live[key], !(lookup.isFinished && !lookup.failures.isEmpty) {
+        if let (_, lookup) = live[key], !(lookup.isFinished && (!lookup.failures.isEmpty || lookup.hasPartialAnswer)) {
             return lookup
         }
-        let lookup = StreamLookup(key: key, jobs: await jobs())
+        let lookup = await StreamLookup(key: key, jobs: jobs())
         live[key] = (now, lookup)
         return lookup
     }

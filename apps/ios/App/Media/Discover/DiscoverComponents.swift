@@ -108,19 +108,22 @@ enum DiscoverMetrics {
 /// Four pulsing grey poster shapes while a row loads.
 struct PosterRowSkeleton: View {
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(0 ..< 4, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 6) {
-                    SkeletonShape(cornerRadius: 8).aspectRatio(2 / 3, contentMode: .fit)
-                    SkeletonShape(cornerRadius: 4).frame(width: 90, height: 10)
-                    SkeletonShape(cornerRadius: 4).frame(width: 60, height: 8)
+        // Four fixed-width cards are wider than a phone: a horizontal scroll view (not scrollable) clips them to
+        // the screen instead of widening the page they sit in.
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(0 ..< 4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        SkeletonShape(cornerRadius: 8).aspectRatio(2 / 3, contentMode: .fit)
+                        SkeletonShape(cornerRadius: 4).frame(width: 90, height: 10)
+                        SkeletonShape(cornerRadius: 4).frame(width: 60, height: 8)
+                    }
+                    .frame(width: DiscoverMetrics.posterWidth)
                 }
-                .frame(width: DiscoverMetrics.posterWidth)
             }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
+        .scrollDisabled(true)
         .accessibilityLabel("Loading")
     }
 }

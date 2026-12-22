@@ -404,6 +404,11 @@ public enum StremioParser {
         StremioJSON.objects(StremioJSON.object(data), "streams").compactMap(stream)
     }
 
+    /// Whether the answer says `"partial": true` (the engine answered before the extension finished).
+    public static func isPartial(_ data: Data) -> Bool {
+        (StremioJSON.object(data)?["partial"] as? Bool) == true
+    }
+
     private static func stream(_ obj: [String: Any]) -> StremioStream? {
         let hints = obj["behaviorHints"] as? [String: Any] ?? [:]
         let request = (hints["proxyHeaders"] as? [String: Any])?["request"] as? [String: Any] ?? [:]

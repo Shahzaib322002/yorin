@@ -269,6 +269,12 @@ extension PlayerModel {
         Task { await load(stream, atMs: position) }
     }
 
+    /// Where the stream being opened or played comes from (the source actually used: the stream in hand, else the
+    /// source "Continue with last source" holds the player to); nil when nothing is known yet.
+    var playingFrom: WatchSourceInfo? {
+        WatchSourceInfo.playing(provider: activeStream?.label ?? activeLock, in: session.knownSources)
+    }
+
     /// The source "Continue with last source" holds the player to, until something plays.
     var activeLock: String? {
         everPlayed ? nil : session.lockedSource

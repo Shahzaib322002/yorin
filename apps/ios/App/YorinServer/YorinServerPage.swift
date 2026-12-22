@@ -104,6 +104,17 @@ struct YorinServerPage: View {
         .padding(.bottom, 16)
     }
 
+    /// The engine on this iPhone is versioned by its runtime number; a server elsewhere by its own version.
+    private func connectedDetail(_ server: YorinServerRecord) -> String {
+        if server.isOnThisIPhone {
+            let runtime = app.yorinServer.engineStatus?.runtime
+                ?? app.localExtensions.download.installed.flatMap { Int($0.version) }
+            let line = LocalEngineLiveness.versionLine(version: server.version, runtime: runtime)
+            return line.isEmpty ? " · running on this iPhone" : " · " + line
+        }
+        return " · server \(server.version ?? "?"), up to date"
+    }
+
     private func statusCard(_ server: YorinServerRecord) -> some View {
         let state = server.parsedState
         return VStack(alignment: .leading, spacing: 6) {
@@ -111,7 +122,7 @@ struct YorinServerPage: View {
                 Circle().fill(state == .connected ? Color.green : Color.orange).frame(width: 10, height: 10)
                 if state == .connected {
                     (Text("Connected").fontWeight(.semibold)
-                        + Text(" · server \(server.version ?? "?"), up to date").foregroundStyle(.secondary))
+                        + Text(connectedDetail(server)).foregroundStyle(.secondary))
                         .font(.subheadline)
                 } else {
                     Text("Paused").font(.subheadline.weight(.semibold))
@@ -126,7 +137,7 @@ struct YorinServerPage: View {
                 }
             }
             if state != .connected {
-                Text(YorinServerText.state(state))
+                Text(YorinServerText.state(state, onThisIPhone: server.isOnThisIPhone))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Text("Its sources and add-ons stay in Yorin and work again when it answers.")

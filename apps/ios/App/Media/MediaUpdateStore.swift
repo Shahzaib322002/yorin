@@ -1,5 +1,6 @@
 import Foundation
 import MangaData
+import MediaCore
 import MediaRuntime
 
 /// Writes a source's fresh detail and episode list into the media tables: the detail page and the episode update
@@ -50,13 +51,29 @@ enum MediaUpdateStore {
         if !ids.isEmpty {
             try await database.setExternalIDs(mediaID: id, ids)
         }
-        let added = try await database.syncEpisodes(records(list, mediaID: id), mediaID: id, now: now)
+        let added = try await database.syncEpisodes(
+            records(list, mediaID: id, kind: target.kind),
+            mediaID: id,
+            now: now
+        )
         return Result(media: saved, added: added)
     }
 
-    /// A source's episodes as rows, in its order.
-    static func records(_ list: [MediaEpisode], mediaID id: Int64) -> [MediaEpisodeRecord] {
-        list.enumerated().map { index, episode in
+    /// A source's episodes as rows, in its order. Anime lists that are several seasons get season numbers (the
+    /// source's,
+    /// the names', a restart in the numbers), so the page shows the seasons picker as a Movies & TV show does; a single
+    /// season stays unnumbered, as before.
+    static func records(_ list: [MediaEpisode], mediaID id: Int64, kind: MediaKind = .anime) -> [MediaEpisodeRecord] {
+        let seasons = kind == .anime
+            ? EpisodeSeasonInference.seasons(list.map {
+                EpisodeSeasonInference.Entry(
+                    title: $0.title,
+                    number: $0.number,
+                    season: ($0.extra["season"] ?? $0.extra["seasonNumber"])?.double
+                )
+            })
+            : []
+        return list.enumerated().map { index, episode in
             var row = MediaEpisodeRecord(
                 mediaID: id,
                 url: episode.url,
@@ -66,6 +83,9 @@ enum MediaUpdateStore {
                 sourceOrder: index
             )
             row.filler = episode.filler
+            if index < seasons.count {
+                row.seasonNumber = seasons[index]
+            }
             row.previewURL = episode.thumbnail
             return row
         }

@@ -36,6 +36,8 @@ final class MediaDetailModel {
     @ObservationIgnored private var prefersRememberedSource = true
     /// A Stremio item's meta, as the show page reads it.
     var stremioMeta: CinemetaMeta?
+    /// The manifest URL of the add-on whose meta opened this Stremio title: its lane leads "Where to watch".
+    var stremioOriginURL: String?
     /// More like this; nil until looked up.
     var similar: [ShowSimilarTitle]?
     var similarLoading = false
@@ -330,6 +332,8 @@ final class MediaDetailModel {
             mediaID: media?.id,
             title: title,
             cinemetaTMDB: cinemeta?.tmdbID,
+            cinemetaIMDb: cinemeta?.imdbID,
+            year: year.flatMap { Int($0.prefix(4)) },
             prefersRemembered: prefersRememberedSource
         )
     }
@@ -415,6 +419,7 @@ final class MediaDetailModel {
         session.playsAsMovie = showKind == .animeFilm || (isAnime && episodes.count <= 1)
         session.offersSubAndDub = isAnime && hasSubAndDub
         session.sourceSwitch = playerSourceSwitch(app: app, incognito: incognito)
+        session.knownSources = MediaSourceSwitcher.infos(app: app)
         session.pinnedStreamURL = override?.first?.url
         let database = app.database
         session.callbacks.onClose = { [weak self] in

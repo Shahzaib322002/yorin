@@ -366,13 +366,17 @@ struct CustomizeBrowseForm: View {
                 .disabled(store.style == .traditional)
             }
         case .anime:
-            pinsSection(app.media.sources(for: .anime).map(ModernMediaSources.tile))
+            pinsSection(
+                app.media.sources(for: .anime).map(ModernMediaSources.tile)
+                    + ModernMediaSources.cloudStreamTiles(app, pinned: [])
+            )
         case .moviesTV:
-            pinsSection(app.media.stremio.addons.map { ModernMediaSources.tile(
-                $0,
-                pinned: [],
-                icon: app.yorinServer.iconURL(forAddon: $0.key)
-            ) })
+            pinsSection(app.media.stremio.addons.filter { app.yorinServer.modes(forAddon: $0.key).moviesTV }
+                .map { ModernMediaSources.tile(
+                    $0,
+                    pinned: [],
+                    icon: app.yorinServer.iconURL(forAddon: $0.key)
+                ) })
         case .novels:
             EmptyView()
         }

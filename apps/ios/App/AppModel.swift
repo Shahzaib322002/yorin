@@ -98,7 +98,15 @@ final class AppModel {
         mediaTracking.readSyncMode = { [weak tracking] in tracking?.options.readSyncMode ?? .ask }
         suwayomi.onChange = { [weak self] in await self?.refreshSources() }
         yorinServer.startOnThisIPhone = { [weak self] in await self?.localExtensions.startCloudStream() }
+        yorinServer.statusOnThisIPhone = { [weak self] in await self?.localExtensions.engineStatus() }
+        yorinServer.restartOnThisIPhone = { [weak self] in await self?.localExtensions.restartCloudStream() }
+        yorinServer.engineOnThisIPhone = { [weak self] in self?.localExtensions.noAnswerEngine ?? .off }
         yorinServer.attach(suwayomi: suwayomi) { [media] in media.stremio }
+        media.stremio.engineState = { [weak self] in
+            guard let self, !yorinServer.needsRelaunch else { return .off }
+            return localExtensions.noAnswerEngine
+        }
+        media.stremio.isEngineAddon = { [yorinServer] in yorinServer.servesAddon(manifestURL: $0) }
         localExtensions.onChange = { [weak self] in
             await self?.refreshSources()
             // Aniyomi extensions on this iPhone are add-ons (LocalAniyomiBridge).

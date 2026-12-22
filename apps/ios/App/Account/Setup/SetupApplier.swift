@@ -6,6 +6,7 @@ import MangaData
 import MediaCore
 import MediaRuntime
 import NovelRuntime
+import SourceRuntime
 import YorinAccount
 
 /// What carrying out one planned row ended in.
@@ -300,6 +301,11 @@ extension AppSetupDevice {
 
     private func setAddon(_ url: String, _ row: SetupRow, _ app: AppModel, updating: Bool) async -> Outcome {
         let stremio = app.media.stremio
+        let link = row.text("transport_url").isEmpty ? url : row.text("transport_url")
+        // Another device's own engine address means nothing here.
+        if YorinServerEnginePort.isEngineLoopback(link) {
+            return .done
+        }
         await stremio.start()
         let enabled = row.data["enabled"]?.bool ?? true
         if updating {

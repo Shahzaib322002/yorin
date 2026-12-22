@@ -720,6 +720,8 @@ struct MediaDetailPage: View {
                 }
             } catch {
                 Haptics.play(.failure)
+                // The chip is back at once; only the message waits.
+                switchingSource = false
                 withAnimation { notice = error.localizedDescription }
                 try? await Task.sleep(for: .seconds(3))
                 withAnimation { notice = nil }

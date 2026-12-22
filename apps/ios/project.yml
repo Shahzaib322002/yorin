@@ -114,8 +114,8 @@ targetTemplates:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         # Shared with the Android app's versionCode/versionName; bump with scripts/bump-ios-build.sh.
-        CURRENT_PROJECT_VERSION: 85
-        MARKETING_VERSION: "0.22.25"
+        CURRENT_PROJECT_VERSION: 91
+        MARKETING_VERSION: "0.22.31"
         # The home screen name since build 52: Yorin, or Yorin Friends (SocialApp). Brand.name
         # follows it.
         YORIN_DISPLAY_NAME: Yorin
@@ -137,7 +137,7 @@ targetTemplates:
         # Ed25519 public key it must be signed with (tools/ios-runtime/package.sh). Release keys and release
         # runtime.json (published at the ios-runtime-N release of yorinapp/yorin); the private key is ~/.yorin/
         # ios-runtime-release.key, never in the repo. tools/ios-dev-device.sh and Simulator tests override both.
-        YORIN_RUNTIME_MANIFEST_URL: https://github.com/yorinapp/yorin/releases/download/ios-runtime-5/runtime.json
+        YORIN_RUNTIME_MANIFEST_URL: https://github.com/yorinapp/yorin/releases/download/ios-runtime-9/runtime.json
         YORIN_RUNTIME_PUBLIC_KEY: 9hD7x84KA9Jdgf6Y/JKbwvLCmJpB7X1IHsrqssZ7Hdk=
         OTHER_LDFLAGS: $(inherited) $(YORIN_JVM_LDFLAGS)
         HEADER_SEARCH_PATHS: $(inherited) $(YORIN_JVM_HEADERS)
@@ -168,11 +168,17 @@ targetTemplates:
           # Not bundling: drop a copy an earlier build left in the product, or the app would run that stale runtime
           # instead of the downloaded one.
           if [ -z "$YORIN_JVM_RUNTIME" ]; then
-            rm -rf "${app:?}/lib" "${app:?}/extension-host"
+            rm -rf "${app:?}/lib" "${app:?}/extension-host" "${app:?}/wasm"
             exit 0
           fi
           rsync -a --delete "$YORIN_JVM_RUNTIME/home/" "$app/lib/"
           rsync -a --delete "$YORIN_JVM_RUNTIME/jars/" "$app/extension-host/"
+          # The WebAssembly converter (wasm/ of the runtime); without it the engine converts by itself.
+          if [ -d "$YORIN_JVM_RUNTIME/wasm" ]; then
+            rsync -a --delete "$YORIN_JVM_RUNTIME/wasm/" "$app/wasm/"
+          else
+            rm -rf "${app:?}/wasm"
+          fi
 
   # The plain app (target Yorin): no social code. App/Friends, the Cards pack, Friends.xcconfig
   # and the Friends Info.plist keys belong to SocialApp only.
@@ -256,8 +262,8 @@ targets:
         INFOPLIST_FILE: App/Widgets/Extension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "0.22.25"
-        CURRENT_PROJECT_VERSION: 85
+        MARKETING_VERSION: "0.22.31"
+        CURRENT_PROJECT_VERSION: 91
 
   # Yorin Nightly (docs/nightly.md): the plain app, same sources as Yorin, for testers. Its own bundle ID, name, icon,
   # URL scheme (so yorin:// links still open Yorin) and update repo; no Friends. scripts/build-ipas.sh YorinNightly
@@ -414,8 +420,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "3"
         # Shared with the iOS and Android apps (scripts/bump-ios-build.sh keeps the iOS ones in step).
-        CURRENT_PROJECT_VERSION: 85
-        MARKETING_VERSION: "0.22.25"
+        CURRENT_PROJECT_VERSION: 91
+        MARKETING_VERSION: "0.22.31"
         SHIORI_UPDATE_ASSET: Yorin-tvOS.ipa
 
   TachiyomiTests:

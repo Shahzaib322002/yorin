@@ -410,6 +410,93 @@ struct StremioStreamsTests {
         StremioStreams.map(StremioParser.streams(Data(Self.body.utf8)), addonName: addon)
     }
 
+    @Test func engineIdsGetAnIMDbRefForOtherProviders() {
+        let episode = StremioRef(type: "series", id: "cs3:ext:aHR0cHM6Ly94:1:4")
+        #expect(StremioLibrary.imdbRef(for: episode, imdb: "tt1", season: nil, number: 1)
+            == StremioRef(type: "series", id: "tt1:1:4"))
+        let bare = StremioRef(type: "series", id: "cs3:ext:aHR0cHM6Ly94")
+        #expect(StremioLibrary.imdbRef(for: bare, imdb: "tt1", season: 2, number: 3)
+            == StremioRef(type: "series", id: "tt1:2:3"))
+        #expect(StremioLibrary.imdbRef(
+            for: StremioRef(type: "movie", id: "cs3:e:x"),
+            imdb: "tt1",
+            season: nil,
+            number: 1
+        )
+            == StremioRef(type: "movie", id: "tt1"))
+        #expect(StremioLibrary.imdbRef(for: bare, imdb: nil, season: 1, number: 1) == nil)
+        #expect(StremioLibrary.imdbRef(
+            for: StremioRef(type: "series", id: "tt9:1:1"),
+            imdb: "tt1",
+            season: 1,
+            number: 1
+        ) == nil)
+        #expect(StremioLibrary.imdbRef(
+            for: StremioRef(type: "series", id: "kitsu:5:1"),
+            imdb: "tt1",
+            season: 1,
+            number: 1
+        ) == nil)
+    }
+
+    @Test func engineMetaIdsAreStoredAsExternalIDs() throws {
+        let json = #"{"meta":{"id":"cs3:ext:aHR0cHM6Ly94","type":"series","name":"Tulsa King","imdb_id":"tt18063646","moviedb_id":153312,"releaseInfo":"2022"}}"#
+        let meta = try #require(try StremioParser.meta(Data(json.utf8)))
+        let ids = Dictionary(StremioLibrary.externalIDs(meta).map { ($0.key, $0.value) }) { first, _ in first }
+        #expect(ids["imdb"] == "tt18063646")
+        #expect(ids["tmdb"] == "153312")
+        let bare = try #require(try StremioParser
+            .meta(Data(#"{"meta":{"id":"cs3:e:x","type":"movie","name":"X"}}"#.utf8)))
+        let none = Dictionary(StremioLibrary.externalIDs(bare).map { ($0.key, $0.value) }) { first, _ in first }
+        #expect(none["imdb"] == nil && none["tmdb"] == nil)
+    }
+
+    @Test func engineOnlyIdsAreTheOnesNeedingALookup() {
+        #expect(StremioLibrary.hasEngineOnlyID(StremioRef(type: "series", id: "cs3:ext:abc:1:2")))
+        #expect(!StremioLibrary.hasEngineOnlyID(StremioRef(type: "series", id: "tt1:1:2")))
+        #expect(!StremioLibrary.hasEngineOnlyID(StremioRef(type: "series", id: "kitsu:5:1")))
+    }
+
+    private static let search = Data("""
+    {"metas":[
+      {"id":"tt0000001","type":"series","name":"Tulsa King","releaseInfo":"2022–","moviedb_id":153312},
+      {"id":"tt0000002","type":"movie","name":"The Bad Guys","releaseInfo":"2022"},
+      {"id":"tt0000003","type":"movie","name":"Other","year":"1999"}]}
+    """.utf8)
+
+    @Test func cinemetaMatchAcceptsOnlyAnExactishTitle() {
+        let hit = StremioLibrary.cinemetaMatch(searchJSON: Self.search, name: "tulsa  KING", year: 2023, movie: false)
+        #expect(hit?.imdb == "tt0000001")
+        #expect(hit?.tmdb == 153_312)
+        // The year may be off by one, not two; a year is required.
+        #expect(StremioLibrary.cinemetaMatch(searchJSON: Self.search, name: "Tulsa King", year: 2021, movie: false)?
+            .imdb == "tt0000001")
+        #expect(StremioLibrary
+            .cinemetaMatch(searchJSON: Self.search, name: "Tulsa King", year: 2024, movie: false) == nil)
+        #expect(StremioLibrary
+            .cinemetaMatch(searchJSON: Self.search, name: "Tulsa King", year: nil, movie: false) == nil)
+        // The type must agree, and the name must be equal after normalizing ("The", punctuation, "&").
+        #expect(StremioLibrary
+            .cinemetaMatch(searchJSON: Self.search, name: "Tulsa King", year: 2022, movie: true) == nil)
+        #expect(StremioLibrary.cinemetaMatch(searchJSON: Self.search, name: "Bad Guys!", year: 2022, movie: true)?
+            .imdb == "tt0000002")
+        #expect(StremioLibrary
+            .cinemetaMatch(searchJSON: Self.search, name: "Tulsa King 2", year: 2022, movie: false) == nil)
+        #expect(StremioLibrary.normalizedTitle("Fast & Furious") == StremioLibrary.normalizedTitle("fast and furious"))
+    }
+
+    @Test func partialFlagIsDecodedAndAbsentMeansComplete() {
+        let partial = Data(#"{"partial":true,"streams":[{"url":"https://a.test/1.mp4"}]}"#.utf8)
+        let full = Data(#"{"streams":[{"url":"https://a.test/1.mp4"}]}"#.utf8)
+        #expect(StremioParser.isPartial(partial))
+        #expect(!StremioParser.isPartial(full))
+        #expect(!StremioParser.isPartial(Data(#"{"partial":false,"streams":[]}"#.utf8)))
+        let result = StremioStreams.map(StremioParser.streams(partial), addonName: "A", isPartial: true)
+        #expect(result.isPartial)
+        #expect(StremioStreams.merge([mapped(), result]).isPartial)
+        #expect(!mapped().isPartial)
+    }
+
     @Test func urlsPlayLinksAreLinksTorrentsAreCounted() {
         let result = mapped()
         #expect(result.hiddenTorrents == 3)

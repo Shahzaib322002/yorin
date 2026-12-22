@@ -79,6 +79,17 @@ final class StremioHub {
     /// The app's hub, for the player's subtitle search (the player has no app model).
     weak static var current: StremioHub?
 
+    /// The stream client for add-ons the Yorin engine serves: its own session, so a request may wait for the
+    /// extension (the shared one gives up after 20 s without data).
+    @ObservationIgnored let engineClient: StremioClient
+    /// Whether an add-on (by manifest URL) is served by the Yorin engine on this iPhone or a Yorin Server; set by
+    /// `AppModel` from `YorinServerHub.servesAddon`.
+    @ObservationIgnored var isEngineAddon: (String) -> Bool = YorinServerEnginePort.isEngineLoopback
+
+    /// Where the engine on this iPhone stands (`.off` when it isn't there), set by `AppModel`: a request to it that
+    /// fails because it is still starting waits for it instead (`EngineStartWait`).
+    @ObservationIgnored var engineState: @MainActor () -> YorinServerNoAnswer.Engine = { .off }
+
     init(database: AppDatabase, defaults: UserDefaults = .standard, http: (any MediaHTTP)? = nil) {
         self.database = database
         self.defaults = defaults
@@ -94,6 +105,21 @@ final class StremioHub {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         }
         client = StremioClient(http: transport, cacheDirectory: cache)
+        let engineConfiguration = URLSessionConfiguration.ephemeral
+        engineConfiguration.timeoutIntervalForRequest = 90
+        engineConfiguration.timeoutIntervalForResource = 90
+        engineConfiguration.waitsForConnectivity = false
+        var engineTransport: any MediaHTTP =
+            LocalAniyomiHTTP(inner: http ??
+                URLSessionMediaHTTP(session: URLSession(configuration: engineConfiguration)))
+        #if DEBUG
+            engineTransport = StremioFixture.wrap(engineTransport)
+        #endif
+        engineClient = StremioClient(
+            http: engineTransport,
+            cacheDirectory: nil,
+            streamTimeout: StreamLookup.engineTimeout + .seconds(10)
+        )
     }
 
     /// Every add-on as the client sees it, in order.
@@ -317,12 +343,30 @@ final class StremioHub {
         StremioSelection.answering(refs, resource: "stream", type: type, id: videoID)
     }
 
-    /// One add-on's streams, grouped under its name; its failure is thrown and counted for its health.
+    /// How long the live stream list lets this add-on take: the engine's add-ons get `StreamLookup.engineTimeout`,
+    /// every other add-on the default (nil).
+    func lookupTimeout(for addon: StremioAddonRef) -> Duration? {
+        isEngineAddon(addon.manifestURL) ? StreamLookup.engineTimeout : nil
+    }
+
+    /// One add-on's streams, grouped under its name; its failure is thrown and counted for its health. An answer
+    /// the engine marks partial comes back with `isPartial`.
     func streams(from addon: StremioAddonRef, type: String, videoID: String) async throws -> StremioStreamResult {
         do {
-            let streams = try await client.streams(manifestURL: addon.manifestURL, type: type, videoId: videoID)
+            let answer: (streams: [StremioStream], isPartial: Bool)
+            if isEngineAddon(addon.manifestURL) {
+                let client = engineClient
+                let ask = {
+                    try await client.streamsAnswer(manifestURL: addon.manifestURL, type: type, videoId: videoID)
+                }
+                answer = YorinServerEnginePort.isEngineLoopback(addon.manifestURL)
+                    ? try await EngineStartWait.run(engine: engineState, operation: ask)
+                    : try await ask()
+            } else {
+                answer = try await client.streamsAnswer(manifestURL: addon.manifestURL, type: type, videoId: videoID)
+            }
             record(addon, .details, error: nil)
-            return StremioStreams.map(streams, addonName: addon.name)
+            return StremioStreams.map(answer.streams, addonName: addon.name, isPartial: answer.isPartial)
         } catch {
             if !(error is CancellationError) {
                 record(addon, .details, error: StremioAddonFailure(text: StremioError.text(error)))

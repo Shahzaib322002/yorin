@@ -199,7 +199,8 @@ enum MediaPlaybackBuilder {
                 app: app,
                 entryURL: item.media.url,
                 mediaID: item.media.id,
-                title: item.media.title
+                title: item.media.title,
+                year: item.media.year
             ) : nil
         if let stremio {
             streams = stremio.loader
