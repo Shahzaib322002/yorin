@@ -23,7 +23,7 @@ jobs:
     name: Build unsigned IPA
     # Same hosted Xcode 27 image as release-ios.yml (macOS 27, Xcode 27.x):
     # the project needs the iOS 26+ SDK (Swift 6.4).
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 120
     defaults:
       run:
@@ -121,7 +121,7 @@ jobs:
             /usr/bin/zip -qry "$ios_dir/artifacts/Yorin-unsigned.ipa" Payload
           )
           /usr/bin/unzip -t artifacts/Yorin-unsigned.ipa
-          ./scripts/leak-guard.sh artifacts/Yorin-unsigned.ipa
+          bash ./scripts/leak-guard.sh artifacts/Yorin-unsigned.ipa
           {
             echo "Yorin version: $version"
             echo "Bundle: $bundle"
